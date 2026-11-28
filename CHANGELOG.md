@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+* The browser extension's item editor reads a site's 2FA QR code: the QR
+  button in the TOTP field captures the visible part of the tab and fills in
+  the `otpauth://totp/` URI.
+
+### Changed
+
+* Update the arrayvec, psl and zip Rust crates and the extension's ESLint.
+
+### Fixed
+
+* The browser extension's password generator respects the site's password
+  length limits.
+* Filling a generated password also fills a "repeat password" field that the
+  page replaces while filling.
+
 ## [2.48.4] - 2026-11-27
 
 ### Changed
