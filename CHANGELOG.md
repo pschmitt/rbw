@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.48.5] - 2026-11-28
+
 ### Added
 
 * The browser extension's item editor reads a site's 2FA QR code: the QR
