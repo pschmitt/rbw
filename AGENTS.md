@@ -120,6 +120,32 @@ then change nothing), commit and push. In `nixos-config`, browser-daemon
 and rbw-auto follow its own `rbw` input (`rbw.follows = "rbw"`), so there
 is only ever one rbw there.
 
+`hrworks` (`pschmitt/homeassistant-hrworks`: a CLI and a Home Assistant
+integration) uses rbw but pins no rbw version, so a release needs no bump
+there: its Nix package takes `rbw` from `$PATH`, and `nixos-config` makes its
+`browser-daemon` input (the only way it locks an rbw) follow ours. What a
+release can break are these two interfaces, so check
+`git diff vPREVIOUS..HEAD` for them before tagging:
+
+- the CLI runs `rbw get -e ENTRY --raw` and reads `data.username`,
+  `data.password`, `data.totp` (under `data`) and the custom `fields`
+  (`name`, `value`);
+- its integration imports `async_get_field(hass, entry_id, item_id, field)`
+  (result `value`; fields `username`, `password`, `totp`) and
+  `async_list_items(hass, entry_id)` (`id`, `name`) from
+  `custom_components.rbw`, and offers an `integration` picker for the `rbw`
+  domain.
+
+If either changed, adapt `homeassistant-hrworks` in the same rollout: run its
+tests (its `AGENTS.md`; they fake rbw, so also compare the signatures against
+`homeassistant/tests/test_public_api.py` here), release it, bump it where
+`nixos-config` consumes it and update it in Home Assistant.
+
+The rbw release does not ship the Home Assistant integration. When
+`homeassistant/custom_components/` changed, install it with
+`tools/homeassistant-integration.sh` (`docs/home-assistant.md`) and restart
+Home Assistant, before updating hrworks if both changed.
+
 ## Ongoing TODOs
 
 - Every config.json option (accounts, `unlock` policy, `exclude_from_list`,
