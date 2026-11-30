@@ -881,14 +881,25 @@ async function copyField(item, field, allowFallback = false, trigger = null) {
 // With "Show favicons" on, a URI row starts with the site's favicon, or an
 // Android logo for androidapp:// URIs (drawn locally; Play Store icons would
 // mean asking Google about every app in the vault).
+// A web URL from a vault URI. Like Bitwarden, a bare host such as
+// "example.com" or "10.0.0.1:8443/path" counts as https.
+function webUrl(value) {
+  const text = String(value || "").trim();
+  if (!text || /\s/.test(text)) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+  if (!hasScheme && !/^[^/:?#@]+\.[^/:?#@]+(:\d+)?([/?#]|$)/.test(text)) return null;
+  try {
+    const url = new URL(hasScheme ? text : `https://${text}`);
+    return ["http:", "https:"].includes(url.protocol) ? url : null;
+  } catch (_) { return null; }
+}
 function uriIcon(uri, row, stillCurrent) {
-  let url;
-  try { url = new URL(uri); } catch (_) { return; }
-  if (url.protocol === "androidapp:") {
+  if (/^androidapp:/i.test(uri)) {
     const badge = element("span", null, "uri-icon uri-icon-android"); badge.title = "Android app";
     badge.append(icon("android")); row.prepend(badge); return;
   }
-  if (!["http:", "https:"].includes(url.protocol)) return;
+  const url = webUrl(uri);
+  if (!url) return;
   // A globe stands in until (or unless) the favicon loads.
   const placeholder = element("span", null, "uri-icon uri-icon-placeholder"); placeholder.append(icon("globe")); row.prepend(placeholder);
   request("favicon", { origin: url.origin }).then(favicon => {
@@ -924,8 +935,9 @@ function detailField(label, value, item, field, hidden = false, isUrl = false) {
     }, "icon");
     actions.append(showBtn);
   }
-  if (isUrl && value && /^https?:\/\//i.test(value)) {
-    const visitBtn = actionButton("Visit website", "popout", () => { api.tabs.create({ url: value }); }, "icon");
+  const visitUrl = isUrl ? webUrl(value) : null;
+  if (visitUrl) {
+    const visitBtn = actionButton("Visit website", "popout", () => { api.tabs.create({ url: visitUrl.href }); }, "icon");
     actions.append(visitBtn);
   }
   if (field) {
@@ -1057,9 +1069,7 @@ async function openDetail(item, trashed = false, from) {
       actionButton("Delete permanently", "trash", async () => { if (await purgeItem(item, detail.cipher.name)) { show("vault"); await search(); } }, "danger"));
     banner.append(text, actions); trashBanner = banner;
   }
-  const firstUri = (data.uris || []).find(uri => {
-    try { return ["http:", "https:"].includes(new URL(uri.uri).protocol); } catch (_) { return false; }
-  });
+  const firstUri = (data.uris || []).map(uri => webUrl(uri.uri)).find(Boolean);
   content.replaceChildren(title, ...(trashBanner ? [trashBanner] : []));
   // Where the item lives: folder, account (with several) and collections.
   const collectionNames = (detail.collection_options || []).filter(c => detail.collection_ids?.includes(c.id)).map(c => c.name);
@@ -1070,7 +1080,7 @@ async function openDetail(item, trashed = false, from) {
     content.append(row);
   }
   if (preference.favicons && firstUri) {
-    request("favicon", { origin: new URL(firstUri.uri).origin }).then(favicon => {
+    request("favicon", { origin: firstUri.origin }).then(favicon => {
       if (!favicon || current !== epoch || currentItem !== item) return;
       const image = element("img", null, "detail-favicon"); image.src = favicon; image.alt = "";
       image.onerror = () => image.remove(); title.prepend(image);

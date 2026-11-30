@@ -14,6 +14,12 @@ fn stored_url(url: &str) -> Option<(Option<String>, url::Url)> {
         .map(|parsed| (None, parsed))
 }
 
+/// A stored URI as a URL, reading a scheme-less value such as "example.com"
+/// as https, like Bitwarden does when it opens or shows one.
+pub fn web_url(url: &str) -> Option<url::Url> {
+    stored_url(url).map(|(_, parsed)| parsed)
+}
+
 // Bitwarden's "Base domain": both hosts share a registrable domain (eTLD+1
 // per the public suffix list). Hosts without one (IP addresses, localhost,
 // single labels, bare public suffixes) must match exactly, including port.
