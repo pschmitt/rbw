@@ -1149,7 +1149,7 @@ function relativeAge(value) {
 }
 function passkeyCard(passkey, stillCurrent) {
   const card = element("div", null, "field passkey-card");
-  const emblem = element("span", null, "passkey-card-icon"); emblem.append(icon("key"));
+  const emblem = element("div", null, "passkey-card-icon"); emblem.append(icon("key"));
   const text = element("div", null, "passkey-card-text");
   text.append(element("strong", passkey.rp || "Unknown site"));
   if (passkey.user) text.append(element("span", passkey.user));
