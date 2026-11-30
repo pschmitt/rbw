@@ -773,6 +773,17 @@ details.history-section[open] > summary svg { transform:rotate(180deg); }
 .locked-banner.is-swapping > span { animation:banner-content-in 320ms cubic-bezier(.2,.8,.2,1) both; }
 .locked-banner.is-swapping > svg { animation:icon-pop 520ms cubic-bezier(.2,.8,.2,1) both; }
 .locked-banner.is-leaving { animation:banner-out 320ms ease-in both; }
+.passkey-card { display:flex; align-items:center; gap:12px; }
+.passkey-card-icon { display:grid; place-items:center; width:38px; height:38px; flex:none; border-radius:10px; background:color-mix(in srgb, var(--accent) 14%, var(--raised)); color:var(--accent); }
+.passkey-card-icon .svg-icon { width:20px; height:20px; }
+.passkey-card-icon img { width:24px; height:24px; border-radius:4px; object-fit:contain; }
+.passkey-card-text { display:flex; flex-direction:column; gap:1px; flex:1; min-width:0; }
+.passkey-card-text strong, .passkey-card-text span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.passkey-card-text strong { font-size:14px; font-weight:600; }
+.passkey-card-text span { font-size:13px; color:var(--text); }
+.passkey-card-text small { font-size:11.5px; color:var(--muted); margin-top:2px; }
+.detail-updated { display:flex; align-items:center; justify-content:center; gap:6px; margin:18px 0 4px; font-size:11.5px; color:var(--muted); }
+.detail-updated .svg-icon { width:13px; height:13px; flex:none; }
 .attachment-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .attachment-info { display:flex; align-items:center; gap:8px; min-width:0; }
 .attachment-info svg { width:16px; height:16px; flex:none; color:var(--muted); }

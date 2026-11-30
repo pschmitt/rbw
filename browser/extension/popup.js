@@ -1122,11 +1122,49 @@ async function openDetail(item, trashed = false, from) {
       content.append(row);
     }
   }
-  for (const passkey of detail.passkeys) { content.append(element("h3", "Passkey"), element("p", `${passkey.rp} · ${passkey.user || ""}`), element("p", `Created ${passkey.created || "unknown"}`, "hint")); }
+  if (detail.passkeys.length) content.append(element("h3", detail.passkeys.length === 1 ? "Passkey" : `Passkeys · ${detail.passkeys.length}`));
+  for (const passkey of detail.passkeys) content.append(passkeyCard(passkey, () => current === epoch && currentItem === item));
   if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", `Password history · ${detail.history.length}`), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(entry.last_used_date, entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
+  if (detail.revision) {
+    const updated = element("p", null, "detail-updated"); updated.title = formatDate(detail.revision);
+    updated.append(icon("clock"), element("span", `Last updated ${relativeAge(detail.revision)}`));
+    content.append(updated);
+  }
   $("header-favorite-label").textContent = detail.favorite ? "Unfavorite" : "Favorite";
   $("header-favorite").classList.toggle("is-favorite", detail.favorite);
   $("header-archive-label").textContent = detail.archived ? "Unarchive" : "Archive";
+}
+// Dates from the vault are ISO timestamps; show them in the user's locale.
+function formatDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+function relativeAge(value) {
+  const date = new Date(value), seconds = (date.getTime() - Date.now()) / 1000;
+  if (Number.isNaN(seconds)) return String(value);
+  const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+  const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) || [];
+  if (!unit) return "just now";
+  return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / size), unit);
+}
+function passkeyCard(passkey, stillCurrent) {
+  const card = element("div", null, "field passkey-card");
+  const emblem = element("span", null, "passkey-card-icon"); emblem.append(icon("key"));
+  const text = element("div", null, "passkey-card-text");
+  text.append(element("strong", passkey.rp || "Unknown site"));
+  if (passkey.user) text.append(element("span", passkey.user));
+  const created = element("small", passkey.created ? `Created ${formatDate(passkey.created)}` : "Creation date unknown");
+  if (passkey.created) created.title = `Created ${relativeAge(passkey.created)}`;
+  text.append(created);
+  card.append(emblem, text);
+  if (preference.favicons && passkey.rp) {
+    request("favicon", { origin: `https://${passkey.rp}` }).then(favicon => {
+      if (!favicon || !stillCurrent()) return;
+      const image = element("img"); image.src = favicon; image.alt = "";
+      image.onload = () => emblem.replaceChildren(image);
+    }).catch(() => {});
+  }
+  return card;
 }
 let attachmentBusy = false;
 async function attachmentOperation(item, operation) {
@@ -1414,7 +1452,7 @@ function renderEditPasskeys() {
     const row = element("div", null, "field"), actions = element("div", null, "actions");
     const removed = removedPasskeys.has(passkey.index);
     row.append(element("p", [passkey.rp, passkey.user].filter(Boolean).join(" · ")));
-    row.append(element("p", removed ? "Will be removed when you save." : `Created ${passkey.created || "unknown"}`, "hint"));
+    row.append(element("p", removed ? "Will be removed when you save." : passkey.created ? `Created ${formatDate(passkey.created)}` : "Creation date unknown", "hint"));
     if (Number.isInteger(passkey.index)) {
       actions.append(actionButton(removed ? "Undo removal" : "Remove passkey", removed ? "close" : "trash", async () => {
         if (removed) removedPasskeys.delete(passkey.index);
