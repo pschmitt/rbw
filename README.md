@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://nixbot.brkn.lol/repos/github/pschmitt/rbw"><img src="https://nixbot.brkn.lol/repos/github/pschmitt/rbw/badge.svg?branch=main" alt="nixbot"></a>
+  <a href="https://build.brkn.lol/badge/rbw"><img src="https://build.brkn.lol/badge/rbw.svg" alt="circus"></a>
 </p>
 
 Bitwarden's own CLI is stateless: you unlock it and pass session keys around
