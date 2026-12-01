@@ -609,6 +609,72 @@ print(json.dumps(d))
     [ "$status" -ne 0 ]
     [ "$("$RBW" get e2e-org-imported)" = "org-pass" ]
 
+    # A personal entry moves into the organization of its collections,
+    # keeping its notes, fields, TOTP and attachments.
+    echo '{"name":"e2e-share","notes":"share notes","data":{"type":"login","username":"share-user","password":"share-pass","totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP","uris":[]},"fields":[{"name":"share-field","value":"share-value","type":"hidden"}]}' | "$RBW" add --json
+    "$RBW" sync
+    SHARE_ATTACH="$(mktemp)"
+    head -c 4096 /dev/urandom >"$SHARE_ATTACH"
+    "$RBW" attachment create e2e-share "$SHARE_ATTACH"
+    "$RBW" sync
+    SHARE_ID="$("$RBW" list e2e-share --fields id | head -1)"
+    "$RBW" move e2e-share --to-collection e2e-collection -y
+    "$RBW" sync
+    [ "$("$RBW" get --org "$ORG_ID" e2e-share)" = "share-pass" ]
+    [ "$("$RBW" get --collection e2e-collection e2e-share)" = "share-pass" ]
+    [ "$("$RBW" list e2e-share --fields id | head -1)" = "$SHARE_ID" ]
+    "$RBW" get e2e-share --raw | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+assert d['notes'] == 'share notes', d
+assert d['data']['username'] == 'share-user', d
+assert d['data']['totp'], d
+assert [(f['name'], f['value']) for f in d['fields']] == [('share-field', 'share-value')], d
+"
+    "$RBW" code e2e-share | grep -Eq '^[0-9]{6}$'
+    SHARE_DST="$(mktemp)"
+    "$RBW" attachment get e2e-share --raw >"$SHARE_DST"
+    cmp -s "$SHARE_ATTACH" "$SHARE_DST"
+
+    # The browser extension does the same through its native host: the
+    # item detail offers every organization's collections for a personal
+    # item, and set_collections moves it. The host only answers a parent
+    # enrolled in browser.clients, here python3.
+    echo '{"name":"e2e-share-browser","data":{"type":"login","username":"b-user","password":"b-pass","uris":[]}}' | "$RBW" add --json
+    "$RBW" sync
+    BROWSER_ID="$("$RBW" list e2e-share-browser --fields id | head -1)"
+    COLLECTION_ID="$("$RBW" collection list | awk -F '\t' '$2 == "e2e-collection" { print $1 }')"
+    # Changing the configuration restarts (and so locks) the agent.
+    "$RBW" config set browser.clients "{\"e2e\":{\"browser\":\"chromium\",\"extensions\":[\"e2e\"],\"executableRoots\":[\"$(dirname "$(python3 -c 'import os, sys; print(os.path.realpath(sys.executable))')")\"]}}"
+    echo "$PASSWORD" | "$RBW" unlock --stdin
+    python3 - "$RBW" "$BROWSER_ID" "$COLLECTION_ID" <<'PYEOF'
+import json, struct, subprocess, sys
+rbw, item, collection = sys.argv[1:]
+host = subprocess.Popen([rbw, "native-messaging", "chrome-extension://e2e/"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def call(message):
+    data = json.dumps(message).encode()
+    host.stdin.write(struct.pack("@I", len(data)) + data)
+    host.stdin.flush()
+    length = struct.unpack("@I", host.stdout.read(4))[0]
+    reply = json.loads(host.stdout.read(length))
+    assert "error" not in reply, reply
+    return reply["result"]
+detail = call({"id": 1, "action": "detail", "item": item})
+assert detail["org_id"] is None, detail["org_id"]
+options = {o["id"]: o for o in detail["collection_options"]}
+assert options[collection]["organization"] == "e2e-org", options
+assert call({"id": 2, "action": "set_collections", "item": item, "collections": [collection]}) is True
+detail = call({"id": 3, "action": "detail", "item": item})
+assert detail["org_id"], detail
+assert detail["collection_ids"] == [collection], detail["collection_ids"]
+host.stdin.close()
+host.wait()
+PYEOF
+    "$RBW" config unset browser.clients
+    echo "$PASSWORD" | "$RBW" unlock --stdin
+    "$RBW" sync
+    [ "$("$RBW" get --collection e2e-collection e2e-share-browser)" = "b-pass" ]
+
     "$RBW" collection delete e2e-collection --org-id "$ORG_ID" -y
     "$RBW" sync
     ! "$RBW" collection list | grep -qx e2e-collection

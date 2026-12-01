@@ -92,6 +92,42 @@ class ChromiumPage:
                     tab.close(); return True
             self.page.wait_for_timeout(200)
         return None
+    def move_to_collection(self):
+        # The Move dialog offers a personal item every organization's
+        # collections, grouped by organization, next to the other accounts.
+        worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
+        extension_id = worker.url.split("/")[2]
+        popup = self.context.new_page()
+        try:
+            popup.set_viewport_size({"width": 460, "height": 680})
+            popup.goto(f"chrome-extension://{extension_id}/popup.html?surface=window&search=logins")
+            popup.locator("#items article", has_text="Share Login").first.click()
+            popup.wait_for_selector("#detail:not([hidden])", timeout=10000)
+            assert popup.locator("#edit-collections input").count() == 0, "the editor offers collections to a personal item"
+            popup.locator("#detail-menu summary").click()
+            popup.click("#header-move")
+            select = popup.locator(".confirm-dialog select")
+            groups = select.locator("optgroup").evaluate_all("groups => groups.map(g => [g.label, [...g.children].map(o => o.textContent)])")
+            assert groups == [["Org A", ["Alpha One", "Alpha Two"]], ["Org B", ["Beta One"]]], groups
+            assert "Org A" in popup.locator(".confirm-dialog p").inner_text(), popup.locator(".confirm-dialog p").inner_text()
+            select.select_option("collection:col-b1")
+            assert "Org B" in popup.locator(".confirm-dialog p").inner_text(), popup.locator(".confirm-dialog p").inner_text()
+            if os.environ.get("RBW_E2E_SCREENSHOTS"): popup.screenshot(path=os.path.join(os.environ["RBW_E2E_SCREENSHOTS"], "chromium-move-to-collection.png"))
+            popup.locator(".confirm-dialog button[value=cancel]").click()
+            popup.wait_for_timeout(300)
+            with open(os.environ["RBW_E2E_LOG"]) as log:
+                assert not any(line.startswith("collections:") for line in log.read().split()), "cancel still moved"
+            popup.locator("#detail-menu summary").click()
+            popup.click("#header-move")
+            popup.locator(".confirm-dialog select").select_option("collection:col-a2")
+            popup.locator(".confirm-dialog button[value=ok]").click()
+            popup.get_by_text("Moved to Org A · Alpha Two.").wait_for(timeout=10000)
+            with open(os.environ["RBW_E2E_LOG"]) as log:
+                operations = log.read().split()
+            assert "collections:col-a2" in operations, operations
+            return True
+        finally:
+            popup.close()
     def multi_select(self):
         worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
         extension_id = worker.url.split("/")[2]
@@ -224,6 +260,8 @@ def main():
         if os.environ.get("RBW_E2E_ONLY_SELECTION") and args.browser == "chromium":
             try: check("select a range and move selected items to trash", page.multi_select())
             except Exception as error: check("select a range and move selected items to trash", False, str(error))
+            try: check("move a personal item into an organization's collections", page.move_to_collection())
+            except Exception as error: check("move a personal item into an organization's collections", False, str(error))
             sys.exit(0 if all(results) else 1)
         fresh(); page.click("#pass"); opened = host()
         if opened is None:
@@ -400,6 +438,8 @@ def main():
         if args.browser == "chromium":
             try: check("select a range and move selected items to trash", page.multi_select() and logged("mutate:login-1") and logged("mutate:login-3"))
             except Exception as error: check("select a range and move selected items to trash", False, str(error))
+            try: check("move a personal item into an organization's collections", page.move_to_collection())
+            except Exception as error: check("move a personal item into an organization's collections", False, str(error))
     finally:
         page.close()
     print(f"{sum(results)}/{len(results)} passed")
