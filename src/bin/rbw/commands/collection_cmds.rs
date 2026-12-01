@@ -1153,6 +1153,105 @@ pub(super) fn move_entry_to_personal(
     Ok(())
 }
 
+// Replaces every symmetric cipherstring in `value` (at any depth of its
+// serialized form) with what `f` returns for it, in the same order;
+// plaintext such as a passkey's creation date stays as it is.
+fn map_cipherstrings<T>(
+    value: &T,
+    f: impl FnOnce(Vec<String>) -> anyhow::Result<Vec<String>>,
+) -> anyhow::Result<T>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+{
+    fn visit(value: &mut serde_json::Value, f: &mut impl FnMut(&mut String)) {
+        match value {
+            serde_json::Value::String(s)
+                if matches!(
+                    rbw::cipherstring::CipherString::new(s),
+                    Ok(rbw::cipherstring::CipherString::Symmetric { .. })
+                ) =>
+            {
+                f(s);
+            }
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    visit(value, f);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for value in map.values_mut() {
+                    visit(value, f);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut json = serde_json::to_value(value)?;
+    let mut cipherstrings = Vec::new();
+    visit(&mut json, &mut |s| cipherstrings.push(s.clone()));
+    let count = cipherstrings.len();
+    let replaced = f(cipherstrings)?;
+    anyhow::ensure!(replaced.len() == count, "cipherstring count changed");
+    let mut replaced = replaced.into_iter();
+    visit(&mut json, &mut |s| {
+        if let Some(new) = replaced.next() {
+            *s = new;
+        }
+    });
+    // From text, not from the `Value`: some db types (`Uri`) borrow
+    // strings while deserializing, which `from_value` can't do.
+    Ok(serde_json::from_str(&json.to_string())?)
+}
+
+#[test]
+fn test_map_cipherstrings_keeps_structure_and_plaintext() {
+    let cs = |n: u8| {
+        rbw::cipherstring::CipherString::Symmetric {
+            iv: vec![n; 16],
+            ciphertext: vec![n; 16],
+            mac: Some(vec![n; 32]),
+        }
+        .to_string()
+    };
+    let data = rbw::db::EntryData::Login {
+        username: Some(cs(1)),
+        password: Some(cs(2)),
+        totp: None,
+        uris: vec![rbw::db::Uri {
+            uri: cs(3),
+            match_type: Some(rbw::api::UriMatchType::Domain),
+        }],
+        fido2_credentials: vec![rbw::db::Fido2Credential {
+            credential_id: Some(cs(4)),
+            creation_date: Some("2026-12-01T00:00:00Z".to_owned()),
+            ..Default::default()
+        }],
+    };
+    let mapped = map_cipherstrings(&data, |cipherstrings| {
+        assert_eq!(cipherstrings.len(), 4);
+        Ok(cipherstrings.iter().map(|c| format!("{c}x")).collect())
+    })
+    .unwrap();
+    let rbw::db::EntryData::Login {
+        username,
+        uris,
+        fido2_credentials,
+        ..
+    } = mapped
+    else {
+        panic!("not a login");
+    };
+    assert_eq!(username, Some(format!("{}x", cs(1))));
+    assert_eq!(uris[0].uri, format!("{}x", cs(3)));
+    assert_eq!(uris[0].match_type, Some(rbw::api::UriMatchType::Domain));
+    assert_eq!(
+        fido2_credentials[0].creation_date.as_deref(),
+        Some("2026-12-01T00:00:00Z")
+    );
+    assert!(map_cipherstrings(&data, |_| Ok(vec![])).is_err());
+}
+
 // Moves a personal entry into `org_id` and its `collection_ids` (Bitwarden's
 // "share"). The agent re-encrypts it for the organization
 // (`actions::reencrypt`), so no plaintext passes through here and nothing
@@ -1178,31 +1277,6 @@ pub fn share_entry(
         fields: Vec<rbw::db::Field>,
         history: Vec<rbw::db::HistoryEntry>,
         attachments: Vec<(String, String)>,
-    }
-
-    // Every symmetric cipherstring below `value`, in a fixed order.
-    fn visit(value: &mut serde_json::Value, f: &mut impl FnMut(&mut String)) {
-        match value {
-            serde_json::Value::String(s)
-                if matches!(
-                    rbw::cipherstring::CipherString::new(s),
-                    Ok(rbw::cipherstring::CipherString::Symmetric { .. })
-                ) =>
-            {
-                f(s);
-            }
-            serde_json::Value::Array(values) => {
-                for value in values {
-                    visit(value, f);
-                }
-            }
-            serde_json::Value::Object(map) => {
-                for value in map.values_mut() {
-                    visit(value, f);
-                }
-            }
-            _ => {}
-        }
     }
 
     anyhow::ensure!(
@@ -1247,18 +1321,9 @@ pub fn share_entry(
         crate::actions::reencrypt(vec![key.to_owned()], None, Some(org_id))?
             .pop()
     } else {
-        let mut value = serde_json::to_value(&encrypted)?;
-        let mut cipherstrings = Vec::new();
-        visit(&mut value, &mut |s| cipherstrings.push(s.clone()));
-        let mut reencrypted =
-            crate::actions::reencrypt(cipherstrings, None, Some(org_id))?
-                .into_iter();
-        visit(&mut value, &mut |s| {
-            if let Some(new) = reencrypted.next() {
-                *s = new;
-            }
-        });
-        encrypted = serde_json::from_value(value)?;
+        encrypted = map_cipherstrings(&encrypted, |cipherstrings| {
+            crate::actions::reencrypt(cipherstrings, None, Some(org_id))
+        })?;
         None
     };
     let attachments = attachments
