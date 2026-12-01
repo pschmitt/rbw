@@ -622,6 +622,7 @@ print(json.dumps(d))
     "$RBW" sync
     [ "$("$RBW" get --org "$ORG_ID" e2e-share)" = "share-pass" ]
     [ "$("$RBW" get --collection e2e-collection e2e-share)" = "share-pass" ]
+    [ "$("$RBW" get --org "$ORG_ID" --collection e2e-collection e2e-share)" = "share-pass" ]
     [ "$("$RBW" list e2e-share --fields id | head -1)" = "$SHARE_ID" ]
     "$RBW" get e2e-share --raw | python3 -c "
 import json, sys
@@ -636,6 +637,20 @@ assert [u['uri'] for u in d['data']['uris']] == ['https://share.e2e.example/'], 
     SHARE_DST="$(mktemp)"
     "$RBW" attachment get e2e-share --raw >"$SHARE_DST"
     cmp -s "$SHARE_ATTACH" "$SHARE_DST"
+
+    # An organization item can be trashed, restored and deleted for good.
+    # (Vaultwarden lets the owner do it on the user endpoints; where the
+    # server refuses, rbw retries the admin ones, see the api unit tests.)
+    "$RBW" remove -y "$SHARE_ID"
+    "$RBW" sync
+    "$RBW" list --trashed --fields id | grep -qx "$SHARE_ID"
+    "$RBW" restore -y "$SHARE_ID"
+    "$RBW" sync
+    [ "$("$RBW" get --org "$ORG_ID" e2e-share)" = "share-pass" ]
+    "$RBW" remove --force -y "$SHARE_ID"
+    "$RBW" sync
+    ! "$RBW" list --trashed --fields id | grep -qx "$SHARE_ID"
+    ! "$RBW" get "$SHARE_ID" >/dev/null 2>&1
 
     # The browser extension does the same through its native host: the
     # item detail offers every organization's collections for a personal

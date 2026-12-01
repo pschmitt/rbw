@@ -2858,21 +2858,12 @@ impl Client {
     // instead (confirmed against bitwarden/server's CiphersController.cs
     // `PutDelete`/`SoftDeleteAsync` and vaultwarden's `delete_cipher_put`).
     pub fn remove(&self, access_token: &str, id: &str) -> Result<()> {
-        let client = self.blocking_client()?;
-        let res = client
-            .put(self.api_url(&format!("/ciphers/{id}/delete")))
-            .header("Authorization", format!("Bearer {access_token}"))
-            .send()
-            .map_err(|source| Error::Reqwest { source })?;
-        match res.status() {
-            reqwest::StatusCode::OK => Ok(()),
-            reqwest::StatusCode::UNAUTHORIZED => {
-                Err(Error::RequestUnauthorized)
-            }
-            _ => Err(Error::RequestFailed {
-                status: res.status().as_u16(),
-            }),
-        }
+        self.cipher_op_with_admin_fallback(
+            access_token,
+            reqwest::Method::PUT,
+            &format!("/ciphers/{id}/delete"),
+            &format!("/ciphers/{id}/delete-admin"),
+        )
     }
 
     // The actual permanent, unrecoverable delete -- bypasses trash
@@ -2884,14 +2875,59 @@ impl Client {
         access_token: &str,
         id: &str,
     ) -> Result<()> {
+        self.cipher_op_with_admin_fallback(
+            access_token,
+            reqwest::Method::DELETE,
+            &format!("/ciphers/{id}"),
+            &format!("/ciphers/{id}/admin"),
+        )
+    }
+
+    // Trashing, restoring or deleting an organization item can be refused
+    // on the user endpoint even though the user may do it as an owner or
+    // admin of the organization: the server only checks the item's
+    // collections there (400 "You do not have permissions to ...", or 404
+    // without access to any of them), while the `-admin` variant -- what
+    // the web vault's admin console calls -- checks the organization role.
+    // So retry a refused call there once. The server still enforces the
+    // role; if it refuses that too, report the original error, which is
+    // the one that applies to an ordinary member or a personal item.
+    fn cipher_op_with_admin_fallback(
+        &self,
+        access_token: &str,
+        method: reqwest::Method,
+        path: &str,
+        admin_path: &str,
+    ) -> Result<()> {
+        match self.cipher_op(access_token, method.clone(), path) {
+            Err(Error::RequestFailed {
+                status: status @ (400 | 403 | 404),
+            }) => self.cipher_op(access_token, method, admin_path).map_err(
+                |admin_error| match admin_error {
+                    Error::RequestUnauthorized => admin_error,
+                    _ => Error::RequestFailed { status },
+                },
+            ),
+            result => result,
+        }
+    }
+
+    fn cipher_op(
+        &self,
+        access_token: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> Result<()> {
         let client = self.blocking_client()?;
         let res = client
-            .delete(self.api_url(&format!("/ciphers/{id}")))
+            .request(method, self.api_url(path))
             .header("Authorization", format!("Bearer {access_token}"))
             .send()
             .map_err(|source| Error::Reqwest { source })?;
         match res.status() {
-            reqwest::StatusCode::OK => Ok(()),
+            reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => {
+                Ok(())
+            }
             reqwest::StatusCode::UNAUTHORIZED => {
                 Err(Error::RequestUnauthorized)
             }
@@ -2986,21 +3022,12 @@ impl Client {
     }
 
     pub fn restore(&self, access_token: &str, id: &str) -> Result<()> {
-        let client = self.blocking_client()?;
-        let res = client
-            .put(self.api_url(&format!("/ciphers/{id}/restore")))
-            .header("Authorization", format!("Bearer {access_token}"))
-            .send()
-            .map_err(|source| Error::Reqwest { source })?;
-        match res.status() {
-            reqwest::StatusCode::OK => Ok(()),
-            reqwest::StatusCode::UNAUTHORIZED => {
-                Err(Error::RequestUnauthorized)
-            }
-            _ => Err(Error::RequestFailed {
-                status: res.status().as_u16(),
-            }),
-        }
+        self.cipher_op_with_admin_fallback(
+            access_token,
+            reqwest::Method::PUT,
+            &format!("/ciphers/{id}/restore"),
+            &format!("/ciphers/{id}/restore-admin"),
+        )
     }
 
     pub fn restore_multiple(
@@ -4117,6 +4144,89 @@ mod blocking_client_tests {
         );
         assert!(request.contains("device-type: "), "{request}");
         assert!(request.contains("user-agent: rbw/"), "{request}");
+    }
+
+    // Serves one scripted status per request and records "METHOD path".
+    fn scripted_server(
+        statuses: Vec<u16>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for status in statuses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader =
+                    std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let mut parts = first.split_whitespace();
+                seen.push(format!(
+                    "{} {}",
+                    parts.next().unwrap(),
+                    parts.next().unwrap()
+                ));
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nconnection: close\r\n\
+                    content-length: 0\r\n\r\n"
+                )
+                .unwrap();
+            }
+            seen
+        });
+        (base_url, server)
+    }
+
+    #[test]
+    fn refused_org_item_operations_retry_the_admin_endpoint() {
+        let (base_url, server) =
+            scripted_server(vec![400, 200, 404, 200, 200]);
+        let client = Client::new(&base_url, &base_url, &base_url, None);
+        client.remove("token", "abc").unwrap();
+        client.delete_permanently("token", "abc").unwrap();
+        client.restore("token", "abc").unwrap();
+        assert_eq!(
+            server.join().unwrap(),
+            [
+                "PUT /ciphers/abc/delete",
+                "PUT /ciphers/abc/delete-admin",
+                "DELETE /ciphers/abc",
+                "DELETE /ciphers/abc/admin",
+                "PUT /ciphers/abc/restore",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_admin_retry_reports_the_original_error() {
+        let (base_url, server) = scripted_server(vec![400, 403, 500]);
+        let client = Client::new(&base_url, &base_url, &base_url, None);
+        assert!(matches!(
+            client.remove("token", "abc"),
+            Err(Error::RequestFailed { status: 400 })
+        ));
+        // Other failures are not retried.
+        assert!(matches!(
+            client.restore("token", "abc"),
+            Err(Error::RequestFailed { status: 500 })
+        ));
+        assert_eq!(
+            server.join().unwrap(),
+            [
+                "PUT /ciphers/abc/delete",
+                "PUT /ciphers/abc/delete-admin",
+                "PUT /ciphers/abc/restore",
+            ]
+        );
     }
 }
 

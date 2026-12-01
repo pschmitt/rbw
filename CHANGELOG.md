@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+* `rbw remove` (with or without `--force`) and `rbw restore` work on
+  organization items that the server only lets an owner or admin change
+  through its admin endpoints, as the web vault's admin console does:
+  when the user endpoint refuses, rbw retries the admin one once.
+
 ## [2.49.0] - 2026-12-01
 
 ### Added
