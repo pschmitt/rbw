@@ -185,6 +185,42 @@ impl CipherString {
         }
     }
 
+    /// Decrypts with `from` and encrypts the plaintext again with `to`,
+    /// without it leaving locked memory: moving an item's fields or wrapped
+    /// keys to another owner's key (personal vault to organization).
+    pub fn reencrypt_symmetric(
+        &self,
+        from: &crate::locked::Keys,
+        to: &crate::locked::Keys,
+    ) -> Result<Self> {
+        if let Self::Symmetric {
+            iv,
+            ciphertext,
+            mac,
+        } = self
+        {
+            let mut res = crate::locked::Vec::new();
+            res.extend(ciphertext.iter().copied());
+            let cipher = decrypt_common_symmetric(
+                from,
+                iv,
+                ciphertext,
+                mac.as_deref(),
+            )?;
+            // Only the unpadded part: `res` still holds the padding.
+            let plaintext = cipher
+                .decrypt_padded::<block_padding::Pkcs7>(res.data_mut())
+                .map_err(|source| Error::Decrypt { source })?;
+            Self::encrypt_symmetric(to, plaintext)
+        } else {
+            Err(Error::InvalidCipherString {
+                reason:
+                    "found an asymmetric cipherstring, expecting symmetric"
+                        .to_string(),
+            })
+        }
+    }
+
     pub fn decrypt_attachment_key(
         &self,
         keys: &crate::locked::Keys,
@@ -426,6 +462,26 @@ fn test_pkcs7_unpad() {
     for (input, expected) in tests {
         let got = pkcs7_unpad(input);
         assert_eq!(got, expected);
+    }
+}
+
+#[test]
+fn test_reencrypt_symmetric() {
+    let keys = |range: std::ops::Range<u8>| {
+        let mut key = crate::locked::Vec::new();
+        key.extend(range);
+        crate::locked::Keys::new(key)
+    };
+    let (personal, org) = (keys(0..64), keys(64..128));
+    // A wrapped 64-byte key (a whole number of blocks) and a short field.
+    for plaintext in
+        [(128_u8..192).collect::<Vec<_>>(), b"share-pass".to_vec()]
+    {
+        let encrypted =
+            CipherString::encrypt_symmetric(&personal, &plaintext).unwrap();
+        let moved = encrypted.reencrypt_symmetric(&personal, &org).unwrap();
+        assert_eq!(moved.decrypt_symmetric(&org, None).unwrap(), plaintext);
+        assert!(moved.decrypt_symmetric(&personal, None).is_err());
     }
 }
 

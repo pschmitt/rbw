@@ -2567,17 +2567,11 @@ pub async fn reencrypt(
     let cipherstrings = cipherstrings
         .iter()
         .map(|cipherstring| {
-            let plaintext =
-                rbw::cipherstring::CipherString::new(cipherstring)
-                    .context("failed to parse cipherstring")?
-                    .decrypt_locked_symmetric(from)
-                    .context("failed to decrypt cipherstring")?;
-            Ok(rbw::cipherstring::CipherString::encrypt_symmetric(
-                to,
-                plaintext.data(),
-            )
-            .context("failed to encrypt cipherstring")?
-            .to_string())
+            Ok(rbw::cipherstring::CipherString::new(cipherstring)
+                .context("failed to parse cipherstring")?
+                .reencrypt_symmetric(from, to)
+                .context("failed to re-encrypt cipherstring")?
+                .to_string())
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     sock.send(&rbw::protocol::Response::Reencrypt { cipherstrings })
