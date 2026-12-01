@@ -1781,10 +1781,15 @@ enum Opt {
     },
 
     #[command(
-        about = "Move an entry to another configured account",
+        about = "Move an entry to another account or into collections",
         visible_alias = "mv",
-        long_about = "Move an entry to another configured account\n\n\
-            Recreates the entry in --to's vault (attachments included \
+        long_about = "Move an entry to another account or into collections\n\n\
+            With --to-collection, the entry stays in its account and moves \
+            into the given collections instead (same as `rbw collection \
+            assign`): a personal entry moves into their organization, \
+            re-encrypted for it, and keeps its id, history, passkeys and \
+            attachments.\n\n\
+            With --to, it recreates the entry in --to's vault (attachments included \
             unless --no-attachments) and then moves the original to its \
             account's trash, where `rbw restore` can bring it back. The \
             source is the account the entry is found in: --account, or \
@@ -1800,9 +1805,18 @@ enum Opt {
         #[arg(
             long,
             value_name = "ACCOUNT",
+            required_unless_present = "to_collections",
             help = "Account to move the entry to"
         )]
-        to: String,
+        to: Option<String>,
+        #[arg(
+            long = "to-collection",
+            value_name = "COLLECTION",
+            conflicts_with_all = ["to", "no_attachments", "trash", "delete", "keep", "collection", "org"],
+            help = "Collection (name or ID) to move the entry into, in its \
+                own account -- repeat for multiple"
+        )]
+        to_collections: Vec<String>,
         #[arg(long, help = "Don't copy the entry's attachments")]
         no_attachments: bool,
         #[arg(
@@ -5642,7 +5656,24 @@ fn main() {
         ),
         Opt::Move {
             find_args,
+            to_collections,
+            yes,
+            ..
+        } if !to_collections.is_empty() => commands::assign_collections(
+            find_args.needles,
+            find_args.user.as_deref(),
+            find_args.folder.as_deref(),
+            find_args.ignorecase,
+            find_args.exact,
+            &to_collections,
+            false,
+            false,
+            yes,
+        ),
+        Opt::Move {
+            find_args,
             to,
+            to_collections: _,
             no_attachments,
             trash: _,
             delete,
@@ -5656,7 +5687,7 @@ fn main() {
             find_args.org.as_deref(),
             find_args.ignorecase,
             find_args.exact,
-            &to,
+            to.as_deref().unwrap_or_default(),
             !no_attachments,
             if delete {
                 commands::MoveSource::Delete
@@ -7018,6 +7049,39 @@ mod test {
         assert!(yes);
         assert!(stdin);
         assert!(dry_run);
+    }
+
+    #[test]
+    fn test_move_to_collection_parses_and_excludes_account_options() {
+        let cli = parse(&[
+            "rbw",
+            "mv",
+            "entry",
+            "--to-collection",
+            "c1",
+            "--to-collection",
+            "c2",
+        ]);
+        let Opt::Move {
+            to, to_collections, ..
+        } = cli.command
+        else {
+            panic!("parsed as the wrong subcommand");
+        };
+        assert_eq!(to, None);
+        assert_eq!(to_collections, vec!["c1".to_string(), "c2".to_string()]);
+        for extra in [
+            &["--to", "other"][..],
+            &["--keep"][..],
+            &["--no-attachments"][..],
+            &["--collection", "c3"][..],
+        ] {
+            let mut args =
+                vec!["rbw", "move", "entry", "--to-collection", "c1"];
+            args.extend(extra);
+            assert!(Cli::try_parse_from(args).is_err(), "{extra:?}");
+        }
+        assert!(Cli::try_parse_from(["rbw", "move", "entry"]).is_err());
     }
 
     #[test]

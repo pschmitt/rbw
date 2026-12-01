@@ -279,6 +279,11 @@ Archived entries are hidden by default, same as trashed ones -- see
   entry with the same name and username already in the destination stops
   the move. Both accounts are unlocked as needed; `-y` skips the
   confirmation.
+* `rbw move <entry> --to-collection COLLECTION`: move an entry into one or
+  more collections of its own account instead (repeat the flag), the same as
+  `rbw collection assign`. A personal entry moves into the collections'
+  organization, re-encrypted for it, and keeps its id, history, passkeys
+  and attachments.
 * `rbw copy <entry> --to ACCOUNT` (alias `cp`): the same as `move --keep`.
 
 ## Using the official Bitwarden server
