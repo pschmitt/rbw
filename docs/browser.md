@@ -45,8 +45,9 @@ are locked, are skipped rather than prompting), and items from several
 accounts show a small account badge. Requests about one item go to the
 account that holds it. The account menu lists each account's lock state,
 with an Unlock button for locked ones. New items and unsaved logins have a
-"Save to account" select, and an item's menu has "Move to account...", which
-does what `rbw move` does (the original goes to its account's trash). The
+"Save to account" select, and an item's menu has "Move...", which does what
+`rbw move` does: to another account (the original goes to its account's
+trash) or, for a personal item, into an organization's collection. The
 in-page "save this login?" prompt saves to the primary account; use the
 popup's unsaved-logins list to pick another. Choosing a single account in the
 picker restores the old single-account behaviour.
@@ -419,9 +420,9 @@ Security hardening following an internal review:
 - Encrypted text and file Sends with clipboard links, private notes, access
   limits, deletion/expiration, disabling and password protection/removal.
   File Sends currently support direct-upload servers such as Vaultwarden.
-- Folder creation, rename and deletion; collection assignment, which also
-  moves a personal item into an organization (the editor's "Move to
-  collections"). Organization/server permissions still apply.
+- Folder creation, rename and deletion; collection assignment, and moving a
+  personal item into an organization's collection (the item's "Move..."
+  menu). Organization/server permissions still apply.
 - Local reports for reused passwords, passwords shorter than 12 characters,
   and logins without a saved TOTP seed. These reports make no external queries.
 - Vault import and export using the CLI’s existing formats, with encrypted JSON

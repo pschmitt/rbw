@@ -1050,7 +1050,7 @@ async function openDetail(item, trashed = false, from) {
   currentItem = item; currentDetail = detail; show("detail");
   $("detail-header-actions").hidden = trashed || detail.remote === true;
   const copyable = field => trashed || detail.remote === true ? null : field;
-  $("header-move").hidden = accountNames.length < 2;
+  $("header-move").hidden = accountNames.length < 2 && !moveCollections(detail).length;
   // Filling the page applies to logins (and cards/identities) outside the trash.
   const itemType = detail.cipher.data.type;
   const fillable = !trashed && ["login", "card", "identity"].includes(itemType);
@@ -1392,31 +1392,18 @@ $("edit-folder-select").onchange = () => {
   if (creating) $("edit-folder").focus();
 };
 // Collections are edited with the item, not in the read-only view. A
-// personal item can move into one organization's collections; its
-// switches are grouped by organization and picking one in an organization
-// clears the others'.
+// personal item moves into an organization's collection from the Move
+// dialog instead.
 function renderEditCollections(detail) {
   const box = $("edit-collections"); box.replaceChildren();
-  if (!currentItem || !detail?.collection_options?.length) return;
-  const personal = !detail.org_id;
-  box.append(element("h3", personal ? "Move to collections" : "Collections"));
-  if (personal) box.append(element("p", "Moves this item out of your personal vault into an organization. Members with access to the collections can see it.", "hint"));
-  const groups = new Map();
+  if (!currentItem || !detail?.org_id || !detail?.collection_options?.length) return;
+  box.append(element("h3", "Collections"));
+  const card = element("div", null, "settings-card switch-list");
   for (const collection of detail.collection_options) {
-    const org = personal ? collection.organization || "" : "";
-    if (!groups.has(org)) groups.set(org, []);
-    groups.get(org).push(collection);
+    const row = element("label", null, "switch-row"); const input = element("input", null, "switch"); input.type = "checkbox"; input.value = collection.id; input.checked = (detail.collection_ids || []).includes(collection.id);
+    row.append(element("span", collection.name), input); card.append(row);
   }
-  for (const [org, collections] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    if (personal && groups.size > 1) box.append(element("h4", org));
-    const card = element("div", null, "settings-card switch-list");
-    for (const collection of collections) {
-      const row = element("label", null, "switch-row"); const input = element("input", null, "switch"); input.type = "checkbox"; input.value = collection.id; input.dataset.org = collection.org_id || ""; input.dataset.organization = collection.organization || ""; input.checked = (detail.collection_ids || []).includes(collection.id);
-      if (personal) input.onchange = () => { if (input.checked) for (const other of box.querySelectorAll("input")) if (other.dataset.org !== input.dataset.org) other.checked = false; };
-      row.append(element("span", collection.name), input); card.append(row);
-    }
-    box.append(card);
-  }
+  box.append(card);
 }
 function editedCollections() {
   const inputs = [...$("edit-collections").querySelectorAll("input")];
@@ -1558,11 +1545,6 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
   try {
     const cipher = editorCipher(), type = cipher.data.type;
     const collections = currentItem ? editedCollections() : null, before = currentDetail?.collection_ids || [];
-    // Moving a personal item into an organization is not undone from here.
-    if (currentItem && !currentDetail?.org_id && collections?.length) {
-      const org = $("edit-collections").querySelector("input:checked")?.dataset.organization || "the organization";
-      if (!await confirmDialog({ title: `Move “${$("edit-name").value}” to ${org}?`, text: `It leaves your personal vault and is re-encrypted for ${org}. Moving it back takes rbw collection assign --personal.`, confirm: "Move", icon: "upload" })) return;
-    }
     await request("save", { item: currentItem, revision: editRevision, cipher, remove_passkeys: [...removedPasskeys], ...(!currentItem && !$("edit-account-row").hidden ? { account: $("edit-account").value } : {}) });
     if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) await request("set_collections", { item: currentItem, collections });
     if (currentItem && ["login", "card", "identity"].includes(type)) {
@@ -1870,15 +1852,29 @@ $("header-autofill-save").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");
   if (await autofillAndSave(currentItem, currentDetail)) await openDetail(currentItem);
 });
+// A personal item can move into any organization's collection of its
+// account; an organization's item changes collections in the editor.
+function moveCollections(detail) {
+  return detail && !detail.org_id ? detail.collection_options || [] : [];
+}
 $("header-move").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");
   const from = currentDetail?.account, name = currentDetail?.cipher.name || "this item";
-  const choices = accountNames.filter(account => account !== from).map(account => ({ value: account, label: account }));
+  const accounts = accountNames.filter(account => account !== from).map(account => ({ value: `account:${account}`, label: account, group: "Accounts", text: `It is copied from ${from} to ${account}; the original goes to ${from}'s trash.` }));
+  const collections = [...moveCollections(currentDetail)].sort((a, b) => (a.organization || "").localeCompare(b.organization || "") || a.name.localeCompare(b.name)).map(collection => ({ value: `collection:${collection.id}`, label: collection.name, group: collection.organization || "Organization", text: `It leaves your personal vault and moves into ${collection.organization || "the organization"}, whose members with access to ${collection.name} can see it. Moving it back takes rbw collection assign --personal.` }));
+  const choices = [...accounts, ...collections];
   if (!from || !choices.length) return;
-  const to = await confirmDialog({ title: `Move “${name}” to another account?`, text: `It is copied from ${from} to the account below; the original goes to ${from}'s trash.`, confirm: "Move", icon: "upload", choices, choiceLabel: "Move to " });
+  const to = await confirmDialog({ title: `Move “${name}”?`, confirm: "Move", icon: "upload", choices, choiceLabel: "Move to " });
   if (!to) return;
-  await request("move", { item: currentItem, to });
-  message(`Moved to ${to}. The original is in ${from}'s trash.`); await refresh();
+  if (to.startsWith("collection:")) {
+    const collection = moveCollections(currentDetail).find(c => `collection:${c.id}` === to);
+    await request("set_collections", { item: currentItem, collections: [collection.id] });
+    message(`Moved to ${collection.organization ? `${collection.organization} · ` : ""}${collection.name}.`); await refresh();
+    return;
+  }
+  const account = to.slice("account:".length);
+  await request("move", { item: currentItem, to: account });
+  message(`Moved to ${account}. The original is in ${from}'s trash.`); await refresh();
 });
 $("header-delete").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");

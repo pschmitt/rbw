@@ -10,11 +10,23 @@ function confirmDialog({ title, text = "", confirm = "Confirm", choices = null, 
     const badge = document.createElement("span"); badge.className = "confirm-dialog-icon"; badge.append(icon(iconName));
     const heading = document.createElement("h2"); heading.id = "confirm-dialog-title"; heading.textContent = title;
     const body = document.createElement("p"); body.textContent = text; body.hidden = !text;
-    // With `choices` ([{ value, label }]) the dialog resolves to the chosen value.
+    // With `choices` ([{ value, label, group?, text? }]) the dialog resolves
+    // to the chosen value. Choices with a `group` are listed under it; a
+    // choice's `text` replaces the dialog text while it is selected.
     let select = null, choiceRow = null;
     if (choices) {
       select = document.createElement("select"); select.setAttribute("aria-label", choiceLabel || title);
-      for (const choice of choices) select.append(new Option(choice.label, choice.value));
+      const groups = new Map();
+      for (const choice of choices) {
+        let parent = select;
+        if (choice.group) {
+          if (!groups.has(choice.group)) { const group = document.createElement("optgroup"); group.label = choice.group; groups.set(choice.group, group); select.append(group); }
+          parent = groups.get(choice.group);
+        }
+        parent.append(new Option(choice.label, choice.value));
+      }
+      const describe = () => { const chosen = choices.find(choice => choice.value === select.value); body.textContent = chosen?.text ?? text; body.hidden = !body.textContent; };
+      select.addEventListener("change", describe); describe();
       choiceRow = document.createElement("label"); choiceRow.className = "confirm-dialog-choice"; choiceRow.append(choiceLabel, select);
     }
     const actions = document.createElement("div"); actions.className = "confirm-dialog-actions";
