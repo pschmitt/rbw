@@ -630,6 +630,73 @@ mod tests {
     }
 
     #[test]
+    fn cipher_share_req_serializes() {
+        let data = crate::db::EntryData::SecureNote;
+        let meta = crate::db::CipherWriteMeta {
+            reprompt: CipherRepromptType::None,
+            favorite: false,
+            archived_date: None,
+            last_known_revision_date: Some("2026-12-01T00:00:00Z"),
+        };
+        let mut cipher = cipher_put_req(
+            "",
+            Some("org"),
+            Some("2.key"),
+            "2.name",
+            &data,
+            &[],
+            None,
+            Some("folder"),
+            &[],
+            &meta,
+        );
+        cipher.attachments2 = Some(
+            [(
+                "att".to_string(),
+                CipherAttachment2 {
+                    file_name: "2.file".to_string(),
+                    key: "2.attkey".to_string(),
+                },
+            )]
+            .into(),
+        );
+        let json = serde_json::to_value(CipherShareReq {
+            cipher,
+            collection_ids: vec!["col".to_string()],
+        })
+        .unwrap();
+        assert_eq!(json["collectionIds"], serde_json::json!(["col"]));
+        assert_eq!(json["cipher"]["organizationId"], "org");
+        assert_eq!(json["cipher"]["Key"], "2.key");
+        assert_eq!(json["cipher"]["folderId"], "folder");
+        assert_eq!(
+            json["cipher"]["lastKnownRevisionDate"],
+            "2026-12-01T00:00:00Z"
+        );
+        assert_eq!(
+            json["cipher"]["attachments2"]["att"],
+            serde_json::json!({"fileName": "2.file", "key": "2.attkey"})
+        );
+        // A plain edit sends no attachments2.
+        let cipher = cipher_put_req(
+            "",
+            None,
+            None,
+            "2.name",
+            &data,
+            &[],
+            None,
+            None,
+            &[],
+            &meta,
+        );
+        assert!(serde_json::to_value(cipher)
+            .unwrap()
+            .get("attachments2")
+            .is_none());
+    }
+
+    #[test]
     fn ciphers_put_req_serializes_ssh_key() {
         let req = CiphersPutReq {
             ty: 5,
@@ -650,6 +717,7 @@ mod tests {
             archived_date: Some("2026-10-13T10:00:00Z".to_string()),
             last_known_revision_date: None,
             encrypted_for: None,
+            attachments2: None,
         };
 
         let json = serde_json::to_value(&req).unwrap();
@@ -1223,6 +1291,11 @@ struct CiphersPutReq {
         skip_serializing_if = "Option::is_none"
     )]
     encrypted_for: Option<String>,
+    // Only for a share: each attachment's name and key, encrypted for the
+    // new owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments2:
+        Option<std::collections::BTreeMap<String, CipherAttachment2>>,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -1231,6 +1304,202 @@ struct CiphersPutReqHistory {
     last_used_date: String,
     #[serde(rename = "Password")]
     password: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cipher_put_req(
+    access_token: &str,
+    org_id: Option<&str>,
+    key: Option<&str>,
+    name: &str,
+    data: &crate::db::EntryData,
+    fields: &[crate::db::Field],
+    notes: Option<&str>,
+    folder_uuid: Option<&str>,
+    history: &[crate::db::HistoryEntry],
+    meta: &crate::db::CipherWriteMeta<'_>,
+) -> CiphersPutReq {
+    let mut req = CiphersPutReq {
+        ty: match data {
+            crate::db::EntryData::Login { .. } => 1,
+            crate::db::EntryData::SecureNote => 2,
+            crate::db::EntryData::Card { .. } => 3,
+            crate::db::EntryData::Identity { .. } => 4,
+            crate::db::EntryData::SshKey { .. } => 5,
+        },
+        folder_id: folder_uuid.map(std::string::ToString::to_string),
+        organization_id: org_id.map(std::string::ToString::to_string),
+        key: key.map(std::string::ToString::to_string),
+        name: name.to_string(),
+        notes: notes.map(std::string::ToString::to_string),
+        login: None,
+        card: None,
+        identity: None,
+        secure_note: None,
+        ssh_key: None,
+        fields: fields
+            .iter()
+            .map(|field| CipherField {
+                ty: field.ty,
+                name: field.name.clone(),
+                value: field.value.clone(),
+                linked_id: field.linked_id,
+            })
+            .collect(),
+        password_history: history
+            .iter()
+            .map(|entry| CiphersPutReqHistory {
+                last_used_date: entry.last_used_date.clone(),
+                password: entry.password.clone(),
+            })
+            .collect(),
+        last_known_revision_date: meta
+            .last_known_revision_date
+            .map(std::string::ToString::to_string),
+        reprompt: meta.reprompt,
+        favorite: meta.favorite,
+        archived_date: meta.archived_date.map(str::to_owned),
+        encrypted_for: user_id_from_access_token(access_token),
+        attachments2: None,
+    };
+    match data {
+        crate::db::EntryData::Login {
+            username,
+            password,
+            totp,
+            uris,
+            fido2_credentials,
+        } => {
+            let uris = if uris.is_empty() {
+                None
+            } else {
+                Some(
+                    uris.iter()
+                        .map(|s| CipherLoginUri {
+                            uri: Some(s.uri.clone()),
+                            match_type: s.match_type,
+                        })
+                        .collect(),
+                )
+            };
+            let fido2_credentials = if fido2_credentials.is_empty() {
+                None
+            } else {
+                Some(
+                    fido2_credentials
+                        .iter()
+                        .map(|c| CipherFido2Credential {
+                            credential_id: c.credential_id.clone(),
+                            key_type: c.key_type.clone(),
+                            key_algorithm: c.key_algorithm.clone(),
+                            key_curve: c.key_curve.clone(),
+                            key_value: c.key_value.clone(),
+                            rp_id: c.rp_id.clone(),
+                            user_handle: c.user_handle.clone(),
+                            user_name: c.user_name.clone(),
+                            counter: c.counter.clone(),
+                            rp_name: c.rp_name.clone(),
+                            user_display_name: c.user_display_name.clone(),
+                            discoverable: c.discoverable.clone(),
+                            creation_date: c.creation_date.clone(),
+                        })
+                        .collect(),
+                )
+            };
+            req.login = Some(CipherLogin {
+                username: username.clone(),
+                password: password.clone(),
+                totp: totp.clone(),
+                uris,
+                fido2_credentials,
+            });
+        }
+        crate::db::EntryData::Card {
+            cardholder_name,
+            number,
+            brand,
+            exp_month,
+            exp_year,
+            code,
+        } => {
+            req.card = Some(CipherCard {
+                cardholder_name: cardholder_name.clone(),
+                number: number.clone(),
+                brand: brand.clone(),
+                exp_month: exp_month.clone(),
+                exp_year: exp_year.clone(),
+                code: code.clone(),
+            });
+        }
+        crate::db::EntryData::Identity {
+            title,
+            first_name,
+            middle_name,
+            last_name,
+            address1,
+            address2,
+            address3,
+            city,
+            state,
+            postal_code,
+            country,
+            phone,
+            email,
+            ssn,
+            license_number,
+            passport_number,
+            username,
+        } => {
+            req.identity = Some(CipherIdentity {
+                title: title.clone(),
+                first_name: first_name.clone(),
+                middle_name: middle_name.clone(),
+                last_name: last_name.clone(),
+                address1: address1.clone(),
+                address2: address2.clone(),
+                address3: address3.clone(),
+                city: city.clone(),
+                state: state.clone(),
+                postal_code: postal_code.clone(),
+                country: country.clone(),
+                phone: phone.clone(),
+                email: email.clone(),
+                ssn: ssn.clone(),
+                license_number: license_number.clone(),
+                passport_number: passport_number.clone(),
+                username: username.clone(),
+            });
+        }
+        crate::db::EntryData::SecureNote => {
+            req.secure_note = Some(CipherSecureNote {});
+        }
+        crate::db::EntryData::SshKey {
+            private_key,
+            public_key,
+            fingerprint,
+        } => {
+            req.ssh_key = Some(CipherSshKey {
+                private_key: private_key.clone(),
+                public_key: public_key.clone(),
+                fingerprint: fingerprint.clone(),
+            });
+        }
+    }
+    req
+}
+
+#[derive(serde::Serialize, Debug)]
+struct CipherShareReq {
+    cipher: CiphersPutReq,
+    #[serde(rename = "collectionIds")]
+    collection_ids: Vec<String>,
+}
+
+#[derive(serde::Serialize, Debug)]
+struct CipherAttachment2 {
+    #[serde(rename = "fileName")]
+    file_name: String,
+    key: String,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -2476,178 +2745,87 @@ impl Client {
         history: &[crate::db::HistoryEntry],
         meta: &crate::db::CipherWriteMeta<'_>,
     ) -> Result<()> {
-        let mut req = CiphersPutReq {
-            ty: match data {
-                crate::db::EntryData::Login { .. } => 1,
-                crate::db::EntryData::SecureNote => 2,
-                crate::db::EntryData::Card { .. } => 3,
-                crate::db::EntryData::Identity { .. } => 4,
-                crate::db::EntryData::SshKey { .. } => 5,
-            },
-            folder_id: folder_uuid.map(std::string::ToString::to_string),
-            organization_id: org_id.map(std::string::ToString::to_string),
-            key: key.map(std::string::ToString::to_string),
-            name: name.to_string(),
-            notes: notes.map(std::string::ToString::to_string),
-            login: None,
-            card: None,
-            identity: None,
-            secure_note: None,
-            ssh_key: None,
-            fields: fields
+        let req = cipher_put_req(
+            access_token,
+            org_id,
+            key,
+            name,
+            data,
+            fields,
+            notes,
+            folder_uuid,
+            history,
+            meta,
+        );
+        self.put_cipher(access_token, &format!("/ciphers/{id}"), &req)
+    }
+
+    // Moves a personal item into an organization and its collections
+    // (Bitwarden's "share"): the item comes already encrypted with the
+    // organization's key, and so do its attachments' names and keys, which
+    // `attachments` carries by attachment id. Unlike a plain edit, which
+    // the official server refuses to move between owners, both Bitwarden
+    // and Vaultwarden accept this, and it needs at least one collection.
+    pub fn share(
+        &self,
+        id: &str,
+        access_token: &str,
+        org_id: Option<&str>,
+        key: Option<&str>,
+        name: &str,
+        data: &crate::db::EntryData,
+        fields: &[crate::db::Field],
+        notes: Option<&str>,
+        folder_uuid: Option<&str>,
+        history: &[crate::db::HistoryEntry],
+        meta: &crate::db::CipherWriteMeta<'_>,
+        attachments: &[crate::db::SharedAttachment],
+        collection_ids: &[String],
+    ) -> Result<()> {
+        let mut cipher = cipher_put_req(
+            access_token,
+            org_id,
+            key,
+            name,
+            data,
+            fields,
+            notes,
+            folder_uuid,
+            history,
+            meta,
+        );
+        cipher.attachments2 = Some(
+            attachments
                 .iter()
-                .map(|field| CipherField {
-                    ty: field.ty,
-                    name: field.name.clone(),
-                    value: field.value.clone(),
-                    linked_id: field.linked_id,
+                .map(|a| {
+                    (
+                        a.id.clone(),
+                        CipherAttachment2 {
+                            file_name: a.file_name.clone(),
+                            key: a.key.clone(),
+                        },
+                    )
                 })
                 .collect(),
-            password_history: history
-                .iter()
-                .map(|entry| CiphersPutReqHistory {
-                    last_used_date: entry.last_used_date.clone(),
-                    password: entry.password.clone(),
-                })
-                .collect(),
-            last_known_revision_date: meta
-                .last_known_revision_date
-                .map(std::string::ToString::to_string),
-            reprompt: meta.reprompt,
-            favorite: meta.favorite,
-            archived_date: meta.archived_date.map(str::to_owned),
-            encrypted_for: user_id_from_access_token(access_token),
+        );
+        let req = CipherShareReq {
+            cipher,
+            collection_ids: collection_ids.to_vec(),
         };
-        match data {
-            crate::db::EntryData::Login {
-                username,
-                password,
-                totp,
-                uris,
-                fido2_credentials,
-            } => {
-                let uris = if uris.is_empty() {
-                    None
-                } else {
-                    Some(
-                        uris.iter()
-                            .map(|s| CipherLoginUri {
-                                uri: Some(s.uri.clone()),
-                                match_type: s.match_type,
-                            })
-                            .collect(),
-                    )
-                };
-                let fido2_credentials = if fido2_credentials.is_empty() {
-                    None
-                } else {
-                    Some(
-                        fido2_credentials
-                            .iter()
-                            .map(|c| CipherFido2Credential {
-                                credential_id: c.credential_id.clone(),
-                                key_type: c.key_type.clone(),
-                                key_algorithm: c.key_algorithm.clone(),
-                                key_curve: c.key_curve.clone(),
-                                key_value: c.key_value.clone(),
-                                rp_id: c.rp_id.clone(),
-                                user_handle: c.user_handle.clone(),
-                                user_name: c.user_name.clone(),
-                                counter: c.counter.clone(),
-                                rp_name: c.rp_name.clone(),
-                                user_display_name: c
-                                    .user_display_name
-                                    .clone(),
-                                discoverable: c.discoverable.clone(),
-                                creation_date: c.creation_date.clone(),
-                            })
-                            .collect(),
-                    )
-                };
-                req.login = Some(CipherLogin {
-                    username: username.clone(),
-                    password: password.clone(),
-                    totp: totp.clone(),
-                    uris,
-                    fido2_credentials,
-                });
-            }
-            crate::db::EntryData::Card {
-                cardholder_name,
-                number,
-                brand,
-                exp_month,
-                exp_year,
-                code,
-            } => {
-                req.card = Some(CipherCard {
-                    cardholder_name: cardholder_name.clone(),
-                    number: number.clone(),
-                    brand: brand.clone(),
-                    exp_month: exp_month.clone(),
-                    exp_year: exp_year.clone(),
-                    code: code.clone(),
-                });
-            }
-            crate::db::EntryData::Identity {
-                title,
-                first_name,
-                middle_name,
-                last_name,
-                address1,
-                address2,
-                address3,
-                city,
-                state,
-                postal_code,
-                country,
-                phone,
-                email,
-                ssn,
-                license_number,
-                passport_number,
-                username,
-            } => {
-                req.identity = Some(CipherIdentity {
-                    title: title.clone(),
-                    first_name: first_name.clone(),
-                    middle_name: middle_name.clone(),
-                    last_name: last_name.clone(),
-                    address1: address1.clone(),
-                    address2: address2.clone(),
-                    address3: address3.clone(),
-                    city: city.clone(),
-                    state: state.clone(),
-                    postal_code: postal_code.clone(),
-                    country: country.clone(),
-                    phone: phone.clone(),
-                    email: email.clone(),
-                    ssn: ssn.clone(),
-                    license_number: license_number.clone(),
-                    passport_number: passport_number.clone(),
-                    username: username.clone(),
-                });
-            }
-            crate::db::EntryData::SecureNote => {
-                req.secure_note = Some(CipherSecureNote {});
-            }
-            crate::db::EntryData::SshKey {
-                private_key,
-                public_key,
-                fingerprint,
-            } => {
-                req.ssh_key = Some(CipherSshKey {
-                    private_key: private_key.clone(),
-                    public_key: public_key.clone(),
-                    fingerprint: fingerprint.clone(),
-                });
-            }
-        }
+        self.put_cipher(access_token, &format!("/ciphers/{id}/share"), &req)
+    }
+
+    fn put_cipher(
+        &self,
+        access_token: &str,
+        path: &str,
+        req: &impl serde::Serialize,
+    ) -> Result<()> {
         let client = self.blocking_client()?;
         let res = client
-            .put(self.api_url(&format!("/ciphers/{id}")))
+            .put(self.api_url(path))
             .header("Authorization", format!("Bearer {access_token}"))
-            .json(&req)
+            .json(req)
             .send()
             .map_err(|source| Error::Reqwest { source })?;
         let status = res.status();

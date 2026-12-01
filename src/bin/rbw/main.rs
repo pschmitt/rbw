@@ -3810,7 +3810,11 @@ enum Collection {
             given needles must jointly match it, same as elsewhere); \
             with --bulk, every needle is matched independently \
             (`archive --bulk`'s convention), previewed, and confirmed \
-            once unless -y is given. Use --personal instead of \
+            once unless -y is given. A personal entry moves into the \
+            organization of the given collections (they must all belong \
+            to one), re-encrypted for it; attachments uploaded before \
+            per-attachment keys must be uploaded again first. Use \
+            --personal instead of \
             --collection to move the entry out of the organization \
             entirely and back into your personal vault (entries with \
             attachments aren't supported yet); see `rbw collection \

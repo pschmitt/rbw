@@ -419,8 +419,9 @@ Security hardening following an internal review:
 - Encrypted text and file Sends with clipboard links, private notes, access
   limits, deletion/expiration, disabling and password protection/removal.
   File Sends currently support direct-upload servers such as Vaultwarden.
-- Folder creation, rename and deletion; existing organization-item collection
-  assignment. Organization/server permissions still apply.
+- Folder creation, rename and deletion; collection assignment, which also
+  moves a personal item into an organization (the editor's "Move to
+  collections"). Organization/server permissions still apply.
 - Local reports for reused passwords, passwords shorter than 12 characters,
   and logins without a saved TOTP seed. These reports make no external queries.
 - Vault import and export using the CLI’s existing formats, with encrypted JSON

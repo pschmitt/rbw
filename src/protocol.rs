@@ -357,6 +357,16 @@ pub enum Action {
         data: Vec<u8>,
         decrypt: bool,
     },
+    // Re-encrypts symmetric cipherstrings (item fields, or a wrapped item
+    // or attachment key) from the personal key (`from_org_id: None`) or an
+    // organization's key to another one, without the plaintext ever
+    // leaving the agent. Moving a personal item into an organization needs
+    // it. Since 2.49.
+    Reencrypt {
+        cipherstrings: Vec<String>,
+        from_org_id: Option<String>,
+        to_org_id: Option<String>,
+    },
     ClipboardStore {
         text: String,
     },
@@ -421,6 +431,10 @@ pub enum Response {
     },
     Encrypt {
         cipherstring: String,
+    },
+    // Reply to `Action::Reencrypt`, in the same order.
+    Reencrypt {
+        cipherstrings: Vec<String>,
     },
     Version {
         version: u32,

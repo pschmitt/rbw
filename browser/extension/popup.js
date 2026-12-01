@@ -1391,17 +1391,32 @@ $("edit-folder-select").onchange = () => {
   $("edit-folder-new").hidden = !creating; $("edit-folder").required = creating;
   if (creating) $("edit-folder").focus();
 };
-// Collections are edited with the item, not in the read-only view.
+// Collections are edited with the item, not in the read-only view. A
+// personal item can move into one organization's collections; its
+// switches are grouped by organization and picking one in an organization
+// clears the others'.
 function renderEditCollections(detail) {
   const box = $("edit-collections"); box.replaceChildren();
   if (!currentItem || !detail?.collection_options?.length) return;
-  box.append(element("h3", "Collections"));
-  const card = element("div", null, "settings-card switch-list");
+  const personal = !detail.org_id;
+  box.append(element("h3", personal ? "Move to collections" : "Collections"));
+  if (personal) box.append(element("p", "Moves this item out of your personal vault into an organization. Members with access to the collections can see it.", "hint"));
+  const groups = new Map();
   for (const collection of detail.collection_options) {
-    const row = element("label", null, "switch-row"); const input = element("input", null, "switch"); input.type = "checkbox"; input.value = collection.id; input.checked = (detail.collection_ids || []).includes(collection.id);
-    row.append(element("span", collection.name), input); card.append(row);
+    const org = personal ? collection.organization || "" : "";
+    if (!groups.has(org)) groups.set(org, []);
+    groups.get(org).push(collection);
   }
-  box.append(card);
+  for (const [org, collections] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    if (personal && groups.size > 1) box.append(element("h4", org));
+    const card = element("div", null, "settings-card switch-list");
+    for (const collection of collections) {
+      const row = element("label", null, "switch-row"); const input = element("input", null, "switch"); input.type = "checkbox"; input.value = collection.id; input.dataset.org = collection.org_id || ""; input.dataset.organization = collection.organization || ""; input.checked = (detail.collection_ids || []).includes(collection.id);
+      if (personal) input.onchange = () => { if (input.checked) for (const other of box.querySelectorAll("input")) if (other.dataset.org !== input.dataset.org) other.checked = false; };
+      row.append(element("span", collection.name), input); card.append(row);
+    }
+    box.append(card);
+  }
 }
 function editedCollections() {
   const inputs = [...$("edit-collections").querySelectorAll("input")];
@@ -1543,6 +1558,11 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
   try {
     const cipher = editorCipher(), type = cipher.data.type;
     const collections = currentItem ? editedCollections() : null, before = currentDetail?.collection_ids || [];
+    // Moving a personal item into an organization is not undone from here.
+    if (currentItem && !currentDetail?.org_id && collections?.length) {
+      const org = $("edit-collections").querySelector("input:checked")?.dataset.organization || "the organization";
+      if (!await confirmDialog({ title: `Move “${$("edit-name").value}” to ${org}?`, text: `It leaves your personal vault and is re-encrypted for ${org}. Moving it back takes rbw collection assign --personal.`, confirm: "Move", icon: "upload" })) return;
+    }
     await request("save", { item: currentItem, revision: editRevision, cipher, remove_passkeys: [...removedPasskeys], ...(!currentItem && !$("edit-account-row").hidden ? { account: $("edit-account").value } : {}) });
     if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) await request("set_collections", { item: currentItem, collections });
     if (currentItem && ["login", "card", "identity"].includes(type)) {

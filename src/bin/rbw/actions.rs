@@ -604,6 +604,43 @@ pub fn encrypt(
     }
 }
 
+// Re-encrypts cipherstrings from the personal (`None`) or one
+// organization's key to another's, inside the agent; see
+// `rbw::protocol::Action::Reencrypt`.
+pub fn reencrypt(
+    cipherstrings: Vec<String>,
+    from_org_id: Option<&str>,
+    to_org_id: Option<&str>,
+) -> anyhow::Result<Vec<String>> {
+    if cipherstrings.is_empty() {
+        return Ok(cipherstrings);
+    }
+    let count = cipherstrings.len();
+    let mut sock = connect()?;
+    sock.send(&rbw::protocol::Request::with_account(
+        get_environment(),
+        current_account(),
+        rbw::protocol::Action::Reencrypt {
+            cipherstrings,
+            from_org_id: from_org_id.map(str::to_owned),
+            to_org_id: to_org_id.map(str::to_owned),
+        },
+    ))?;
+
+    let res = sock.recv()?;
+    match res {
+        rbw::protocol::Response::Reencrypt { cipherstrings }
+            if cipherstrings.len() == count =>
+        {
+            Ok(cipherstrings)
+        }
+        rbw::protocol::Response::Error { error } => {
+            Err(anyhow::anyhow!("failed to re-encrypt: {error}"))
+        }
+        _ => Err(anyhow::anyhow!("unexpected message: {res:?}")),
+    }
+}
+
 // Dispatches to the OSC 52 escape sequence (`crate::osc52`), the system
 // clipboard (`arboard`, via the agent), or both -- per
 // `rbw::config::ClipboardMechanism`. In `Auto` (the default), OSC 52 is a

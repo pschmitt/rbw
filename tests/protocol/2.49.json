@@ -1,0 +1,9 @@
+{
+  "_comment": "What rbw 2.49 clients send to rbw-agent and what they read back. Never edit a released file: a later minor must still accept these requests and still send these responses' fields (see protocol::compatible). Add a file for each minor that changes the protocol.",
+  "requests": [
+    {"tty": null, "environment": {"tty": null, "env_vars": []}, "account": "work", "action": {"type": "Reencrypt", "cipherstrings": ["2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="], "from_org_id": null, "to_org_id": "00000000-0000-0000-0000-000000000001"}}
+  ],
+  "responses": [
+    {"type": "Reencrypt", "cipherstrings": ["2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]}
+  ]
+}

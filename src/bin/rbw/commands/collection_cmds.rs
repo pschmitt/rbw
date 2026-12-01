@@ -1153,6 +1153,152 @@ pub(super) fn move_entry_to_personal(
     Ok(())
 }
 
+// Moves a personal entry into `org_id` and its `collection_ids` (Bitwarden's
+// "share"). The agent re-encrypts it for the organization
+// (`actions::reencrypt`), so no plaintext passes through here and nothing
+// is lost (passkeys, history, attachments): an entry with its own item key
+// only needs that key re-wrapped, every other field stays as it is; an
+// older one without has each of its cipherstrings re-encrypted. The
+// entry keeps its id, so there's no duplicate to clean up after a failure.
+// Attachments from before per-attachment keys can't be moved this way,
+// since their files would need re-encrypting; those are refused.
+pub fn share_entry(
+    db: &mut rbw::db::Db,
+    entry: &rbw::db::Entry,
+    org_id: &str,
+    collection_ids: &[String],
+    access_token: &mut String,
+    refresh_token: &mut String,
+) -> anyhow::Result<()> {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Encrypted {
+        name: String,
+        notes: Option<String>,
+        data: rbw::db::EntryData,
+        fields: Vec<rbw::db::Field>,
+        history: Vec<rbw::db::HistoryEntry>,
+        attachments: Vec<(String, String)>,
+    }
+
+    // Every symmetric cipherstring below `value`, in a fixed order.
+    fn visit(value: &mut serde_json::Value, f: &mut impl FnMut(&mut String)) {
+        match value {
+            serde_json::Value::String(s)
+                if matches!(
+                    rbw::cipherstring::CipherString::new(s),
+                    Ok(rbw::cipherstring::CipherString::Symmetric { .. })
+                ) =>
+            {
+                f(s);
+            }
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    visit(value, f);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for value in map.values_mut() {
+                    visit(value, f);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    anyhow::ensure!(
+        entry.org_id.is_none(),
+        "the entry already belongs to an organization"
+    );
+    anyhow::ensure!(
+        !collection_ids.is_empty(),
+        "moving an entry into an organization needs at least one collection"
+    );
+    anyhow::ensure!(
+        db.protected_org_keys.contains_key(org_id),
+        "not a member of organization {org_id}"
+    );
+    let attachments = entry
+        .attachments
+        .iter()
+        .map(|a| match (&a.file_name, &a.key) {
+            (Some(file_name), Some(key)) => {
+                Ok((a.id.clone(), file_name.clone(), key.clone()))
+            }
+            _ => Err(anyhow::anyhow!(
+                "attachment {} predates per-attachment keys; download it, \
+                 delete it and upload it again first",
+                a.id
+            )),
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+
+    let mut encrypted = Encrypted {
+        name: entry.name.clone(),
+        notes: entry.notes.clone(),
+        data: entry.data.clone(),
+        fields: entry.fields.clone(),
+        history: entry.history.clone(),
+        attachments: attachments
+            .iter()
+            .map(|(_, file_name, key)| (file_name.clone(), key.clone()))
+            .collect(),
+    };
+    let key = if let Some(key) = entry.key.as_deref() {
+        crate::actions::reencrypt(vec![key.to_owned()], None, Some(org_id))?
+            .pop()
+    } else {
+        let mut value = serde_json::to_value(&encrypted)?;
+        let mut cipherstrings = Vec::new();
+        visit(&mut value, &mut |s| cipherstrings.push(s.clone()));
+        let mut reencrypted =
+            crate::actions::reencrypt(cipherstrings, None, Some(org_id))?
+                .into_iter();
+        visit(&mut value, &mut |s| {
+            if let Some(new) = reencrypted.next() {
+                *s = new;
+            }
+        });
+        encrypted = serde_json::from_value(value)?;
+        None
+    };
+    let attachments = attachments
+        .into_iter()
+        .zip(encrypted.attachments)
+        .map(|((id, _, _), (file_name, key))| rbw::db::SharedAttachment {
+            id,
+            file_name,
+            key,
+        })
+        .collect::<Vec<_>>();
+
+    let (tokens, ()) = rbw::actions::share(
+        access_token,
+        refresh_token,
+        &entry.id,
+        org_id,
+        key.as_deref(),
+        &encrypted.name,
+        &encrypted.data,
+        &encrypted.fields,
+        encrypted.notes.as_deref(),
+        entry.folder_id.as_deref(),
+        &encrypted.history,
+        &entry.cipher_write_meta(),
+        &attachments,
+        collection_ids,
+    )?;
+    if let Some(tokens) = tokens {
+        access_token.clone_from(&tokens.access_token);
+        db.access_token = Some(tokens.access_token);
+        if let Some(new_refresh_token) = tokens.refresh_token {
+            refresh_token.clone_from(&new_refresh_token);
+            db.refresh_token = Some(new_refresh_token);
+        }
+        save_db(db)?;
+    }
+    Ok(())
+}
+
 // Set the collections one or more entries belong to, addressing entries by
 // needle(s) and the collections by name or ID (resolved per entry's own
 // organization, since different matched entries could belong to different
@@ -1282,19 +1428,13 @@ pub fn assign_collections(
     for (entry, decrypted) in &targets {
         pb.set_message(fit_to_width(&decrypted.name, PROGRESS_MSG_WIDTH));
 
-        if entry.org_id.is_none() {
+        if entry.org_id.is_none() && personal {
             pb_println(
                 &pb,
                 format!(
-                    "{} '{}' is {}",
+                    "{} '{}' is already in your personal vault",
                     style_error("Error:", c),
                     decrypted.name,
-                    if personal {
-                        "already in your personal vault"
-                    } else {
-                        "not owned by an organization, so it cannot be \
-                     assigned to collections"
-                    },
                 ),
             );
             failed += 1;
@@ -1352,12 +1492,30 @@ pub fn assign_collections(
             continue;
         }
 
-        let org_id = entry.org_id.as_deref().unwrap();
+        // A personal entry moves into the organization of the collections
+        // it's given, so they're looked up in every organization and must
+        // all belong to the same one.
+        let mut org_id = entry.org_id.clone();
         let mut collection_ids = Vec::new();
         let mut collection_names = Vec::new();
         let mut resolve_failed = false;
         for needle in collections {
-            match resolve_collection(&all_collections, needle, Some(org_id)) {
+            let resolved = resolve_collection(
+                &all_collections,
+                needle,
+                org_id.as_deref(),
+            )
+            .and_then(|collection| {
+                anyhow::ensure!(
+                    *org_id.get_or_insert_with(|| collection.org_id.clone())
+                        == collection.org_id,
+                    "collection '{}' belongs to another \
+                             organization than the others",
+                    collection.name
+                );
+                Ok(collection)
+            });
+            match resolved {
                 Ok(collection) => {
                     if !collection_ids.contains(&collection.id) {
                         collection_ids.push(collection.id.clone());
@@ -1384,13 +1542,25 @@ pub fn assign_collections(
             continue;
         }
 
-        match rbw::actions::edit_collections(
-            &access_token,
-            &refresh_token,
-            &entry.id,
-            &collection_ids,
-        ) {
-            Ok((tokens, ())) => {
+        let shared = entry.org_id.is_none();
+        let result = if shared {
+            share_entry(
+                &mut db,
+                entry,
+                org_id.as_deref().unwrap_or_default(),
+                &collection_ids,
+                &mut access_token,
+                &mut refresh_token,
+            )
+        } else {
+            rbw::actions::edit_collections(
+                &access_token,
+                &refresh_token,
+                &entry.id,
+                &collection_ids,
+            )
+            .map_err(anyhow::Error::from)
+            .and_then(|(tokens, ())| {
                 if let Some(tokens) = tokens {
                     access_token.clone_from(&tokens.access_token);
                     db.access_token = Some(tokens.access_token);
@@ -1400,11 +1570,19 @@ pub fn assign_collections(
                     }
                     save_db(&db)?;
                 }
+                Ok(())
+            })
+        };
+        match result {
+            Ok(()) => {
                 pb_println(
                     &pb,
                     format!(
                         "{} {} to {}",
-                        style::success("Assigned", c),
+                        style::success(
+                            if shared { "Moved" } else { "Assigned" },
+                            c
+                        ),
                         style::name(&decrypted.name, c),
                         collection_names
                             .iter()

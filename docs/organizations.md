@@ -21,6 +21,10 @@ collection` command group:
   entry's own organization. Without `--bulk`, exactly one needle must
   resolve to exactly one entry; with `--bulk`, every needle is matched
   independently, previewed, and confirmed once unless `-y` is given.
+  A personal entry moves into the organization the collections belong to
+  (they must all be of one), re-encrypted for it by the agent; its
+  passkeys, history and attachments come along. Attachments uploaded
+  before per-attachment keys must be uploaded again first.
 * `rbw collection assign <entry> --personal`: move the entry out of its
   organization entirely and back into your personal vault, instead of
   assigning collections (mutually exclusive with `--collection`). Entries

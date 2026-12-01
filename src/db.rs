@@ -90,6 +90,15 @@ pub struct Attachment {
     pub size_name: Option<String>,
 }
 
+/// An attachment's name and key, encrypted for an item's new owner, when
+/// it moves into an organization (`rbw::actions::share`).
+#[derive(Debug, Clone)]
+pub struct SharedAttachment {
+    pub id: String,
+    pub file_name: String,
+    pub key: String,
+}
+
 impl Entry {
     pub fn master_password_reprompt(&self) -> bool {
         self.master_password_reprompt != crate::api::CipherRepromptType::None

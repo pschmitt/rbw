@@ -744,6 +744,44 @@ fn restore_multiple_once(access_token: &str, ids: &[String]) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn share(
+    access_token: &str,
+    refresh_token: &str,
+    id: &str,
+    org_id: &str,
+    key: Option<&str>,
+    name: &str,
+    data: &crate::db::EntryData,
+    fields: &[crate::db::Field],
+    notes: Option<&str>,
+    folder_uuid: Option<&str>,
+    history: &[crate::db::HistoryEntry],
+    meta: &crate::db::CipherWriteMeta<'_>,
+    attachments: &[crate::db::SharedAttachment],
+    collection_ids: &[String],
+) -> Result<(Option<RefreshedTokens>, ())> {
+    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
+        let (client, _) = api_client()?;
+        client.share(
+            id,
+            access_token,
+            Some(org_id),
+            key,
+            name,
+            data,
+            fields,
+            notes,
+            folder_uuid,
+            history,
+            meta,
+            attachments,
+            collection_ids,
+        )?;
+        Ok(())
+    })
+}
+
 pub fn edit_collections(
     access_token: &str,
     refresh_token: &str,

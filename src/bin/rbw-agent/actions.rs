@@ -2541,6 +2541,50 @@ pub async fn encrypt(
     Ok(())
 }
 
+// Decrypts each symmetric cipherstring with the personal or `from_org_id`'s
+// key and encrypts it again with `to_org_id`'s, for moving an item between
+// the personal vault and an organization. Keys and fields alike: a wrapped
+// key is just a cipherstring whose plaintext is 64 raw bytes. Nothing is
+// decrypted for the caller, so no master password reprompt applies.
+pub async fn reencrypt(
+    sock: &mut crate::sock::Sock,
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    cipherstrings: &[String],
+    from_org_id: Option<&str>,
+    to_org_id: Option<&str>,
+    account: &rbw::config::Account,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(cipherstrings.len() <= 10_000, "too many cipherstrings");
+    let state = state.lock().await;
+    let (Some(from), Some(to)) = (
+        state.key(&account.name, from_org_id),
+        state.key(&account.name, to_org_id),
+    ) else {
+        return Err(anyhow::anyhow!(
+            "failed to find encryption keys in in-memory state"
+        ));
+    };
+    let cipherstrings = cipherstrings
+        .iter()
+        .map(|cipherstring| {
+            let plaintext =
+                rbw::cipherstring::CipherString::new(cipherstring)
+                    .context("failed to parse cipherstring")?
+                    .decrypt_locked_symmetric(from)
+                    .context("failed to decrypt cipherstring")?;
+            Ok(rbw::cipherstring::CipherString::encrypt_symmetric(
+                to,
+                plaintext.data(),
+            )
+            .context("failed to encrypt cipherstring")?
+            .to_string())
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    sock.send(&rbw::protocol::Response::Reencrypt { cipherstrings })
+        .await?;
+    Ok(())
+}
+
 #[cfg(feature = "clipboard")]
 pub async fn clipboard_store(
     sock: &mut crate::sock::Sock,

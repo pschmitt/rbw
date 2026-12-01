@@ -1533,9 +1533,12 @@ fn dispatch(
                         entry(&db, &item)?
                     };
                     let mut result = detail(entry)?;
-                    let options = db.collections.iter().filter(|c| Some(&c.org_id) == entry.org_id.as_ref()).map(|c| Ok(json!({"id": c.id, "name": actions::decrypt(&c.name, None, Some(&c.org_id))?}))).collect::<anyhow::Result<Vec<_>>>()?;
+                    // An organization's item can change collections within
+                    // it; a personal one can move into any organization's.
+                    let options = db.collections.iter().filter(|c| entry.org_id.as_ref().is_none_or(|org| org == &c.org_id)).map(|c| Ok(json!({"id": c.id, "name": actions::decrypt(&c.name, None, Some(&c.org_id))?, "org_id": c.org_id, "organization": db.organizations.iter().find(|o| o.id == c.org_id).map_or(c.org_id.as_str(), |o| o.name.as_str())}))).collect::<anyhow::Result<Vec<_>>>()?;
                     result["collection_options"] = json!(options);
                     result["collection_ids"] = json!(entry.collection_ids);
+                    result["org_id"] = json!(entry.org_id);
                     result["account"] = json!(actions::current_account()
                         .unwrap_or_else(|| rbw::config::Config::load()
                             .map(|c| c.primary_account_name())
@@ -1544,6 +1547,47 @@ fn dispatch(
                 }
                 Operation::SetCollections { item, collections } => {
                     let entry = entry(&db, &item)?;
+                    // A personal item moves into the organization of the
+                    // collections it's given (all of one organization).
+                    if entry.org_id.is_none() {
+                        let org_id = collections
+                            .first()
+                            .and_then(|id| {
+                                db.collections.iter().find(|c| &c.id == id)
+                            })
+                            .map(|c| c.org_id.clone())
+                            .context("invalid collections")?;
+                        ensure!(
+                            collections.len() <= 100
+                                && collections.iter().all(|id| db
+                                    .collections
+                                    .iter()
+                                    .any(
+                                        |c| &c.id == id && c.org_id == org_id
+                                    )),
+                            "invalid collections"
+                        );
+                        let entry = entry.clone();
+                        let mut db = db;
+                        let mut access = db
+                            .access_token
+                            .clone()
+                            .context("not logged in")?;
+                        let mut refresh = db
+                            .refresh_token
+                            .clone()
+                            .context("not logged in")?;
+                        commands::share_entry(
+                            &mut db,
+                            &entry,
+                            &org_id,
+                            &collections,
+                            &mut access,
+                            &mut refresh,
+                        )?;
+                        commands::after_server_write(&mut db, None)?;
+                        return Ok(json!(true));
+                    }
                     ensure!(
                         entry.org_id.is_some()
                             && collections.len() <= 100

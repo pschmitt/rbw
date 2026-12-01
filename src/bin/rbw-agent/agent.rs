@@ -305,6 +305,7 @@ fn socket_audit_operation(
             "socket.verify_master_password"
         }
         Action::CryptBytes { .. } => "socket.crypt_bytes",
+        Action::Reencrypt { .. } => "socket.reencrypt",
         Action::ClipboardStore { .. } => "socket.clipboard_store",
     })
 }
@@ -723,6 +724,22 @@ async fn dispatch(
                 state.clone(),
                 &data,
                 decrypt,
+                account,
+            )
+            .await?;
+            true
+        }
+        rbw::protocol::Action::Reencrypt {
+            cipherstrings,
+            from_org_id,
+            to_org_id,
+        } => {
+            crate::actions::reencrypt(
+                sock,
+                state.clone(),
+                &cipherstrings,
+                from_org_id.as_deref(),
+                to_org_id.as_deref(),
                 account,
             )
             .await?;
