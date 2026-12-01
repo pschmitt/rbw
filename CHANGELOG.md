@@ -16,7 +16,8 @@
 
 ### Changed
 
-* Update sha2 (0.11.2 was yanked). curve25519-dalek's AVX-512 advisory
+* Update the ipnet, psl, sha2 (0.11.2 was yanked) and zbus Rust crates and
+  the lock files. curve25519-dalek's AVX-512 advisory
   (RUSTSEC-2026-0620) does not apply: that backend only exists in nightly
   builds of the 4.x line that ssh-agent-lib still uses.
 
