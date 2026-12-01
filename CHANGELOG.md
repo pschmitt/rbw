@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.49.1] - 2026-12-01
+
 ### Fixed
 
 * `rbw remove` (with or without `--force`) and `rbw restore` work on
