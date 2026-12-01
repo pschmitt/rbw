@@ -101,6 +101,7 @@ class ChromiumPage:
         try:
             popup.set_viewport_size({"width": 460, "height": 680})
             popup.goto(f"chrome-extension://{extension_id}/popup.html?surface=window&search=logins")
+            popup.fill("#query", "Share")
             popup.locator("#items article", has_text="Share Login").first.click()
             popup.wait_for_selector("#detail:not([hidden])", timeout=10000)
             assert popup.locator("#edit-collections input").count() == 0, "the editor offers collections to a personal item"

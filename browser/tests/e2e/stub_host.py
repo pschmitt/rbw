@@ -33,7 +33,7 @@ while True:
             reply({"id": request["id"], "error": "Test failure"}); continue
     if action == "status": result = {"unlocked": True, "accounts": ["test"], "primary": "test", "hostVersion": host_version, "staleAgent": None}
     elif action == "search":
-        logins = [LOGIN] + [{**LOGIN, "id": f"login-{n}", "name": f"Other Login {n}", "username": f"user{n}"} for n in range(2, 8)] + [{**LOGIN, "id": item, "name": cipher["name"], "username": cipher["data"]["username"]} for item, cipher in saved_logins.items()] + [{**LOGIN, "id": "login-share", "name": "Share Login", "username": "bob"}]
+        logins = [LOGIN] + [{**LOGIN, "id": f"login-{n}", "name": f"Other Login {n}", "username": f"user{n}"} for n in range(2, 8)] + [{**LOGIN, "id": item, "name": cipher["name"], "username": cipher["data"]["username"]} for item, cipher in saved_logins.items()] + ([{**LOGIN, "id": "login-share", "name": "Share Login", "username": "bob"}] if "share" in (request.get("query") or "").lower() else [])
         items = [CARD] if request.get("kind") == "card" else logins if request.get("kind") in (None, "login") else []
         query = (request.get("query") or "").lower()
         items = [item for item in items if query in f"{item['name']} {item['username']}".lower()]

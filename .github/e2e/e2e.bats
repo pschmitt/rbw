@@ -611,7 +611,7 @@ print(json.dumps(d))
 
     # A personal entry moves into the organization of its collections,
     # keeping its notes, fields, TOTP and attachments.
-    echo '{"name":"e2e-share","notes":"share notes","data":{"type":"login","username":"share-user","password":"share-pass","totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP","uris":[]},"fields":[{"name":"share-field","value":"share-value","type":"hidden"}]}' | "$RBW" add --json
+    echo '{"name":"e2e-share","notes":"share notes","data":{"type":"login","username":"share-user","password":"share-pass","totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP","uris":[{"uri":"https://share.e2e.example/","match_type":null}]},"fields":[{"name":"share-field","value":"share-value","type":"hidden"}]}' | "$RBW" add --json
     "$RBW" sync
     SHARE_ATTACH="$(mktemp)"
     head -c 4096 /dev/urandom >"$SHARE_ATTACH"
@@ -630,6 +630,7 @@ assert d['notes'] == 'share notes', d
 assert d['data']['username'] == 'share-user', d
 assert d['data']['totp'], d
 assert [(f['name'], f['value']) for f in d['fields']] == [('share-field', 'share-value')], d
+assert [u['uri'] for u in d['data']['uris']] == ['https://share.e2e.example/'], d
 "
     "$RBW" code e2e-share | grep -Eq '^[0-9]{6}$'
     SHARE_DST="$(mktemp)"
@@ -640,7 +641,7 @@ assert [(f['name'], f['value']) for f in d['fields']] == [('share-field', 'share
     # item detail offers every organization's collections for a personal
     # item, and set_collections moves it. The host only answers a parent
     # enrolled in browser.clients, here python3.
-    echo '{"name":"e2e-share-browser","data":{"type":"login","username":"b-user","password":"b-pass","uris":[]}}' | "$RBW" add --json
+    echo '{"name":"e2e-share-browser","data":{"type":"login","username":"b-user","password":"b-pass","uris":[{"uri":"https://browser.e2e.example/","match_type":null}]}}' | "$RBW" add --json
     "$RBW" sync
     BROWSER_ID="$("$RBW" list e2e-share-browser --fields id | head -1)"
     COLLECTION_ID="$("$RBW" collection list | awk -F '\t' '$2 == "e2e-collection" { print $1 }')"
