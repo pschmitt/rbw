@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Added
+
+* Move a personal item into an organization's collection, re-encrypted
+  for the organization with its id, history, passkeys and attachments
+  kept: `rbw collection assign ENTRY --collection C` now also takes
+  personal entries, `rbw move ENTRY --to-collection C` does the same, and
+  the browser extension's "Move..." menu lists the organizations'
+  collections next to the other accounts. The agent re-encrypts the item
+  (new protocol action `Reencrypt`), so its plaintext never leaves it.
+* The browser extension's item view shows passkeys as cards with the
+  site, user and creation date, and when the item was last updated.
+
+### Changed
+
+* Update sha2 (0.11.2 was yanked). curve25519-dalek's AVX-512 advisory
+  (RUSTSEC-2026-0620) does not apply: that backend only exists in nightly
+  builds of the 4.x line that ssh-agent-lib still uses.
+
+### Fixed
+
+* The browser extension treats a URI stored without a scheme as https: it
+  gets its icon and a Visit button.
+* The passkey card's icon is centered.
+
 ## [2.48.5] - 2026-11-28
 
 ### Added
