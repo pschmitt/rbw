@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.49.0] - 2026-12-01
+
 ### Added
 
 * Move a personal item into an organization's collection, re-encrypted
