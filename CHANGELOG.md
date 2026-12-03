@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.49.2] - 2026-12-03
+
 ### Added
 
 * `rbw set --notes-file FILE` reads the new notes from a file (one trailing
