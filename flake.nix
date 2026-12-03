@@ -126,6 +126,9 @@
               doCheck = true;
               nativeCheckInputs = [ pkgs.python3 ];
 
+              # lib.getExe needs it; without it nixpkgs warns on every eval.
+              meta.mainProgram = "rbw";
+
               postInstall = ''
                 install -Dm755 bin/git-credential-rbw -t "$out/bin"
                 mkdir -p \
