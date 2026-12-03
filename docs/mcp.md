@@ -46,8 +46,8 @@ the client can read. This is a distinct mode from the local `rbw mcp` server.
 | `get` | One entry as JSON, or one `field` |
 | `history`, `history_restore` | Password history, and making an old password current again |
 | `create` | A login, secure note, card, identity or SSH key; `generate` makes its password |
-| `update` | `rbw set`: name, username, password, notes, URIs, TOTP, custom fields, attachments, `if_revision` |
-| `edit` | A JSON merge patch against the `rbw edit --json` form (`rbw edit --patch`), for any field of any type |
+| `update` | `rbw set`: name, username, password, notes (or `notes_file`), URIs, TOTP, custom fields (set, `remove_fields`, `field_types`), attachments, `if_revision` |
+| `edit` | A JSON merge patch against the `rbw edit --json` form (`rbw edit --patch`), for any field of any type; the patch is `patch` or a JSON file `patch_file` |
 | `delete`, `restore` | To the trash and back; `permanent` deletes for good |
 | `archive`, `unarchive` | |
 | `move` | To another configured account (or a copy) |
@@ -72,6 +72,22 @@ The agent's context is a transcript, so secrets stay out of it by default:
 - Values the agent sets reach rbw through its environment or stdin, never its
   command line, and the mask itself is refused, so a redacted entry can't be
   written back.
+- Anything long or sensitive that would otherwise be a tool argument can come
+  from a file instead, so it stays out of the transcript: `update` takes
+  `password_file`, `totp_file`, `field_files` and `notes_file` (one trailing
+  newline is stripped from each, internal newlines are kept; an empty
+  `notes_file` clears the notes; `notes_file` excludes `notes`), and `edit`
+  takes `patch_file`, a JSON file with the merge patch (excludes `patch`; the
+  same checks apply, so the redaction mask is refused). File contents are
+  never echoed in results or errors.
+- `update` can delete custom fields (`remove_fields`, a list of names) and
+  change their type (`field_types`, name -> `text`, `hidden` or `boolean`,
+  value kept) without the agent ever seeing the other fields' values: the
+  MCP server reads the fields unredacted itself and writes them back with
+  `rbw edit --patch`. An unknown name is an error, as is naming a field in
+  both `remove_fields` and `fields`/`field_files`/`field_types`. Not with
+  `bulk`, and not on an entry with linked fields (an edit can't keep them).
+  Names only appear in results and errors, never values.
 - `secret_to_file`, `generate` and `attachment_download` write the secret to a
   file and only report its size; the agent then uses it as `"$(cat FILE)"`.
 

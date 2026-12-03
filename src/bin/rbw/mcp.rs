@@ -1497,8 +1497,9 @@ static TOOLS: &[Tool] = &[
     Tool {
         name: "update",
         description: "Change fields of an existing entry: name, username, \
-            password (given, from a file, or generated), notes, URIs, TOTP, \
-            custom fields, attachments. Only what you pass changes; the old \
+            password (given, from a file, or generated), notes (given or from \
+            `notes_file`), URIs, TOTP, custom fields (set, remove with \
+            `remove_fields`, retype with `field_types`), attachments. Only what you pass changes; the old \
             password goes to the history. Returns a masked diff.",
         kind: Kind::Write,
         schema: || {
@@ -1525,6 +1526,16 @@ static TOOLS: &[Tool] = &[
                     ),
                 ),
                 ("notes", string("New notes (empty string clears them)")),
+                (
+                    "notes_file",
+                    string(
+                        "Read the new notes from this file instead of \
+                        passing them inline, which would land in the \
+                        transcript (one trailing newline is stripped, \
+                        internal newlines are kept; an empty file clears \
+                        the notes). Not with `notes`",
+                    ),
+                ),
                 ("uris", strings("Replace the login URIs")),
                 ("totp", string("New TOTP secret or otpauth:// URI")),
                 (
@@ -1548,6 +1559,30 @@ static TOOLS: &[Tool] = &[
                         "additionalProperties": { "type": "string" },
                         "description": "Custom fields to set from files, \
                             name -> path",
+                    }),
+                ),
+                (
+                    "remove_fields",
+                    strings(
+                        "Names of custom fields to delete (every field of \
+                        that name). An unknown name is an error; not with \
+                        `fields`/`field_files`/`field_types` naming the \
+                        same field. Not with `bulk`",
+                    ),
+                ),
+                (
+                    "field_types",
+                    json!({
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string",
+                            "enum": ["text", "hidden", "boolean"],
+                        },
+                        "description": "Change the type of custom fields, \
+                            name -> text, hidden or boolean, keeping their \
+                            values (applied after `fields`/`field_files`). \
+                            Not with `bulk`; linked fields can't be \
+                            changed",
                     }),
                 ),
                 ("attachments", strings("Files to attach")),
@@ -1578,28 +1613,38 @@ static TOOLS: &[Tool] = &[
             notes, data: {type, ...}, fields: [{name, value, type}]}: \
             objects merge, null removes a key, arrays (fields, uris) are \
             replaced whole. Use it for card, identity and SSH key fields, \
-            removing custom fields or changing the type. Secrets you leave \
-            out are kept; masked values are refused.",
+            removing custom fields or changing the type. Pass the patch \
+            inline as `patch` or from a JSON file as `patch_file` (keeps \
+            secrets out of the transcript). Secrets you leave out are \
+            kept; masked values are refused.",
         kind: Kind::Write,
         schema: || {
             schema(
-                &with_selector(vec![(
-                    "patch",
-                    json!({
-                        "type": "object",
-                        "description": "JSON merge patch, e.g. {\"data\": \
-                            {\"exp_year\": \"2030\"}} or {\"folder\": null}",
-                    }),
-                )]),
-                &["entry", "patch"],
+                &with_selector(vec![
+                    (
+                        "patch",
+                        json!({
+                            "type": "object",
+                            "description": "JSON merge patch, e.g. \
+                                {\"data\": {\"exp_year\": \"2030\"}} or \
+                                {\"folder\": null}. Give this or \
+                                `patch_file`",
+                        }),
+                    ),
+                    (
+                        "patch_file",
+                        string(
+                            "Path to a JSON file holding the merge patch, \
+                            so secrets in it stay out of the transcript. \
+                            Not with `patch`",
+                        ),
+                    ),
+                ]),
+                &["entry"],
             )
         },
         handler: |server, args| {
-            let patch =
-                args.0.get("patch").filter(|p| p.is_object()).ok_or_else(
-                    || anyhow::anyhow!("`patch` must be an object"),
-                )?;
-            ensure_unmasked(patch)?;
+            let patch = edit_patch(args)?;
             let entry = server.find(args)?;
             let id = entry["id"]
                 .as_str()
@@ -2154,7 +2199,227 @@ fn with_newline(text: &str) -> String {
     }
 }
 
+// The merge patch of `edit`: inline (`patch`) or from a JSON file
+// (`patch_file`). Neither the file's contents nor any part of them may end
+// up in an error, since the file is there to keep them out of the transcript.
+fn edit_patch(args: &Args) -> anyhow::Result<Value> {
+    anyhow::ensure!(
+        !(args.0.contains_key("patch") && args.0.contains_key("patch_file")),
+        "pass only one of `patch` and `patch_file`"
+    );
+    let patch = if let Some(path) = args.0.get("patch_file") {
+        let path = path
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("`patch_file` must be a path"))?;
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("couldn't read {path}: {e}"))?;
+        // serde_json's message holds only a position, never the text.
+        serde_json::from_str::<Value>(&raw)
+            .map_err(|e| anyhow::anyhow!("{path} is not valid JSON: {e}"))?
+    } else {
+        args.0.get("patch").cloned().ok_or_else(|| {
+            anyhow::anyhow!("pass the merge patch as `patch` or `patch_file`")
+        })?
+    };
+    anyhow::ensure!(
+        patch.is_object(),
+        "the merge patch (`patch`/`patch_file`) must be a JSON object"
+    );
+    ensure_unmasked(&patch)?;
+    Ok(patch)
+}
+
+const FIELD_TYPES: [&str; 3] = ["text", "hidden", "boolean"];
+
+const UPDATE_SET_KEYS: [&str; 13] = [
+    "name",
+    "username",
+    "password",
+    "password_file",
+    "generate",
+    "notes",
+    "notes_file",
+    "uris",
+    "totp",
+    "totp_file",
+    "fields",
+    "field_files",
+    "attachments",
+];
+
+// What `remove_fields` and `field_types` ask for, validated against what
+// `fields`/`field_files` set. Only names, never values.
+fn field_edits(
+    args: &Args,
+) -> anyhow::Result<Option<(Vec<String>, Vec<(String, String)>)>> {
+    let remove = args.strs("remove_fields");
+    let mut types = Vec::new();
+    if let Some(map) = args.0.get("field_types") {
+        let map = map.as_object().ok_or_else(|| {
+            anyhow::anyhow!("`field_types` must be an object")
+        })?;
+        for (name, ty) in map {
+            let ty = ty.as_str().filter(|t| FIELD_TYPES.contains(t));
+            let ty = ty.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "field {name:?}: the type must be one of {}",
+                    FIELD_TYPES.join(", ")
+                )
+            })?;
+            types.push((name.clone(), ty.to_string()));
+        }
+    }
+    if remove.is_empty() && types.is_empty() {
+        return Ok(None);
+    }
+    anyhow::ensure!(
+        !args.bool("bulk"),
+        "`remove_fields` and `field_types` don't work with `bulk`"
+    );
+    let set: Vec<&str> = ["fields", "field_files"]
+        .iter()
+        .filter_map(|k| args.object(k))
+        .flat_map(|m| m.keys().map(String::as_str))
+        .collect();
+    for name in &remove {
+        anyhow::ensure!(
+            !set.contains(&name.as_str())
+                && !types.iter().any(|(n, _)| n == name),
+            "field {name:?} is both removed and set or retyped"
+        );
+    }
+    Ok(Some((remove, types)))
+}
+
+// Applies the removals and type changes to an entry's custom fields (the
+// `fields` array of `rbw get --json`, unredacted) and returns the new array
+// in the form `rbw edit --patch` takes. `will_set` are field names that the
+// same call is about to create or change. Errors name fields, never values.
+fn rewrite_fields(
+    current: &[Value],
+    remove: &[String],
+    types: &[(String, String)],
+    will_set: &[&str],
+) -> anyhow::Result<Vec<Value>> {
+    let name_of = |f: &Value| f["name"].as_str().map(String::from);
+    for name in remove {
+        anyhow::ensure!(
+            current.iter().any(|f| name_of(f).as_deref() == Some(name)),
+            "no custom field named {name:?}"
+        );
+    }
+    for (name, _) in types {
+        anyhow::ensure!(
+            will_set.contains(&name.as_str())
+                || current
+                    .iter()
+                    .any(|f| name_of(f).as_deref() == Some(name.as_str())),
+            "no custom field named {name:?}"
+        );
+    }
+    let mut out = Vec::new();
+    for field in current {
+        let name = name_of(field);
+        if name.as_ref().is_some_and(|n| remove.contains(n)) {
+            continue;
+        }
+        let mut ty = field["type"].as_str().unwrap_or("text").to_string();
+        if let Some((n, t)) =
+            types.iter().find(|(n, _)| Some(n) == name.as_ref())
+        {
+            anyhow::ensure!(
+                ty != "linked",
+                "field {n:?} is a linked field; its type can't be changed"
+            );
+            ty.clone_from(t);
+        }
+        anyhow::ensure!(
+            ty != "linked",
+            "the entry has a linked field, which an edit can't keep"
+        );
+        let mut f = Map::new();
+        if let Some(name) = name {
+            f.insert("name".to_string(), json!(name));
+        }
+        if let Some(value) = field.get("value").filter(|v| !v.is_null()) {
+            f.insert("value".to_string(), value.clone());
+        }
+        f.insert("type".to_string(), json!(ty));
+        out.push(Value::Object(f));
+    }
+    Ok(out)
+}
+
 fn update(server: &Server, args: &Args) -> anyhow::Result<String> {
+    let Some((remove, types)) = field_edits(args)? else {
+        return server.shown(update_command(args)?);
+    };
+    // Resolve the entry once, so both steps act on it.
+    let entry = server.find(args)?;
+    let id = entry["id"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("entry without an id"))?
+        .to_string();
+    let mut args_by_id = args.0.clone();
+    args_by_id.remove("entry");
+    for key in ["user", "folder", "collection", "org", "exact", "ignorecase"]
+    {
+        args_by_id.remove(key);
+    }
+    args_by_id.insert("entry".to_string(), json!(id));
+    args_by_id.insert("exact".to_string(), json!(true));
+    if let Some(rev) = args.str("if_revision") {
+        anyhow::ensure!(
+            entry["revision_date"].as_str() == Some(rev),
+            "the entry's revision_date changed"
+        );
+    }
+    let will_set: Vec<&str> = ["fields", "field_files"]
+        .iter()
+        .filter_map(|k| args.object(k))
+        .flat_map(|m| m.keys().map(String::as_str))
+        .collect();
+    let current = |server: &Server| -> anyhow::Result<Vec<Value>> {
+        let mut argv = account_args(args);
+        argv.extend(["get", "--json", "--", &id].map(String::from));
+        let out = server.rbw(Cmd::new(argv).unredacted())?;
+        anyhow::ensure!(out.success, "{}", out.failure(false));
+        let entry: Value = serde_json::from_str(&out.stdout)?;
+        let fields = entry["fields"].as_array().cloned().unwrap_or_default();
+        anyhow::ensure!(
+            !fields.iter().any(|f| f["value"] == json!(MASKED_SECRET)),
+            "rbw returned masked field values: redaction is enabled for it \
+             (RBW_REDACT or the `redact` config option)"
+        );
+        Ok(fields)
+    };
+    // Check the names before anything is written.
+    rewrite_fields(&current(server)?, &remove, &types, &will_set)?;
+    let mut report = Vec::new();
+    if UPDATE_SET_KEYS.iter().any(|k| args.0.contains_key(*k)) {
+        let mut args_set = args_by_id.clone();
+        args_set.remove("if_revision");
+        report.push(server.shown(update_command(&Args(&args_set))?)?);
+    }
+    let fields = rewrite_fields(&current(server)?, &remove, &types, &[])?;
+    let patch = json!({ "fields": fields });
+    let mut argv = account_args(args);
+    argv.extend(["edit", "--patch", "--", &id].map(String::from));
+    server.shown(Cmd::new(argv).stdin(patch.to_string()))?;
+    let mut summary = Vec::new();
+    if !remove.is_empty() {
+        summary.push(format!("removed fields: {}", remove.join(", ")));
+    }
+    for (name, ty) in &types {
+        summary.push(format!("field {name} is now {ty}"));
+    }
+    report.push(summary.join("\n"));
+    report.push(server.entry_by_id(args, &id)?);
+    Ok(report.join("\n\n"))
+}
+
+fn update_command(args: &Args) -> anyhow::Result<Cmd> {
     let mut argv = account_args(args);
     argv.extend(["set", "--yes", "--diff"].map(String::from));
     let mut env = Vec::new();
@@ -2189,9 +2454,24 @@ fn update(server: &Server, args: &Args) -> anyhow::Result<String> {
             "`password_output_file` needs `generate`"
         );
     }
+    anyhow::ensure!(
+        !(args.0.contains_key("notes") && args.0.contains_key("notes_file")),
+        "pass only one of `notes` and `notes_file`"
+    );
     if let Some(notes) = args.str("notes") {
         ensure_unmasked(&json!(notes))?;
         argv.extend(["--notes".to_string(), notes.to_string()]);
+    }
+    if let Some(path) = args.0.get("notes_file") {
+        let path = path
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("`notes_file` must be a path"))?;
+        // Read here only to fail early and to refuse the redaction mask;
+        // rbw reads the file itself, so the notes never reach its command
+        // line. The contents never go into an error.
+        ensure_unmasked(&json!(read_file(path)?))?;
+        argv.extend(["--notes-file".to_string(), path.to_string()]);
     }
     for uri in args.strs("uris") {
         argv.extend(["--uri".to_string(), uri]);
@@ -2232,7 +2512,7 @@ fn update(server: &Server, args: &Args) -> anyhow::Result<String> {
     selector_args(args, &mut argv)?;
     let mut cmd = Cmd::new(argv);
     cmd.env = env;
-    server.shown(cmd)
+    Ok(cmd)
 }
 
 #[cfg(test)]
@@ -2282,6 +2562,176 @@ mod test {
         let mut argv = vec![];
         selector_args(&args(&value), &mut argv).unwrap();
         assert_eq!(argv, ["--user", "bob", "--exact", "--", "--length", "x"]);
+    }
+
+    fn temp_file(contents: &str) -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("in");
+        std::fs::write(&path, contents).unwrap();
+        (dir, path.to_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn update_notes_file_goes_to_the_cli_by_path() {
+        let (_dir, path) = temp_file("line one\nline two\n");
+        let value = json!({ "entry": "e", "notes_file": path });
+        let cmd = update_command(&args(&value)).unwrap();
+        let at = cmd
+            .args
+            .iter()
+            .position(|a| a == "--notes-file")
+            .expect("--notes-file");
+        assert_eq!(cmd.args[at + 1], path);
+        // The notes themselves never reach the command line or the env.
+        assert!(!cmd.args.iter().any(|a| a.contains("line one")));
+        assert!(!cmd.args.iter().any(|a| a == "--notes"));
+        assert_eq!(cmd.env.len(), 0);
+    }
+
+    #[test]
+    fn update_notes_and_notes_file_are_exclusive() {
+        let (_dir, path) = temp_file("x");
+        let value = json!({ "entry": "e", "notes": "n", "notes_file": path });
+        let err = update_command(&args(&value))
+            .err()
+            .expect("an error")
+            .to_string();
+        assert!(err.contains("`notes` and `notes_file`"), "{err}");
+    }
+
+    #[test]
+    fn update_notes_file_must_be_readable_and_unmasked() {
+        let value =
+            json!({ "entry": "e", "notes_file": "/nonexistent/notes" });
+        let err = update_command(&args(&value))
+            .err()
+            .expect("an error")
+            .to_string();
+        assert!(err.contains("couldn't read /nonexistent/notes"), "{err}");
+        let (_dir, path) = temp_file(&format!("{MASKED_SECRET}\n"));
+        let value = json!({ "entry": "e", "notes_file": path });
+        assert!(update_command(&args(&value)).is_err());
+    }
+
+    #[test]
+    fn edit_patch_file_is_read_and_checked() {
+        let (_dir, path) = temp_file(
+            "{\"data\": {\"exp_year\": \"2030\"}, \"folder\": null}\n",
+        );
+        let value = json!({ "entry": "e", "patch_file": path });
+        assert_eq!(
+            edit_patch(&args(&value)).unwrap(),
+            json!({ "data": { "exp_year": "2030" }, "folder": null })
+        );
+        let value = json!({ "entry": "e", "patch": { "name": "n" } });
+        assert_eq!(
+            edit_patch(&args(&value)).unwrap(),
+            json!({ "name": "n" })
+        );
+    }
+
+    #[test]
+    fn edit_patch_and_patch_file_are_exclusive() {
+        let (_dir, path) = temp_file("{}");
+        let value = json!({ "entry": "e", "patch": {}, "patch_file": path });
+        let err = edit_patch(&args(&value)).unwrap_err().to_string();
+        assert!(err.contains("`patch` and `patch_file`"), "{err}");
+        let value = json!({ "entry": "e" });
+        assert!(edit_patch(&args(&value)).is_err());
+    }
+
+    #[test]
+    fn edit_patch_file_errors_never_echo_the_contents() {
+        let value = json!({ "entry": "e", "patch_file": "/nonexistent/p" });
+        let err = edit_patch(&args(&value)).unwrap_err().to_string();
+        assert!(err.contains("couldn't read /nonexistent/p"), "{err}");
+        for body in [
+            "{\"data\": {\"password\": \"hunter2\"",
+            "[\"hunter2\"]",
+            &format!("{{\"data\": {{\"password\": \"{MASKED_SECRET}\"}}}}"),
+        ] {
+            let (_dir, path) = temp_file(body);
+            let value = json!({ "entry": "e", "patch_file": path });
+            let err = format!("{:#}", edit_patch(&args(&value)).unwrap_err());
+            assert!(!err.contains("hunter2"), "{err}");
+        }
+        let (_dir, path) = temp_file("[]");
+        let value = json!({ "entry": "e", "patch_file": path });
+        assert!(edit_patch(&args(&value)).is_err());
+    }
+
+    #[test]
+    fn field_edits_are_validated() {
+        let value = json!({ "entry": "e" });
+        assert!(field_edits(&args(&value)).unwrap().is_none());
+        let value = json!({
+            "entry": "e",
+            "remove_fields": ["a"],
+            "field_types": { "b": "text" },
+        });
+        let (remove, types) = field_edits(&args(&value)).unwrap().unwrap();
+        assert_eq!(remove, ["a"]);
+        assert_eq!(types, [("b".to_string(), "text".to_string())]);
+        for bad in [
+            json!({ "remove_fields": ["a"], "fields": { "a": "v" } }),
+            json!({ "remove_fields": ["a"], "field_files": { "a": "/f" } }),
+            json!({ "remove_fields": ["a"], "field_types": { "a": "text" } }),
+            json!({ "field_types": { "a": "linked" } }),
+            json!({ "field_types": { "a": "nope" } }),
+            json!({ "remove_fields": ["a"], "bulk": true }),
+        ] {
+            let mut value = bad;
+            value["entry"] = json!("e");
+            assert!(field_edits(&args(&value)).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn rewrite_fields_removes_and_retypes_keeping_values() {
+        let current = vec![
+            json!({ "name": "a", "value": "secret-a", "type": "hidden" }),
+            json!({ "name": "b", "value": "secret-b", "type": "hidden" }),
+            json!({ "name": "c", "value": "true", "type": "text" }),
+        ];
+        let out = rewrite_fields(
+            &current,
+            &["a".to_string()],
+            &[("c".to_string(), "boolean".to_string())],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            vec![
+                json!({ "name": "b", "value": "secret-b", "type": "hidden" }),
+                json!({ "name": "c", "value": "true", "type": "boolean" }),
+            ]
+        );
+        // Unknown names are errors that don't echo any value.
+        let err = rewrite_fields(&current, &["zz".to_string()], &[], &[])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("\"zz\"") && !err.contains("secret"), "{err}");
+        assert!(rewrite_fields(
+            &current,
+            &[],
+            &[("zz".to_string(), "text".to_string())],
+            &[]
+        )
+        .is_err());
+        // A field the same call sets may be retyped.
+        assert!(rewrite_fields(
+            &current,
+            &[],
+            &[("zz".to_string(), "text".to_string())],
+            &["zz"]
+        )
+        .is_ok());
+        let linked = vec![json!({ "name": "l", "type": "linked" })];
+        assert!(
+            rewrite_fields(&linked, &["x".to_string()], &[], &[]).is_err()
+        );
+        assert!(rewrite_fields(&linked, &[], &[], &[]).is_err());
     }
 
     #[test]

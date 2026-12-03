@@ -1646,9 +1646,19 @@ enum Opt {
         #[arg(
             long,
             alias = "note",
+            group = "notes_source",
             help = "New notes (empty string to clear)"
         )]
         notes: Option<String>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            group = "notes_source",
+            help = "Read the new notes from FILE (a single trailing \
+                newline is stripped, internal newlines are kept; an empty \
+                file clears the notes)"
+        )]
+        notes_file: Option<std::path::PathBuf>,
         #[arg(
             long,
             number_of_values = 1,
@@ -5551,6 +5561,7 @@ fn main() {
             pwgen,
             output_file,
             notes,
+            notes_file,
             uri,
             totp,
             totp_file,
@@ -5587,6 +5598,19 @@ fn main() {
                     password_file.as_deref(),
                     password_env.as_deref(),
                 )?
+            };
+            let notes = match notes_file.as_deref() {
+                Some(path) => {
+                    let raw =
+                        std::fs::read_to_string(path).with_context(|| {
+                            format!(
+                                "failed to read notes from {}",
+                                path.display()
+                            )
+                        })?;
+                    Some(strip_one_newline(&raw).to_string())
+                }
+                None => notes,
             };
             let totp = read_secret_source(
                 "TOTP secret",
@@ -7167,6 +7191,7 @@ mod test {
     fn test_set_secret_source_flags_are_mutually_exclusive() {
         parse(&["rbw", "set", "e", "--password-file", "f"]);
         parse(&["rbw", "set", "e", "--password-env", "V"]);
+        parse(&["rbw", "set", "e", "--notes-file", "f"]);
         parse(&["rbw", "set", "e", "--password-stdin", "-y"]);
         parse(&[
             "rbw",
@@ -7183,6 +7208,7 @@ mod test {
             &["rbw", "set", "e", "--password", "x", "--password-env", "V"][..],
             &["rbw", "set", "e", "--password-file", "f", "-g"][..],
             &["rbw", "set", "e", "--totp", "x", "--totp-file", "f"][..],
+            &["rbw", "set", "e", "--notes", "x", "--notes-file", "f"][..],
             // stdin can't also answer the confirmation prompt
             &["rbw", "set", "e", "--password-stdin"][..],
             // never write a password that might not have been saved

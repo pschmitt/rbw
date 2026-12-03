@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+* `rbw set --notes-file FILE` reads the new notes from a file (one trailing
+  newline is stripped, an empty file clears the notes; not with `--notes`).
+* The MCP `update` tool takes `notes_file` and the `edit` tool `patch_file`
+  (a JSON file with the merge patch), mutually exclusive with `notes` and
+  `patch`, so notes and secrets in a patch stay out of the AI transcript.
+  File contents are never echoed in results or errors.
+* The MCP `update` tool takes `remove_fields` (custom field names to
+  delete) and `field_types` (name -> text, hidden or boolean, keeping the
+  value), so one custom field can be removed or retyped without passing, or
+  seeing, the values of the others.
+
 ## [2.49.1] - 2026-12-01
 
 ### Fixed
