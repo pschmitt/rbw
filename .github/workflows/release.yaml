@@ -134,7 +134,7 @@ jobs:
   # AMO signs a version only once: a rerun reuses the tag's release assets.
   browser-extensions:
     if: ${{ !inputs.signed-run-id }}
-    uses: pschmitt/ci-workflows/.github/workflows/sign-extension.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/sign-extension.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       tag: ${{ inputs.tag || github.ref_name }}
       firefox-asset: rbw-browser-{version}-firefox.xpi
@@ -227,7 +227,7 @@ jobs:
     if: always() && needs.release.result == 'success' && (github.event_name == 'push' || inputs.pin)
     permissions:
       contents: write
-    uses: pschmitt/ci-workflows/.github/workflows/pin-release.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/pin-release.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       tag: ${{ inputs.tag || github.ref_name }}
       firefox-asset: rbw-browser-{version}-firefox.xpi

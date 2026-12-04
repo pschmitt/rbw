@@ -23,14 +23,14 @@ jobs:
       - run: python3 -m unittest discover -s tools -p test_advisory_exceptions.py
       - run: python3 tools/check_advisory_exceptions.py
   lint:
-    uses: pschmitt/ci-workflows/.github/workflows/rust-lint.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/rust-lint.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       apt-packages: libudev-dev libgtk-4-dev
       deny: true
   nix:
-    uses: pschmitt/ci-workflows/.github/workflows/nix-lint.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/nix-lint.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
   lint-extension:
-    uses: pschmitt/ci-workflows/.github/workflows/extension-lint.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/extension-lint.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       check-command: cd browser && npm ci && npm run lint
   msrv:

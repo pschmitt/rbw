@@ -101,7 +101,7 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    uses: pschmitt/ci-workflows/.github/workflows/docker-native.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/docker-native.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       image-name: pschmitt/rbw
 

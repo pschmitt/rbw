@@ -80,7 +80,7 @@ jobs:
         page: [page.html, csp.html]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: pschmitt/ci-workflows/.github/actions/nix-setup@main
+      - uses: pschmitt/ci-workflows/.github/actions/nix-setup@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
       # run.sh takes its Python environment and browsers from the nixpkgs in
       # the flake registry, which would otherwise be whatever is newest on the
       # day; pin it to the flake's own revision so runs match and the cache
@@ -150,7 +150,7 @@ jobs:
           BATS_TEST_TIMEOUT: "300"
           VAULTWARDEN_URL: http://localhost:8000
   pin:
-    uses: pschmitt/ci-workflows/.github/workflows/verify-pin.yaml@main
+    uses: pschmitt/ci-workflows/.github/workflows/verify-pin.yaml@766c8e885f1f7db876e93843b8fb47fe7f3e320e # main
     with:
       firefox-asset: rbw-browser-{version}-firefox.xpi
       chromium-asset: rbw-browser-{version}-chromium.crx
