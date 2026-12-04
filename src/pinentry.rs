@@ -139,7 +139,7 @@ pub async fn getpin(
 // Resolves once the client connection is closed (EOF) or otherwise
 // unreadable. The client isn't expected to send anything while we prompt for
 // a pin, so any data it does send is ignored and we keep waiting.
-async fn wait_for_client_disconnect(sock: &mut tokio::net::UnixStream) {
+pub async fn wait_for_client_disconnect(sock: &mut tokio::net::UnixStream) {
     let mut buf = [0u8; 64];
     loop {
         match sock.read(&mut buf).await {

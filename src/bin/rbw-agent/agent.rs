@@ -130,15 +130,15 @@ fn quit_reason(reason: Option<&str>) -> &'static str {
 }
 
 pub struct Agent {
-    timer_r: tokio::sync::mpsc::UnboundedReceiver<()>,
-    sync_timer_r: tokio::sync::mpsc::UnboundedReceiver<()>,
+    timer_r: tokio::sync::mpsc::UnboundedReceiver<u64>,
+    sync_timer_r: tokio::sync::mpsc::UnboundedReceiver<u64>,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
 }
 
 impl Agent {
     pub fn new(
-        timer_r: tokio::sync::mpsc::UnboundedReceiver<()>,
-        sync_timer_r: tokio::sync::mpsc::UnboundedReceiver<()>,
+        timer_r: tokio::sync::mpsc::UnboundedReceiver<u64>,
+        sync_timer_r: tokio::sync::mpsc::UnboundedReceiver<u64>,
         state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     ) -> Self {
         Self {
@@ -154,7 +154,7 @@ impl Agent {
     ) -> anyhow::Result<()> {
         pub enum Event {
             Request(std::io::Result<tokio::net::UnixStream>),
-            Timeout(()),
+            Timeout(u64),
             Logout,
             Sync(()),
         }
@@ -188,7 +188,7 @@ impl Agent {
             tokio_stream::wrappers::UnboundedReceiverStream::new(
                 self.sync_timer_r,
             )
-            .map(Event::Sync)
+            .map(|_| Event::Sync(()))
             .boxed(),
             notifications,
         ]);
@@ -211,8 +211,15 @@ impl Agent {
                         serve(stream, self.state.clone());
                     }
                 }
-                Event::Timeout(()) => {
-                    self.state.lock().await.clear();
+                Event::Timeout(generation) => {
+                    let mut state = self.state.lock().await;
+                    // A firing queued just before the timeout was re-armed
+                    // (a request arrived) must not lock the account.
+                    if !state.timeout.is_current(generation) {
+                        continue;
+                    }
+                    state.clear();
+                    drop(state);
                     tokio::spawn(record_agent_event(
                         "agent.timeout_lock",
                         true,

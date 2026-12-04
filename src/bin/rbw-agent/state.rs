@@ -28,6 +28,27 @@ impl AccountKeys {
     }
 }
 
+// One mutex per account that serialises unlocking it (see `unlock_gate`).
+// Process-wide rather than part of `State`, because it must be held across
+// pinentry prompts, which happen without the state lock.
+static UNLOCK_GATES: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<
+            String,
+            std::sync::Arc<tokio::sync::Mutex<()>>,
+        >,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+
+pub fn unlock_gate(account: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    UNLOCK_GATES
+        .lock()
+        .unwrap()
+        .entry(account.to_string())
+        .or_default()
+        .clone()
+}
+
 pub struct State {
     // Per-account key material, keyed by account name. A single global timeout
     // (below) locks all of them at once.
@@ -222,7 +243,12 @@ impl State {
             }
         }
 
-        let acct = self.account_mut(account);
+        // A locked account has no entry: don't create an empty one (it
+        // would count as unlocked for a re-exec handover). The set is
+        // rebuilt from the db when the account is next used.
+        let Some(acct) = self.accounts.get_mut(account) else {
+            return;
+        };
         acct.master_password_reprompt = set;
         acct.master_password_reprompt_initialized = true;
     }
@@ -253,5 +279,42 @@ impl State {
         environment: rbw::protocol::Environment,
     ) {
         self.last_environment = environment;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unlock_gate_serialises_per_account() {
+        let first = unlock_gate("gate-test-a").lock_owned().await;
+        // a second unlock of the same account must wait ...
+        let second = unlock_gate("gate-test-a");
+        assert!(second.try_lock().is_err());
+        // ... while another account is independent
+        assert!(unlock_gate("gate-test-b").try_lock().is_ok());
+        drop(first);
+        assert!(unlock_gate("gate-test-a").try_lock().is_ok());
+    }
+
+    #[tokio::test]
+    async fn reprompt_set_does_not_create_locked_accounts() {
+        let (timeout, _t) = crate::timeout::Timeout::new();
+        let (sync_timeout, _s) = crate::timeout::Timeout::new();
+        let mut state = State {
+            accounts: std::collections::HashMap::new(),
+            timeout,
+            timeout_duration: std::time::Duration::ZERO,
+            sync_timeout,
+            sync_timeout_duration: std::time::Duration::ZERO,
+            notifications_handler: crate::notifications::Handler::new(),
+            last_environment: rbw::protocol::Environment::default(),
+            #[cfg(feature = "clipboard")]
+            clipboard: None,
+        };
+        state.set_master_password_reprompt("locked", &[]);
+        assert!(state.accounts.is_empty());
+        assert!(!state.master_password_reprompt_initialized("locked"));
     }
 }

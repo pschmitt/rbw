@@ -43,6 +43,22 @@
 * `rbw audit --hibp` looks up prefixes concurrently and caches them in
   memory.
 
+### Fixed
+
+* The agent no longer stalls while a master password reprompt is open: the
+  prompt used to hold the global state lock, which froze lock, status, the
+  remote API, the ssh agent and new connections for up to 15 minutes.
+* Concurrent unlocks of one account (an ssh client plus `rbw get`, say)
+  share a single pinentry instead of opening several; a client that
+  disconnects while waiting is dropped from the queue.
+* The push-notification websocket connects with a timeout and outside the
+  state lock, and reconnects with backoff (and syncs) when the connection
+  drops, instead of silently going deaf. Failures are logged as warnings.
+* An auto-lock timeout that had already fired when a request re-armed the
+  timer no longer locks the vault right after that request.
+* `sync` no longer creates an empty key entry for a locked account, which a
+  re-exec handover counted as an unlocked account.
+
 ## [2.49.3] - 2026-12-04
 
 ### Fixed

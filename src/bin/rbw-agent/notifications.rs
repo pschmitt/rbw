@@ -6,69 +6,119 @@ pub enum Message {
     Logout,
 }
 
+type WsMessage = tokio_tungstenite::tungstenite::Message;
+type Ws = tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+type WsWrite = futures_util::stream::SplitSink<Ws, WsMessage>;
+type WsRead = futures_util::stream::SplitStream<Ws>;
+type Channels = std::sync::Arc<
+    tokio::sync::RwLock<Vec<tokio::sync::mpsc::UnboundedSender<Message>>>,
+>;
+
+// Timing of connecting and reconnecting; a struct so tests can shorten it.
+#[derive(Clone, Copy, Debug)]
+pub struct Policy {
+    // Upper bound for establishing one connection (TCP, TLS, upgrade and
+    // handshake). Without it a black-holed server hangs the caller forever.
+    pub connect_timeout: std::time::Duration,
+    pub initial_backoff: std::time::Duration,
+    pub max_backoff: std::time::Duration,
+    // After this many reconnects in a row fail the task gives up; the next
+    // sync notices (`is_connected`) and connects again with a fresh token
+    // (the url carries the access token, which may have expired).
+    pub max_failures: u32,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            connect_timeout: std::time::Duration::from_secs(15),
+            initial_backoff: std::time::Duration::from_secs(1),
+            max_backoff: std::time::Duration::from_secs(60),
+            max_failures: 8,
+        }
+    }
+}
+
+// A live notifications connection: a task that reads the websocket and
+// reconnects (with backoff) when it drops. Created without holding the
+// agent state lock (`open`) and then installed into the `Handler`.
+pub struct Connection {
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl Connection {
+    pub async fn open(
+        url: &str,
+        channels: Channels,
+        policy: Policy,
+    ) -> anyhow::Result<Self> {
+        let url = url::Url::parse(url)?;
+        let first = connect(&url, policy.connect_timeout)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let (shutdown, shutdown_r) = tokio::sync::oneshot::channel();
+        let handle =
+            tokio::spawn(supervise(url, channels, first, shutdown_r, policy));
+        Ok(Self {
+            shutdown: Some(shutdown),
+            handle,
+        })
+    }
+
+    fn is_alive(&self) -> bool {
+        !self.handle.is_finished()
+    }
+
+    // Ask the task to close the socket and wait briefly for it; call this
+    // without the state lock.
+    pub async fn close(mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        if tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            &mut self.handle,
+        )
+        .await
+        .is_err()
+        {
+            self.handle.abort();
+        }
+    }
+}
+
 pub struct Handler {
-    write: Option<
-        futures::stream::SplitSink<
-            tokio_tungstenite::WebSocketStream<
-                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-            >,
-            tokio_tungstenite::tungstenite::Message,
-        >,
-    >,
-    read_handle: Option<tokio::task::JoinHandle<()>>,
-    sending_channels: std::sync::Arc<
-        tokio::sync::RwLock<Vec<tokio::sync::mpsc::UnboundedSender<Message>>>,
-    >,
+    connection: Option<Connection>,
+    sending_channels: Channels,
 }
 
 impl Handler {
     pub fn new() -> Self {
         Self {
-            write: None,
-            read_handle: None,
+            connection: None,
             sending_channels: std::sync::Arc::new(tokio::sync::RwLock::new(
                 Vec::new(),
             )),
         }
     }
 
-    pub async fn connect(
-        &mut self,
-        url: String,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.is_connected() {
-            self.disconnect().await?;
-        }
+    pub fn channels(&self) -> Channels {
+        self.sending_channels.clone()
+    }
 
-        let (write, read_handle) =
-            subscribe_to_notifications(url, self.sending_channels.clone())
-                .await?;
-
-        self.write = Some(write);
-        self.read_handle = Some(read_handle);
-        Ok(())
+    // Install a connection opened with `Connection::open`, returning the
+    // one it replaces so the caller can `close` it after releasing the
+    // state lock. The receivers handed out by `get_channel` stay valid
+    // across connections.
+    pub fn replace(&mut self, connection: Connection) -> Option<Connection> {
+        self.connection.replace(connection)
     }
 
     pub fn is_connected(&self) -> bool {
-        self.write.is_some()
-            && self.read_handle.is_some()
-            && !self.read_handle.as_ref().unwrap().is_finished()
-    }
-
-    pub async fn disconnect(
-        &mut self,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.sending_channels.write().await.clear();
-        if let Some(mut write) = self.write.take() {
-            write
-                .send(tokio_tungstenite::tungstenite::Message::Close(None))
-                .await?;
-            write.close().await?;
-            self.read_handle.take().unwrap().await?;
-        }
-        self.write = None;
-        self.read_handle = None;
-        Ok(())
+        self.connection.as_ref().is_some_and(Connection::is_alive)
     }
 
     pub async fn get_channel(
@@ -80,59 +130,113 @@ impl Handler {
     }
 }
 
-async fn subscribe_to_notifications(
-    url: String,
-    sending_channels: std::sync::Arc<
-        tokio::sync::RwLock<Vec<tokio::sync::mpsc::UnboundedSender<Message>>>,
-    >,
-) -> Result<
-    (
-        futures_util::stream::SplitSink<
-            tokio_tungstenite::WebSocketStream<
-                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-            >,
-            tokio_tungstenite::tungstenite::Message,
-        >,
-        tokio::task::JoinHandle<()>,
-    ),
-    Box<dyn std::error::Error>,
-> {
-    let url = url::Url::parse(url.as_str())?;
-    let (ws_stream, _response) =
-        tokio_tungstenite::connect_async(url).await?;
-    let (mut write, read) = ws_stream.split();
+async fn connect(
+    url: &url::Url,
+    timeout: std::time::Duration,
+) -> Result<(WsWrite, WsRead), String> {
+    let attempt = async {
+        let (ws_stream, _response) =
+            tokio_tungstenite::connect_async(url.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+        let (mut write, read) = ws_stream.split();
+        write
+            .send(WsMessage::Text(
+                "{\"protocol\":\"messagepack\",\"version\":1}\x1e".into(),
+            ))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>((write, read))
+    };
+    tokio::time::timeout(timeout, attempt)
+        .await
+        .map_err(|_| format!("timed out after {timeout:?}"))?
+}
 
-    write
-        .send(tokio_tungstenite::tungstenite::Message::Text(
-            "{\"protocol\":\"messagepack\",\"version\":1}\x1e".into(),
-        ))
-        .await?;
+async fn broadcast(channels: &Channels, message: Message) {
+    // a dropped receiver shouldn't kill the read task; prune dead ones
+    channels
+        .write()
+        .await
+        .retain(|channel| channel.send(message).is_ok());
+}
 
-    let read_future = async move {
-        let sending_channels = &sending_channels;
-        read.for_each(|message| async move {
-            match message {
-                Ok(message) => {
-                    if let Some(message) = parse_message(message) {
-                        let sending_channels = sending_channels.read().await;
-                        let sending_channels = sending_channels.as_slice();
-                        for channel in sending_channels {
-                            // a dropped receiver shouldn't kill the read
-                            // task; dead channels are pruned on the next
-                            // disconnect/clear
-                            let _ = channel.send(message);
-                        }
-                    }
+async fn supervise(
+    url: url::Url,
+    channels: Channels,
+    first: (WsWrite, WsRead),
+    mut shutdown: tokio::sync::oneshot::Receiver<()>,
+    policy: Policy,
+) {
+    let mut next = Some(first);
+    let mut backoff = policy.initial_backoff;
+    let mut failures = 0_u32;
+    loop {
+        let (mut write, mut read) = if let Some(connected) = next.take() {
+            connected
+        } else {
+            match connect(&url, policy.connect_timeout).await {
+                Ok(connected) => {
+                    backoff = policy.initial_backoff;
+                    failures = 0;
+                    log::info!("notifications websocket reconnected");
+                    // anything announced while we were away is lost
+                    broadcast(&channels, Message::Sync).await;
+                    connected
                 }
                 Err(e) => {
-                    eprintln!("websocket error: {e:?}");
+                    failures += 1;
+                    log::warn!(
+                        "notifications websocket reconnect failed: {e}"
+                    );
+                    if failures >= policy.max_failures {
+                        log::warn!(
+                            "giving up on the notifications websocket until \
+                             the next sync"
+                        );
+                        return;
+                    }
+                    tokio::select! {
+                        () = tokio::time::sleep(backoff) => {}
+                        _ = &mut shutdown => return,
+                    }
+                    backoff = (backoff * 2).min(policy.max_backoff);
+                    continue;
                 }
             }
-        })
-        .await;
-    };
+        };
 
-    Ok((write, tokio::spawn(read_future)))
+        loop {
+            tokio::select! {
+                _ = &mut shutdown => {
+                    let _ = write.send(WsMessage::Close(None)).await;
+                    let _ = write.close().await;
+                    return;
+                }
+                message = read.next() => match message {
+                    Some(Ok(message)) => {
+                        if let Some(message) = parse_message(message) {
+                            broadcast(&channels, message).await;
+                        }
+                    }
+                    Some(Err(e)) => {
+                        log::warn!("notifications websocket error: {e}");
+                        break;
+                    }
+                    None => {
+                        log::warn!("notifications websocket closed");
+                        break;
+                    }
+                },
+            }
+        }
+        // Don't hammer a server that accepts and immediately drops us.
+        tokio::select! {
+            () = tokio::time::sleep(backoff) => {}
+            _ = &mut shutdown => return,
+        }
+        backoff = (backoff * 2).min(policy.max_backoff);
+    }
 }
 
 fn parse_message(
@@ -173,4 +277,84 @@ fn parse_message(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fast() -> Policy {
+        Policy {
+            connect_timeout: std::time::Duration::from_millis(300),
+            initial_backoff: std::time::Duration::from_millis(10),
+            max_backoff: std::time::Duration::from_millis(50),
+            max_failures: 5,
+        }
+    }
+
+    #[tokio::test]
+    async fn open_times_out_on_a_silent_server() {
+        let listener =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // accepts the TCP connection but never answers the upgrade
+        let _server = tokio::spawn(async move {
+            let _held = listener.accept().await;
+            std::future::pending::<()>().await;
+        });
+        let handler = Handler::new();
+        let res = Connection::open(
+            &format!("ws://{addr}/hub"),
+            handler.channels(),
+            fast(),
+        )
+        .await;
+        assert!(res.is_err());
+    }
+
+    #[tokio::test]
+    async fn reconnects_after_the_server_drops_us() {
+        let listener =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _server = tokio::spawn(async move {
+            // the first connection is dropped right after the handshake,
+            // later ones are kept open
+            #[allow(clippy::collection_is_never_read)]
+            let mut keep = Vec::new();
+            let mut n = 0;
+            loop {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                if n > 0 {
+                    keep.push(ws);
+                }
+                n += 1;
+            }
+        });
+        let url = format!("ws://{addr}/hub");
+        let mut handler = Handler::new();
+        let mut rx = handler.get_channel().await;
+        let conn = Connection::open(&url, handler.channels(), fast())
+            .await
+            .unwrap();
+        assert!(handler.replace(conn).is_none());
+
+        // the Sync announced after reconnecting
+        let message = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            rx.recv(),
+        )
+        .await;
+        assert!(matches!(message, Ok(Some(Message::Sync))));
+        assert!(handler.is_connected());
+
+        // replacing a connection keeps the receivers handed out earlier
+        let second = Connection::open(&url, handler.channels(), fast())
+            .await
+            .unwrap();
+        handler.replace(second).unwrap().close().await;
+        assert!(handler.is_connected());
+        assert_eq!(handler.channels().read().await.len(), 1);
+    }
 }
