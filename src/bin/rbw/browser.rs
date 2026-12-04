@@ -166,6 +166,10 @@ enum Operation {
         data: Value,
     },
     Audit,
+    // The vault health page's opt-in breach check: sends the first five
+    // characters of each password's SHA-1 hash (never anything else) to
+    // Have I Been Pwned.
+    AuditExposed,
     // Moves an item to another configured account (`rbw move`): recreated
     // there, the original goes to its account's trash.
     Move {
@@ -235,6 +239,7 @@ impl Operation {
             Self::UploadCancel { .. } => "browser.upload_cancel",
             Self::Send { .. } => "browser.send",
             Self::Audit => "browser.audit",
+            Self::AuditExposed => "browser.audit_exposed",
             Self::Move { .. } => "browser.move",
             Self::Generate { .. } => "browser.generate",
         }
@@ -1920,16 +1925,10 @@ fn dispatch(
                         Vec<serde_json::Value>,
                     >::new();
                     let mut without_totp = Vec::new();
+                    let mut weak = Vec::new();
+                    let mut insecure = Vec::new();
                     let mut logins = 0;
-                    let audited: Vec<&rbw::db::Entry> = db
-                        .entries
-                        .iter()
-                        .filter(|e| {
-                            !e.deleted
-                                && !e.archived
-                                && !e.master_password_reprompt()
-                        })
-                        .collect();
+                    let audited = audit_entries(&db);
                     // One agent request per name, URI and password otherwise.
                     let _prefetched = commands::prefetch_cipher_decrypts(
                         audited.iter().copied(),
@@ -1939,30 +1938,45 @@ fn dispatch(
                             username,
                             password: Some(pw),
                             totp,
+                            uris,
                             ..
                         } = &entry.data
                         {
-                            // The fields of a search result, so the popup
-                            // draws the same card.
-                            let item = json!({
-                                "id": entry.id,
-                                "type": "login",
-                                "favorite": entry.favorite,
-                                "iconOrigin": login_icon_origin(entry),
-                                "name": decrypt(entry, &entry.name)?,
-                                "username": username
-                                    .as_ref()
-                                    .map(|u| decrypt(entry, u))
-                                    .transpose()?,
-                            });
+                            let item = audit_item(entry, username.as_ref())?;
                             logins += 1;
                             if totp.is_none() {
                                 without_totp.push(item.clone());
                             }
-                            passwords
-                                .entry(decrypt(entry, pw)?)
-                                .or_default()
-                                .push(item);
+                            let password = decrypt(entry, pw)?;
+                            let bits = crate::audit::estimate_bits(&password);
+                            if !password.is_empty()
+                                && bits < crate::audit::WEAK_BITS
+                            {
+                                weak.push((
+                                    bits,
+                                    with_detail(
+                                        &item,
+                                        "Strength",
+                                        &format!("about {bits} bits"),
+                                    ),
+                                ));
+                            }
+                            if let Some(origin) = uris
+                                .iter()
+                                .filter_map(|uri| {
+                                    decrypt(entry, &uri.uri).ok()
+                                })
+                                .find(|uri| {
+                                    crate::audit::is_insecure_uri(uri)
+                                })
+                                .and_then(|uri| url::Url::parse(&uri).ok())
+                                .map(|uri| uri.origin().ascii_serialization())
+                            {
+                                insecure.push(with_detail(
+                                    &item, "Site", &origin,
+                                ));
+                            }
+                            passwords.entry(password).or_default().push(item);
                         }
                     }
                     let by_name =
@@ -1991,6 +2005,14 @@ fn dispatch(
                         .collect::<Vec<_>>();
                     short.sort_by(by_name);
                     without_totp.sort_by(by_name);
+                    weak.sort_by(|(a, x), (b, y)| {
+                        a.cmp(b).then_with(|| by_name(x, y))
+                    });
+                    let weak = weak
+                        .into_iter()
+                        .map(|(_, item)| item)
+                        .collect::<Vec<_>>();
+                    insecure.sort_by(by_name);
                     let names = |items: &[serde_json::Value]| {
                         items
                             .iter()
@@ -2002,15 +2024,113 @@ fn dispatch(
                         "reused_items": reused,
                         "short_items": short,
                         "without_totp_items": without_totp,
+                        "weak_items": weak,
+                        "insecure_items": insecure,
                         "reused": reused.iter().map(|g| names(g)).collect::<Vec<_>>(),
                         "short": names(&short),
                         "without_totp": without_totp.len(),
                     }))
                 }
+                Operation::AuditExposed => audit_exposed(&db),
                 _ => unreachable!(),
             }
         }
     }
+}
+
+// The logins a health check covers: live ones that don't ask for the master
+// password first.
+fn audit_entries(db: &rbw::db::Db) -> Vec<&rbw::db::Entry> {
+    db.entries
+        .iter()
+        .filter(|e| {
+            !e.deleted && !e.archived && !e.master_password_reprompt()
+        })
+        .collect()
+}
+
+// The fields of a search result, so the popup draws the same card.
+fn audit_item(
+    entry: &rbw::db::Entry,
+    username: Option<&String>,
+) -> anyhow::Result<Value> {
+    Ok(json!({
+        "id": entry.id,
+        "type": "login",
+        "favorite": entry.favorite,
+        "iconOrigin": login_icon_origin(entry),
+        "name": decrypt(entry, &entry.name)?,
+        "username": username
+            .map(|u| decrypt(entry, u))
+            .transpose()?,
+    }))
+}
+
+// A card with one more line under it (the card's `hits`).
+fn with_detail(item: &Value, label: &str, text: &str) -> Value {
+    let mut item = item.clone();
+    item["hits"] = json!([{"label": label, "text": text, "ranges": []}]);
+    item
+}
+
+// Looks the vault's passwords up at Have I Been Pwned (k-anonymity: only
+// the first five hex characters of each SHA-1 go out). Only runs on the
+// user's explicit request. Unreachable or refusing service: the passwords
+// that could not be checked are counted, the call itself does not fail.
+fn audit_exposed(db: &rbw::db::Db) -> anyhow::Result<Value> {
+    let audited = audit_entries(db);
+    let _prefetched =
+        commands::prefetch_cipher_decrypts(audited.iter().copied());
+    let mut logins = Vec::new();
+    for entry in audited {
+        if let rbw::db::EntryData::Login {
+            username,
+            password: Some(pw),
+            ..
+        } = &entry.data
+        {
+            let password = decrypt(entry, pw)?;
+            if !password.is_empty() {
+                logins
+                    .push((audit_item(entry, username.as_ref())?, password));
+            }
+        }
+    }
+    let passwords: Vec<&str> = logins
+        .iter()
+        .map(|(_, password)| password.as_str())
+        .collect();
+    let client = crate::audit::hibp_client()?;
+    let report = crate::audit::check_exposed(
+        &passwords,
+        crate::audit::RangeCache::global(),
+        |prefix| crate::audit::hibp_range(&client, prefix),
+    );
+    let mut exposed = Vec::new();
+    let mut unchecked = 0;
+    for ((item, _), count) in logins.iter().zip(&report.counts) {
+        match count {
+            None => unchecked += 1,
+            Some(0) => {}
+            Some(count) => exposed.push((
+                *count,
+                with_detail(item, "Breaches", &format!("seen {count} times")),
+            )),
+        }
+    }
+    exposed.sort_by(|(a, x), (b, y)| {
+        b.cmp(a).then_with(|| {
+            x["name"]
+                .as_str()
+                .map(str::to_lowercase)
+                .cmp(&y["name"].as_str().map(str::to_lowercase))
+        })
+    });
+    Ok(json!({
+        "checked": logins.len() - unchecked,
+        "unchecked": unchecked,
+        "exposed_items": exposed.into_iter().map(|(_, item)| item).collect::<Vec<_>>(),
+    }))
 }
 
 fn web_url(value: &str) -> anyhow::Result<url::Url> {

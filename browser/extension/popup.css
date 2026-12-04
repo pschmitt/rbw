@@ -943,6 +943,8 @@ article.is-inactive .item-lead, article.is-inactive .item-main strong { opacity:
 .tone-danger { --tone:var(--danger); }
 .tone-warn { --tone:var(--warn); }
 .tone-ok { --tone:var(--ok); }
+.tone-idle { --tone:var(--muted); }
+.health-check { margin:6px 0 2px; }
 /* No echo: the master password is typed blind; the caret stays visible. */
 html.no-echo input[data-no-echo] { color:transparent; text-shadow:none; caret-color:var(--text, currentColor); }
 /* Locked: no card; the crab in the header is angry (a pulsing 💢 in pixels)

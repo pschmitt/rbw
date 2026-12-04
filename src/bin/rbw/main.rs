@@ -2114,11 +2114,13 @@ enum Opt {
 
     #[command(
         about = "Report weak, reused and (with --hibp) breached passwords",
-        long_about = "Report weak, reused and (with --hibp) breached \
-            passwords\n\n\
+        long_about = "Report weak, reused, http-site and (with --hibp) \
+            breached passwords\n\n\
             Checks every live Login entry of the active account. Only \
-            entries are reported, never passwords. The strength check is a \
-            rough character-class estimate; --hibp additionally queries \
+            entries are reported, never passwords. The strength check \
+            estimates the guesses needed (dictionary words, repeats, \
+            sequences and keyboard rows count little); logins whose URI is \
+            plain http (not localhost) are flagged. --hibp additionally queries \
             Have I Been Pwned's range API, which only ever receives the \
             first 5 hex characters of each password's SHA-1 hash."
     )]

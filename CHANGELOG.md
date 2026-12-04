@@ -10,6 +10,20 @@
   browser extension's editor, and a Reprompt field in the TUI form. The
   detail views (CLI, TUI, extension) show it too. A reprompt value rbw does
   not know is kept unless you change it.
+* Vault health (browser extension) reports weak passwords, logins saved with
+  an `http://` address and, on an explicit button press, passwords found in
+  known breaches (Have I Been Pwned range API; only a 5-character SHA-1
+  prefix is sent). The checks run in rbw, so passwords never go to the
+  extension.
+* `rbw audit` flags `http://` login URIs.
+
+### Changed
+
+* The password strength estimate (`rbw audit`, vault health) recognises
+  dictionary words, look-alike substitutions, repeats, sequences, keyboard
+  rows and years instead of only counting characters.
+* `rbw audit --hibp` looks up prefixes concurrently and caches them in
+  memory.
 
 ## [2.49.3] - 2026-12-04
 

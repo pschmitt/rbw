@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import vm from "node:vm";
+
+const source = readFileSync(new URL("../extension/popup-audit.js", import.meta.url), "utf8");
+
+function node(tag, text, cls) {
+  return {
+    tagName: tag.toUpperCase(), children: [], className: cls || "", text: text ?? "", dataset: {}, id: "",
+    classList: {add() {}, remove() {}}, remove() {}, scrollIntoView() {},
+    append(...items) { this.children.push(...items); },
+    insertBefore(child) { this.children.push(child); },
+    replaceChildren(...items) { this.children = items; },
+  };
+}
+const everything = root => [root, ...(root.children || []).flatMap(child => typeof child === "string" ? [] : everything(child))];
+const textOf = root => typeof root === "string" ? root : [root.text, ...(root.children || []).map(textOf)].join(" ");
+
+function harness(requests) {
+  const results = node("div"), calls = [];
+  const context = vm.createContext({
+    element: node, icon: name => node("span", name), itemRow: item => node("article", item.name),
+    $: id => id === "audit-results" ? results : everything(results).find(entry => entry.id === id) || node("div"),
+    request: async (action, values) => { calls.push(action); return requests[action](values); },
+    attempt: fn => fn(), AUDIT_PAGE: {groups: 12, items: 25}, healthState: "idle", healthRun: 1,
+    document: {querySelector: selector => selector === ".health-check" ? everything(results).find(entry => entry.className.includes("health-check")) : null},
+  });
+  vm.runInContext(source, context);
+  return {results, calls, context};
+}
+
+const item = (id, name) => ({id, name});
+const audit = {
+  logins: 5, reused_items: [], reused: [], short_items: [], without_totp_items: [], without_totp: 0,
+  weak_items: [item("a", "Weak one")], insecure_items: [item("b", "Plain http")],
+};
+const titles = results => everything(results).filter(entry => entry.className.includes("health-section-title")).map(textOf);
+
+test("weak and unsecured sites get their own sections", () => {
+  const {results, context} = harness({});
+  context.renderAudit(audit);
+  const text = titles(results).join("|");
+  assert.match(text, /Weak passwords/);
+  assert.match(text, /Unsecured websites/);
+  assert.match(text, /Exposed passwords/);
+});
+
+test("an older host's answer without the new lists still renders", () => {
+  const {results, context} = harness({});
+  const older = {...audit};
+  delete older.weak_items; delete older.insecure_items;
+  context.renderAudit(older);
+  assert.ok(titles(results).length >= 4);
+});
+
+test("nothing is sent before the explicit check, and the prompt says what is", () => {
+  const {results, calls, context} = harness({});
+  context.renderAudit(audit);
+  assert.deepEqual(calls, []);
+  const prompt = everything(results).find(entry => entry.id === "health-exposed");
+  const text = textOf(prompt);
+  assert.match(text, /first 5 characters/);
+  assert.match(text, /api\.pwnedpasswords\.com/);
+  assert.ok(everything(prompt).some(entry => entry.tagName === "BUTTON" && /Check for exposed passwords/.test(entry.text)));
+});
+
+test("the check lists the exposed logins", async () => {
+  const {results, calls, context} = harness({audit_exposed: async () => ({checked: 5, unchecked: 0, exposed_items: [item("c", "Leaked")]})});
+  context.renderAudit(audit);
+  const button = everything(results).find(entry => entry.className.includes("health-check"));
+  await button.onclick();
+  assert.deepEqual(calls, ["audit_exposed"]);
+  const section = everything(results).find(entry => entry.id === "health-exposed");
+  assert.match(textOf(section), /Leaked/);
+  assert.match(textOf(section), /known data breaches/);
+});
+
+test("an offline check reports it and offers to retry", async () => {
+  const {results, context} = harness({audit_exposed: async () => ({checked: 0, unchecked: 5, exposed_items: []})});
+  context.renderAudit(audit);
+  await everything(results).find(entry => entry.className.includes("health-check")).onclick();
+  const section = everything(results).find(entry => entry.id === "health-exposed");
+  assert.match(textOf(section), /Could not reach Have I Been Pwned/);
+  assert.ok(everything(section).some(entry => entry.tagName === "BUTTON" && entry.text === "Try again"));
+});
+
+test("a clean check says all clear", async () => {
+  const {results, context} = harness({audit_exposed: async () => ({checked: 5, unchecked: 0, exposed_items: []})});
+  context.renderAudit(audit);
+  await everything(results).find(entry => entry.className.includes("health-check")).onclick();
+  assert.match(textOf(everything(results).find(entry => entry.id === "health-exposed")), /All clear/);
+});
+
+test("results from before a lock are not shown again", async () => {
+  const {results, context} = harness({audit_exposed: async () => ({checked: 5, unchecked: 0, exposed_items: [item("c", "Leaked")]})});
+  context.renderAudit(audit);
+  await everything(results).find(entry => entry.className.includes("health-check")).onclick();
+  vm.runInContext("healthRun = 2", context);
+  context.renderAudit(audit);
+  assert.doesNotMatch(textOf(everything(results).find(entry => entry.id === "health-exposed")), /Leaked/);
+});

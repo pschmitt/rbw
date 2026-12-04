@@ -13,6 +13,7 @@ pub enum Issue {
     Weak { estimated_bits: u32 },
     Reused { with: Vec<String> },
     Breached { count: u64 },
+    Insecure { uri: String },
 }
 
 impl std::fmt::Display for Issue {
@@ -25,19 +26,201 @@ impl std::fmt::Display for Issue {
                 write!(f, "reused ({} other)", with.len())
             }
             Self::Breached { count } => write!(f, "breached ({count}x)"),
+            Self::Insecure { .. } => write!(f, "http site"),
         }
     }
 }
 
-// A rough upper bound: length (counting each distinct character at most
-// twice, so "aaaaaaaaaaaa" doesn't look strong) times the size of the
-// character classes used. It can't see dictionary words or patterns --
-// that's what the breach check is for.
+// Passwords below this estimate are reported as weak (`rbw audit`'s default
+// and the vault health page).
+pub const WEAK_BITS: u32 = 60;
+
+// Passwords seen in every leak list; guessed before anything else.
+const COMMON: &[&str] = &[
+    "password",
+    "passw0rd",
+    "letmein",
+    "welcome",
+    "admin",
+    "administrator",
+    "iloveyou",
+    "monkey",
+    "dragon",
+    "master",
+    "login",
+    "princess",
+    "football",
+    "baseball",
+    "sunshine",
+    "shadow",
+    "superman",
+    "trustno1",
+    "changeme",
+    "secret",
+    "hunter",
+    "hunter2",
+    "qwerty",
+    "qwertz",
+    "azerty",
+    "abc123",
+    "test",
+    "guest",
+    "root",
+    "default",
+    "pass",
+    "user",
+    "freedom",
+    "whatever",
+    "starwars",
+    "batman",
+    "michael",
+    "charlie",
+    "mustang",
+    "summer",
+    "winter",
+    "spring",
+    "autumn",
+    "hallo",
+    "passwort",
+];
+
+const KEYBOARD_ROWS: &[&str] = &[
+    "1234567890",
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm",
+    "qwertzuiop",
+    "yxcvbnm",
+];
+
+// Longest password analysed for patterns; the rest counts per character.
+const PATTERN_LIMIT: usize = 128;
+
+fn lg(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX)).log2()
+}
+
+fn words() -> &'static std::collections::HashSet<&'static str> {
+    static WORDS: std::sync::OnceLock<
+        std::collections::HashSet<&'static str>,
+    > = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        rbw::wordlist::EFF_LONG
+            .iter()
+            .copied()
+            .filter(|word| word.len() >= 4)
+            .chain(COMMON.iter().copied())
+            .collect()
+    })
+}
+
+// The letter a look-alike stands for (`P@ssw0rd` is `password`).
+fn unleet(c: char) -> char {
+    match c {
+        '0' => 'o',
+        '1' => 'l',
+        '3' => 'e',
+        '4' | '@' => 'a',
+        '5' | '$' => 's',
+        '7' => 't',
+        '!' => 'i',
+        _ => c.to_ascii_lowercase(),
+    }
+}
+
+// What guessing the segment `chars` costs, in bits, if it is a pattern an
+// attacker tries before brute force; None if it is not one. `before` is the
+// text ahead of it (for repeats); `pool_bits` is log2 of the alphabet.
+fn pattern_bits(
+    chars: &[char],
+    before: &[char],
+    pool_bits: f64,
+) -> Option<f64> {
+    let len = chars.len();
+    if len >= 3 {
+        // Repeats of the text just before: "aaaa", "abcabc".
+        for block in 1..=len.min(8) {
+            let repeats = if before.len() >= block {
+                let start = before.len() - block;
+                chars
+                    .iter()
+                    .enumerate()
+                    .all(|(i, c)| *c == before[start + (i % block)])
+            } else {
+                false
+            };
+            if repeats {
+                return Some(2.0 + lg(block) + lg(len));
+            }
+        }
+        // Runs like "abcd" or "4321" (letters and digits only).
+        let steps = chars
+            .windows(2)
+            .map(|w| i64::from(u32::from(w[1])) - i64::from(u32::from(w[0])))
+            .collect::<Vec<_>>();
+        if steps.iter().all(|&d| (d == 1 || d == -1) && d == steps[0])
+            && chars.iter().all(char::is_ascii_alphanumeric)
+        {
+            return Some(pool_bits + lg(len) + 1.0);
+        }
+        // Keyboard rows, either direction.
+        let lower: String =
+            chars.iter().map(char::to_ascii_lowercase).collect();
+        let reversed: String = lower.chars().rev().collect();
+        if KEYBOARD_ROWS
+            .iter()
+            .any(|row| row.contains(&lower) || row.contains(&reversed))
+        {
+            return Some(pool_bits + lg(len) + 2.0);
+        }
+    }
+    // A plausible year.
+    if len == 4
+        && chars.iter().all(char::is_ascii_digit)
+        && ((chars[0] == '1' && chars[1] == '9')
+            || (chars[0] == '2' && chars[1] == '0'))
+    {
+        return Some(7.0);
+    }
+    // A dictionary word, with the usual capitals and look-alikes.
+    if len >= 4 {
+        let normal: String = chars.iter().map(|&c| unleet(c)).collect();
+        if words().contains(normal.as_str()) {
+            let size = lg(words().len());
+            let upper = chars.iter().filter(|c| c.is_uppercase()).count();
+            let leet = chars
+                .iter()
+                .zip(normal.chars())
+                .filter(|(c, n)| c.to_ascii_lowercase() != *n)
+                .count();
+            let case = if upper == 0 {
+                0.0
+            } else if upper == 1 && chars[0].is_uppercase() {
+                1.0
+            } else {
+                lg(len) + 1.0
+            };
+            let leet = if leet == 0 { 0.0 } else { 1.0 + lg(leet) };
+            return Some(size + case + leet);
+        }
+    }
+    None
+}
+
+// An estimate of the guesses an attacker needs, in bits: the cheapest way
+// to write the password as a sequence of guessable pieces (dictionary words
+// with capitals and look-alike characters, repeats, runs like "abcd" or
+// "1234", keyboard rows, years) and single characters at the cost of the
+// alphabet the password uses. Short of a real guesser (zxcvbn), but it sees
+// what a length-and-classes count cannot: "Password1!" is nothing.
 pub fn estimate_bits(password: &str) -> u32 {
+    let chars: Vec<char> = password.chars().collect();
+    if chars.is_empty() {
+        return 0;
+    }
     let mut pool = 0_u32;
-    let mut has = [false; 5];
-    let mut counts = std::collections::HashMap::new();
-    for c in password.chars() {
+    let mut seen = [false; 5];
+    for &c in &chars {
         let class = if c.is_ascii_lowercase() {
             0
         } else if c.is_ascii_uppercase() {
@@ -49,27 +232,58 @@ pub fn estimate_bits(password: &str) -> u32 {
         } else {
             4
         };
-        if !has[class] {
-            has[class] = true;
+        if !seen[class] {
+            seen[class] = true;
             pool += [26, 26, 10, 33, 100][class];
         }
-        *counts.entry(c).or_insert(0_usize) += 1;
     }
-    let effective_len: usize = counts.values().map(|&n| n.min(2)).sum();
-    if pool == 0 {
-        return 0;
+    let pool_bits = f64::from(pool).log2();
+    let analysed = chars.len().min(PATTERN_LIMIT);
+    // best[i]: the cheapest guess count for the first i characters.
+    let mut best = vec![f64::INFINITY; analysed + 1];
+    best[0] = 0.0;
+    for end in 1..=analysed {
+        let mut cheapest = best[end - 1] + pool_bits;
+        for start in 0..end.saturating_sub(2) {
+            if let Some(bits) =
+                pattern_bits(&chars[start..end], &chars[..start], pool_bits)
+            {
+                cheapest = cheapest.min(best[start] + bits);
+            }
+        }
+        best[end] = cheapest;
     }
-    let effective_len = u32::try_from(effective_len).unwrap_or(u32::MAX);
-    let bits = (f64::from(effective_len) * f64::from(pool).log2()).floor();
-    // `bits` is finite, non-negative and integral here; f64 -> u32 has no
-    // lossless conversion trait, and `as` saturates anyway.
+    let rest = u32::try_from(chars.len() - analysed).unwrap_or(u32::MAX);
+    let total = pool_bits.mul_add(f64::from(rest), best[analysed]);
+    // `total` is finite and non-negative; f64 -> u32 has no lossless
+    // conversion trait, and `as` saturates anyway.
     #[allow(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )]
-    let bits = bits as u32;
+    let bits = total.floor() as u32;
     bits
+}
+
+// Whether a login URI sends the password over plain HTTP. Local addresses
+// (`localhost`, loopback IPs) never leave the machine and are fine.
+pub fn is_insecure_uri(uri: &str) -> bool {
+    let Ok(url) = url::Url::parse(uri.trim()) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(domain)) => {
+            let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+            domain != "localhost" && !domain.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => !ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => !ip.is_loopback(),
+        None => false,
+    }
 }
 
 // Groups entry indices sharing the same password; only groups of two or
@@ -126,6 +340,137 @@ pub fn hibp_range(
     Ok(response.text()?)
 }
 
+// Range answers kept in memory for a while, by hash prefix only: a body is
+// the list of hash suffixes HIBP knows under that prefix, nothing of ours.
+const RANGE_CACHE_TTL: std::time::Duration =
+    std::time::Duration::from_hours(1);
+const RANGE_CACHE_MAX: usize = 4096;
+// Give up after this many failed lookups (offline, blocked, rate limited).
+const MAX_FAILED_LOOKUPS: usize = 3;
+const LOOKUP_THREADS: usize = 6;
+
+#[derive(Default)]
+pub struct RangeCache {
+    ranges: std::sync::Mutex<
+        std::collections::HashMap<
+            String,
+            (std::time::Instant, std::sync::Arc<str>),
+        >,
+    >,
+}
+
+impl RangeCache {
+    pub fn global() -> &'static Self {
+        static CACHE: std::sync::OnceLock<RangeCache> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(Self::default)
+    }
+
+    fn get(&self, prefix: &str) -> Option<std::sync::Arc<str>> {
+        let ranges = self.ranges.lock().ok()?;
+        let (stored, body) = ranges.get(prefix)?;
+        (stored.elapsed() < RANGE_CACHE_TTL).then(|| body.clone())
+    }
+
+    fn put(&self, prefix: &str, body: &str) {
+        let Ok(mut ranges) = self.ranges.lock() else {
+            return;
+        };
+        ranges.retain(|_, (stored, _)| stored.elapsed() < RANGE_CACHE_TTL);
+        if ranges.len() >= RANGE_CACHE_MAX {
+            ranges.clear();
+        }
+        ranges.insert(
+            prefix.to_owned(),
+            (std::time::Instant::now(), body.into()),
+        );
+    }
+}
+
+pub struct ExposedReport {
+    // Per password, in order: how often it appears in known breaches, or
+    // None if it could not be checked.
+    pub counts: Vec<Option<u64>>,
+    pub failed: bool,
+}
+
+// A client for the range API. Plain on purpose: no Bitwarden headers and no
+// client certificate (those belong to the vault server); it honours the
+// standard proxy variables like any reqwest client.
+pub fn hibp_client() -> anyhow::Result<reqwest::blocking::Client> {
+    Ok(reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?)
+}
+
+// Looks every password up through `fetch` (the range API: only the hash
+// prefix goes in), several prefixes at a time. Prefixes shared by passwords
+// are fetched once, and answers are kept in `cache`.
+pub fn check_exposed<F>(
+    passwords: &[&str],
+    cache: &RangeCache,
+    fetch: F,
+) -> ExposedReport
+where
+    F: Fn(&str) -> anyhow::Result<String> + Sync,
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let hashes: Vec<(String, String)> =
+        passwords.iter().map(|pw| hibp_hash(pw)).collect();
+    let mut prefixes: Vec<&str> =
+        hashes.iter().map(|(prefix, _)| prefix.as_str()).collect();
+    prefixes.sort_unstable();
+    prefixes.dedup();
+    let bodies = std::sync::Mutex::new(std::collections::HashMap::<
+        &str,
+        std::sync::Arc<str>,
+    >::new());
+    let next = AtomicUsize::new(0);
+    let failures = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..LOOKUP_THREADS.min(prefixes.len()) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::SeqCst);
+                let Some(&prefix) = prefixes.get(index) else {
+                    break;
+                };
+                if failures.load(Ordering::SeqCst) >= MAX_FAILED_LOOKUPS {
+                    break;
+                }
+                let body = cache.get(prefix).or_else(|| {
+                    fetch(prefix).map_or_else(
+                        |_| {
+                            failures.fetch_add(1, Ordering::SeqCst);
+                            None
+                        },
+                        |body| {
+                            cache.put(prefix, &body);
+                            Some(body.into())
+                        },
+                    )
+                });
+                if let (Some(body), Ok(mut bodies)) = (body, bodies.lock()) {
+                    bodies.insert(prefix, body);
+                }
+            });
+        }
+    });
+    let bodies = bodies.into_inner().unwrap_or_default();
+    let counts = hashes
+        .iter()
+        .map(|(prefix, suffix)| {
+            bodies
+                .get(prefix.as_str())
+                .map(|body| hibp_count(body, suffix))
+        })
+        .collect::<Vec<_>>();
+    ExposedReport {
+        failed: counts.iter().any(Option::is_none),
+        counts,
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -134,10 +479,102 @@ mod test {
     fn test_estimate_bits() {
         assert_eq!(estimate_bits(""), 0);
         assert!(estimate_bits("aaaaaaaaaaaaaaaaaaaa") < 20);
-        assert!(estimate_bits("hunter2") < 60);
+        assert!(estimate_bits("hunter2") < 40);
         assert!(estimate_bits("xK9#mQ2$vL7!pR4@wT6&") > 100);
         // diceware-style passphrase
         assert!(estimate_bits("correct horse battery staple") > 60);
+        // random but ordinary: not weak
+        assert!(estimate_bits("tG7vQ2mZ9xL4") >= WEAK_BITS);
+    }
+
+    #[test]
+    fn test_estimate_bits_patterns() {
+        // sequences and keyboard rows
+        assert!(estimate_bits("abcdefghijkl") < 30);
+        assert!(estimate_bits("987654321") < 30);
+        assert!(estimate_bits("qwertyuiop") < 30);
+        // a repeated block
+        assert!(estimate_bits("abXY9abXY9abXY9") < 45);
+        // common words with capitals, digits and look-alikes
+        assert!(estimate_bits("Password1!") < 35);
+        assert!(estimate_bits("P@ssw0rd") < 30);
+        assert!(estimate_bits("Summer2024") < 35);
+        // patterns cost less than the same length of random characters
+        assert!(
+            estimate_bits("abcdefghijkl") < estimate_bits("kqzvmxjwpbty")
+        );
+        // very long input stays cheap to analyse and keeps growing
+        let long = "xK9#mQ2$vL7!".repeat(40);
+        assert!(estimate_bits(&long) > estimate_bits("xK9#mQ2$vL7!"));
+    }
+
+    #[test]
+    fn test_is_insecure_uri() {
+        assert!(is_insecure_uri("http://example.com/login"));
+        assert!(is_insecure_uri(" HTTP://Example.com:8080 "));
+        assert!(is_insecure_uri("http://192.168.1.10/"));
+        assert!(is_insecure_uri("http://[2001:db8::1]/"));
+        assert!(!is_insecure_uri("https://example.com"));
+        assert!(!is_insecure_uri("http://localhost:3000"));
+        assert!(!is_insecure_uri("http://app.localhost/"));
+        assert!(!is_insecure_uri("http://127.0.0.1:8080/"));
+        assert!(!is_insecure_uri("http://127.1.2.3/"));
+        assert!(!is_insecure_uri("http://[::1]/"));
+        assert!(!is_insecure_uri("androidapp://com.example"));
+        assert!(!is_insecure_uri("example.com"));
+        assert!(!is_insecure_uri(""));
+    }
+
+    #[test]
+    fn test_check_exposed_sends_only_prefixes_and_caches() {
+        let calls = std::sync::Mutex::new(Vec::<String>::new());
+        let cache = RangeCache::default();
+        let (prefix, suffix) = hibp_hash("password");
+        let body = format!(
+            "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n{suffix}:42\r\n"
+        );
+        let fetch = |p: &str| -> anyhow::Result<String> {
+            calls.lock().unwrap().push(p.to_owned());
+            if p == prefix {
+                Ok(body.clone())
+            } else {
+                Ok(String::from("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:3\r\n"))
+            }
+        };
+        let passwords = ["password", "password", "a long unlikely one"];
+        let report = check_exposed(&passwords, &cache, fetch);
+        assert!(!report.failed);
+        assert_eq!(report.counts, vec![Some(42), Some(42), Some(0)]);
+        {
+            let calls = calls.lock().unwrap();
+            // each prefix once, never a suffix or a password
+            assert_eq!(calls.len(), 2);
+            assert!(calls.iter().all(|p| p.len() == 5));
+            assert!(calls.contains(&prefix));
+        }
+        // the second run is served from memory
+        let again = check_exposed(&passwords, &cache, |_| {
+            anyhow::bail!("must not be called")
+        });
+        assert!(!again.failed);
+        assert_eq!(again.counts, report.counts);
+    }
+
+    #[test]
+    fn test_check_exposed_offline() {
+        let cache = RangeCache::default();
+        let passwords: Vec<String> =
+            (0..20).map(|n| format!("password number {n}")).collect();
+        let refs: Vec<&str> = passwords.iter().map(String::as_str).collect();
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let report = check_exposed(&refs, &cache, |_| {
+            attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            anyhow::bail!("offline")
+        });
+        assert!(report.failed);
+        assert!(report.counts.iter().all(Option::is_none));
+        // gives up early instead of trying every prefix
+        assert!(attempts.load(std::sync::atomic::Ordering::SeqCst) < 20);
     }
 
     #[test]

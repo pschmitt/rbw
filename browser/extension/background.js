@@ -1114,7 +1114,7 @@ async function handle(message) {
       setVaultUnlocked(state.unlocked);
       if (!state.unlocked) { clearMetadata(); popupStates.clear(); editDraft = null; unsavedLogins = []; } return state;
     }
-    case "sync": case "audit":
+    case "sync": case "audit": case "audit_exposed":
       return native({ action: message.action, account });
     case "lock": {
       fillCycles.clear(); popupNotices.clear(); popupStates.clear(); editDraft = null; unsavedLogins = [];

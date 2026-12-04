@@ -84,6 +84,7 @@ pub fn audit(
         cipher: DecryptedCipher,
         user: Option<String>,
         password: String,
+        uris: Vec<String>,
     }
 
     unlock(None, None)?;
@@ -108,17 +109,23 @@ pub fn audit(
         })
         .filter_map(|cipher| {
             let DecryptedData::Login {
-                username, password, ..
+                username,
+                password,
+                uris,
+                ..
             } = &cipher.data
             else {
                 return None;
             };
             let password = password.clone().filter(|p| !p.is_empty())?;
             let user = username.clone();
+            let uris =
+                uris.iter().flatten().map(|uri| uri.uri.clone()).collect();
             Some(Login {
                 cipher,
                 user,
                 password,
+                uris,
             })
         })
         .collect();
@@ -131,6 +138,13 @@ pub fn audit(
             issues.push(crate::audit::Issue::Weak {
                 estimated_bits: bits,
             });
+        }
+        if let Some(uri) = login
+            .uris
+            .iter()
+            .find(|uri| crate::audit::is_insecure_uri(uri))
+        {
+            issues.push(crate::audit::Issue::Insecure { uri: uri.clone() });
         }
     }
     for group in crate::audit::reused_groups(
@@ -146,26 +160,24 @@ pub fn audit(
         }
     }
     if hibp {
-        let client = reqwest::blocking::Client::new();
-        let mut ranges: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        let pb = item_progress_bar(
-            u64::try_from(logins.len()).unwrap_or(u64::MAX),
+        let client = crate::audit::hibp_client()?;
+        let passwords: Vec<&str> =
+            logins.iter().map(|login| login.password.as_str()).collect();
+        let report = crate::audit::check_exposed(
+            &passwords,
+            crate::audit::RangeCache::global(),
+            |prefix| crate::audit::hibp_range(&client, prefix),
         );
-        for (login, issues) in logins.iter().zip(issues.iter_mut()) {
-            let (prefix, suffix) = crate::audit::hibp_hash(&login.password);
-            if !ranges.contains_key(&prefix) {
-                let body = crate::audit::hibp_range(&client, &prefix)
-                    .context("Have I Been Pwned range lookup failed")?;
-                ranges.insert(prefix.clone(), body);
-            }
-            let count = crate::audit::hibp_count(&ranges[&prefix], &suffix);
-            if count > 0 {
+        if report.failed {
+            return Err(anyhow::anyhow!(
+                "Have I Been Pwned range lookup failed"
+            ));
+        }
+        for (count, issues) in report.counts.iter().zip(issues.iter_mut()) {
+            if let Some(count) = count.filter(|&count| count > 0) {
                 issues.push(crate::audit::Issue::Breached { count });
             }
-            pb.inc(1);
         }
-        pb.finish_and_clear();
     }
 
     let total = logins.len();

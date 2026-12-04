@@ -423,8 +423,18 @@ Security hardening following an internal review:
 - Folder creation, rename and deletion; collection assignment, and moving a
   personal item into an organization's collection (the item's "Move..."
   menu). Organization/server permissions still apply.
-- Local reports for reused passwords, passwords shorter than 12 characters,
-  and logins without a saved TOTP seed. These reports make no external queries.
+- Vault health reports for reused passwords, weak passwords (an estimate of
+  the guesses needed: dictionary words, repeats, sequences and keyboard rows
+  count little), passwords shorter than 12 characters, logins saved with a
+  plain `http://` address (not localhost) and logins without a saved TOTP
+  seed. These are computed by rbw and make no external queries. The
+  "Check for exposed passwords" button is the one exception and runs only
+  when pressed: rbw looks each password up in Have I Been Pwned's range API
+  (`api.pwnedpasswords.com`), sending only the first 5 hex characters of its
+  SHA-1 hash with padding; answers are kept in memory for an hour. `rbw audit`
+  runs the same checks on the command line (`--hibp` for the breach check).
+  Inactive-2FA reports are not offered: they need a runtime fetch of a
+  third-party list of sites with 2FA.
 - Vault import and export using the CLI’s existing formats, with encrypted JSON
   as the default export and a confirmation for plaintext exports. Exported vault
   data goes directly to Downloads without passing through the browser.
