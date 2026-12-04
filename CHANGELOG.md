@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.49.3] - 2026-12-04
+
 ### Fixed
 
 * The browser extension fills the next step of a sign-in right after a
