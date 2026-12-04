@@ -217,12 +217,24 @@ pub enum TuiAction {
     CopyTotp,
     OpenUri,
     OpenAttachments,
+    // Pick any one field of the selected item to copy (card number, CVV,
+    // SSH keys, custom fields, notes, every URL, ...).
+    CopyField,
+    // Browse the selected login's previous passwords and copy one.
+    ShowHistory,
     StartEdit,
     OpenEditor,
     StartAdd,
+    // Move the selected item to another (or a new) folder.
+    MoveToFolder,
     OpenAccounts,
     OpenSettings,
     DeleteEntry,
+    // Brings the selected trashed item back (see `CycleTrashFilter`).
+    RestoreEntry,
+    // Cycles the main list's trash visibility: Hide (default) -> Only ->
+    // Include -> Hide.
+    CycleTrashFilter,
     // Archives the selected entry if it isn't archived, unarchives it if it
     // is -- a single toggle rather than two separate keys, since the action
     // is reversible either way.
@@ -277,12 +289,17 @@ impl TuiAction {
         Self::CopyTotp,
         Self::OpenUri,
         Self::OpenAttachments,
+        Self::CopyField,
+        Self::ShowHistory,
         Self::StartEdit,
         Self::OpenEditor,
         Self::StartAdd,
+        Self::MoveToFolder,
         Self::OpenAccounts,
         Self::OpenSettings,
         Self::DeleteEntry,
+        Self::RestoreEntry,
+        Self::CycleTrashFilter,
         Self::ToggleArchived,
         Self::CycleArchivedFilter,
         Self::LockScreen,
@@ -355,12 +372,17 @@ impl TuiAction {
             Self::CopyTotp => "copyTotp",
             Self::OpenUri => "openUri",
             Self::OpenAttachments => "openAttachments",
+            Self::CopyField => "copyField",
+            Self::ShowHistory => "showHistory",
             Self::StartEdit => "edit",
             Self::OpenEditor => "openEditor",
             Self::StartAdd => "add",
+            Self::MoveToFolder => "moveToFolder",
             Self::OpenAccounts => "openAccounts",
             Self::OpenSettings => "openSettings",
             Self::DeleteEntry => "delete",
+            Self::RestoreEntry => "restore",
+            Self::CycleTrashFilter => "cycleTrashFilter",
             Self::ToggleArchived => "toggleArchived",
             Self::CycleArchivedFilter => "cycleArchivedFilter",
             Self::LockScreen => "lockScreen",
@@ -409,6 +431,11 @@ impl TuiAction {
             Self::CopyTotp => &["t", "alt-t"],
             Self::OpenUri => &["o", "alt-o"],
             Self::OpenAttachments => &["s", "alt-s"],
+            Self::CopyField => &["c"],
+            Self::ShowHistory => &["H"],
+            Self::MoveToFolder => &["m"],
+            Self::RestoreEntry => &["R"],
+            Self::CycleTrashFilter => &["T"],
             Self::StartEdit => &["e", "enter"],
             Self::OpenEditor => &["E", "ctrl-e"],
             Self::StartAdd | Self::AccountAdd => &["a"],
@@ -701,6 +728,29 @@ mod test {
             keymap.action_for(shift_s, true),
             Some(TuiAction::OpenSettings)
         );
+    }
+
+    #[test]
+    fn config_keys_are_unique_and_new_actions_have_defaults() {
+        let mut seen = std::collections::HashSet::new();
+        for action in TuiAction::ALL {
+            assert!(
+                seen.insert(action.config_key()),
+                "duplicate config key {}",
+                action.config_key()
+            );
+        }
+        let keymap = Keymap::resolve(&std::collections::HashMap::new());
+        for (c, action) in [
+            ('c', TuiAction::CopyField),
+            ('H', TuiAction::ShowHistory),
+            ('m', TuiAction::MoveToFolder),
+            ('R', TuiAction::RestoreEntry),
+            ('T', TuiAction::CycleTrashFilter),
+        ] {
+            let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+            assert_eq!(keymap.action_for(key, true), Some(action));
+        }
     }
 
     #[test]

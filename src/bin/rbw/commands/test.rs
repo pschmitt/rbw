@@ -579,6 +579,50 @@ fn test_highlight_ranges_scopes_to_the_matching_field() {
 }
 
 #[test]
+fn test_highlight_ranges_are_char_boundaries_of_the_original_text() {
+    // `İ` (2 bytes) lowercases to a 3-byte sequence and the Kelvin sign
+    // (3 bytes) to a 1-byte `k`: offsets computed on the lowercased text
+    // would not be valid offsets into the original.
+    let text = "İKelvin K here";
+    for query in ["kelvin", "k", "here", "i"] {
+        for (s, e) in highlight_ranges(query, SearchField::Name, text) {
+            assert!(
+                text.is_char_boundary(s) && text.is_char_boundary(e),
+                "{query}: {s}..{e} is not on a char boundary of {text:?}"
+            );
+            assert!(s < e);
+        }
+    }
+    assert_eq!(
+        highlight_ranges("kelvin", SearchField::Name, "xKelvin"),
+        vec![(1, 7)]
+    );
+    // The Kelvin sign folds to `k` and the match covers all its bytes.
+    assert_eq!(
+        highlight_ranges("k", SearchField::Name, "a\u{212A}b"),
+        vec![(1, 4)]
+    );
+}
+
+#[test]
+fn test_highlight_ranges_merge_overlapping_and_adjacent_matches() {
+    // "ab" and "abc" overlap on "abcd": one range, not two.
+    assert_eq!(
+        highlight_ranges("ab abc", SearchField::Name, "abcd"),
+        vec![(0, 3)]
+    );
+    // Adjacent matches join as well.
+    assert_eq!(
+        highlight_ranges("ab cd", SearchField::Name, "abcd"),
+        vec![(0, 4)]
+    );
+    assert_eq!(
+        merge_ranges(vec![(4, 6), (0, 2), (1, 3), (6, 7)]),
+        vec![(0, 3), (4, 7)]
+    );
+}
+
+#[test]
 fn test_paint_with_matches_colors_the_matched_ranges_grep_style() {
     // No ranges: falls back to plain base-color painting (or none, for
     // an empty base code).
@@ -5207,6 +5251,35 @@ fn linked_custom_fields_keep_their_target_through_an_edit() {
 }
 
 #[test]
+fn test_attachment_destination_never_leaves_the_directory() {
+    let dir = std::path::Path::new("/dl");
+    assert_eq!(
+        attachment_destination(dir, Some("report.pdf"), "id"),
+        dir.join("report.pdf")
+    );
+    assert_eq!(
+        attachment_destination(dir, Some("../../etc/passwd"), "id"),
+        dir.join("passwd")
+    );
+    assert_eq!(
+        attachment_destination(dir, Some("/abs/evil"), "id"),
+        dir.join("evil")
+    );
+    assert_eq!(
+        attachment_destination(dir, Some(".."), "att"),
+        dir.join("att")
+    );
+    assert_eq!(
+        attachment_destination(dir, None, "../x/.."),
+        dir.join("BitwardenAttachment")
+    );
+    assert_eq!(
+        attachment_destination(dir, Some(""), "att-1"),
+        dir.join("att-1")
+    );
+}
+
+#[test]
 fn an_unknown_cipher_type_cannot_be_turned_back_into_data_to_write() {
     let editable = decrypted_to_editable(&DecryptedCipher {
         id: "id".to_string(),
@@ -5340,4 +5413,14 @@ fn carry_login_extras_keeps_what_an_edit_cannot_see() {
     );
     assert_eq!(checksums_of(&new), [""]);
     assert_eq!(extras_of(&new).autofill_on_page_load, Some(true));
+}
+
+#[test]
+fn test_write_new_file_refuses_to_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    write_new_file(&path, b"first").unwrap();
+    let err = write_new_file(&path, b"second").unwrap_err();
+    assert!(err.to_string().contains("refusing to overwrite"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"first");
 }

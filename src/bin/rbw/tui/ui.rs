@@ -158,6 +158,10 @@ pub fn render(f: &mut Frame, app: &App) {
 
     match &app.mode {
         Mode::Edit(form) => render_form(f, form, main),
+        Mode::ConfirmDiscard(form) => {
+            render_form(f, form, main);
+            render_confirm_discard(f, main);
+        }
         Mode::ConfirmDelete => render_confirm(f, app, main),
         Mode::Attachments(view) => render_attachments(f, view, main),
         Mode::Accounts(view) => render_accounts(f, view, main),
@@ -195,6 +199,15 @@ fn render_search(f: &mut Frame, app: &App, area: Rect) {
     let searching = matches!(app.mode, Mode::Search);
     let prompt_color = if searching { ACCENT } else { DIM };
     let value = app.filter.value();
+    let avail = usize::from(area.width).saturating_sub(SEARCH_PROMPT.width());
+    // Text that fits shows whole, with its scope prefixes (`u:`, ...)
+    // coloured; longer text scrolls to keep the cursor in view.
+    let fits = value.width() < avail;
+    let (scrolled, cursor_col) = if fits {
+        (String::new(), app.filter.cursor_display_col())
+    } else {
+        app.filter.view(avail)
+    };
     let text = if value.is_empty() && !searching {
         Line::from(vec![
             Span::styled(SEARCH_PROMPT, Style::default().fg(prompt_color)),
@@ -208,20 +221,22 @@ fn render_search(f: &mut Frame, app: &App, area: Rect) {
             SEARCH_PROMPT,
             Style::default().fg(prompt_color),
         )];
-        spans.extend(styled_ranges(
-            value,
-            &commands::scope_prefix_ranges(value),
-            Style::default(),
-            Style::default().fg(ACCENT).bold(),
-        ));
+        if fits {
+            spans.extend(styled_ranges(
+                value,
+                &commands::scope_prefix_ranges(value),
+                Style::default(),
+                Style::default().fg(ACCENT).bold(),
+            ));
+        } else {
+            spans.push(Span::raw(scrolled));
+        }
         Line::from(spans)
     };
     f.render_widget(Paragraph::new(text), area);
 
     if searching {
-        let x = area.x
-            + SEARCH_PROMPT.width() as u16
-            + app.filter.cursor_display_col() as u16;
+        let x = area.x + SEARCH_PROMPT.width() as u16 + cursor_col as u16;
         f.set_cursor_position((
             x.min(area.right().saturating_sub(1)),
             area.y,
@@ -312,6 +327,13 @@ fn styled_ranges(
     let mut spans = Vec::new();
     let mut pos = 0;
     for &(s, e) in ranges {
+        // Defensive: overlapping, out-of-order or out-of-range input (or an
+        // offset that is not a char boundary) never panics or repeats text.
+        let e = e.min(text.len());
+        let s = s.max(pos);
+        if s >= e || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
+            continue;
+        }
         if s > pos {
             spans.push(Span::styled(text[pos..s].to_string(), base_style));
         }
@@ -749,12 +771,17 @@ fn detail_lines_with_scope(
             middle_name,
             last_name,
             address1,
+            address2,
+            address3,
             city,
             state,
             postal_code,
             country,
             phone,
             email,
+            ssn,
+            license_number,
+            passport_number,
             username,
             company,
             ..
@@ -779,10 +806,30 @@ fn detail_lines_with_scope(
             opt_row(&mut lines, "email", email);
             opt_row(&mut lines, "phone", phone);
             opt_row(&mut lines, "address", address1);
+            opt_row(&mut lines, "", address2);
+            opt_row(&mut lines, "", address3);
             opt_row(&mut lines, "city", city);
             opt_row(&mut lines, "state", state);
             opt_row(&mut lines, "zip", postal_code);
             opt_row(&mut lines, "country", country);
+            for (label, value) in [
+                ("ssn", ssn),
+                ("license", license_number),
+                ("passport", passport_number),
+            ] {
+                if let Some(value) =
+                    value.as_deref().filter(|v| !v.is_empty())
+                {
+                    lines.push(secret_row(
+                        label,
+                        value,
+                        reveal,
+                        query,
+                        commands::SearchField::Secret,
+                        "",
+                    ));
+                }
+            }
         }
         DecryptedData::SecureNote => {}
         DecryptedData::Unknown { cipher_type } => {
@@ -946,10 +993,16 @@ fn status_hint(app: &App) -> String {
             km.primary_chord_while_typing(TuiAction::OpenEditor),
         ),
         Mode::Edit(_) => {
-            "⏎ save · esc cancel · ⇥ next field · ^R reveal · ^E editor"
+            "⏎ save · esc cancel · ⇥ next field · ^R reveal · ^G generate password · ⌥⏎ newline · ^E editor"
                 .to_string()
         }
-        Mode::ConfirmDelete | Mode::ConfirmClearCredentialSource(_) => {
+        Mode::ConfirmDiscard(_) => {
+            "y discard changes · any other key keeps editing".to_string()
+        }
+        Mode::ConfirmDelete => {
+            "y delete · any other key cancels".to_string()
+        }
+        Mode::ConfirmClearCredentialSource(_) => {
             "y confirm · n/esc cancel".to_string()
         }
         Mode::Attachments(_) => format!(
@@ -978,7 +1031,7 @@ fn status_hint(app: &App) -> String {
         Mode::Settings(_) => {
             "⏎ save · esc cancel · ⇥ next field · space toggle".to_string()
         }
-        Mode::Help => "any key to close".to_string(),
+        Mode::Help => "↑/↓ scroll · any other key to close".to_string(),
         Mode::LockedPrompt(_) => {
             "⏎/y unlock · q quit · any other key dismiss".to_string()
         }
@@ -987,7 +1040,7 @@ fn status_hint(app: &App) -> String {
             "⏎/y log in · q quit · any other key dismiss".to_string()
         }
         Mode::Normal => format!(
-            "{} search · {} edit · {} add · {} delete · {} archive · {}/{}/{} copy · {} open · {} attach · {} accounts · {} settings · {} sync · {} lock · {} reveal · {} help · {} quit",
+            "{} search · {} edit · {} add · {} delete · {} archive · {}/{}/{} copy · {} field · {} open · {} attach · {} accounts · {} settings · {} sync · {} lock · {} reveal · {} help · {} quit",
             km.primary_chord(TuiAction::ToggleSearch),
             km.primary_chord(TuiAction::StartEdit),
             km.primary_chord(TuiAction::StartAdd),
@@ -996,6 +1049,7 @@ fn status_hint(app: &App) -> String {
             km.primary_chord(TuiAction::CopyPassword),
             km.primary_chord(TuiAction::CopyUsername),
             km.primary_chord(TuiAction::CopyTotp),
+            km.primary_chord(TuiAction::CopyField),
             km.primary_chord(TuiAction::OpenUri),
             km.primary_chord(TuiAction::OpenAttachments),
             km.primary_chord(TuiAction::OpenAccounts),
@@ -1065,23 +1119,44 @@ fn render_form(f: &mut Frame, form: &EditForm, area: Rect) {
     let inner = b.inner(rect);
     f.render_widget(b, rect);
 
+    // Widest label, so the values line up in a column; the value gets the
+    // rest of the row and scrolls sideways when it is longer.
+    let label_w = form
+        .fields
+        .iter()
+        .map(|field| field.label.width())
+        .max()
+        .unwrap_or(0);
+    let value_x = 2 + label_w + 2;
+    let avail = usize::from(inner.width).saturating_sub(value_x);
+
     let mut lines: Vec<Line> = Vec::new();
+    let mut cursor_col = 0;
     for (i, field) in form.fields.iter().enumerate() {
         let focused = i == form.focus;
         let prefix = if focused { "❯ " } else { "  " };
-        let value = if field.secret && !form.reveal && !field.input.is_empty()
-        {
+        let masked = field.secret && !form.reveal && !field.input.is_empty();
+        let value = if masked {
+            cursor_col = if focused {
+                MASK.width().min(avail)
+            } else {
+                cursor_col
+            };
             MASK.to_string()
         } else {
-            field.input.value().to_string()
+            let (shown, col) = field.input.view(avail);
+            if focused {
+                cursor_col = col;
+            }
+            shown
         };
-        let mut spans = vec![
+        lines.push(Line::from(vec![
             Span::styled(
                 prefix,
                 Style::default().fg(if focused { ACCENT } else { DIM }),
             ),
             Span::styled(
-                format!("{:<9}", field.label),
+                format!("{:<label_w$}", field.label),
                 Style::default().fg(if focused { Color::White } else { DIM }),
             ),
             Span::raw("  "),
@@ -1093,35 +1168,29 @@ fn render_form(f: &mut Frame, form: &EditForm, area: Rect) {
                     Color::White
                 }),
             ),
-        ];
-        if !field.editable {
-            spans.push(Span::styled(
-                "  (edit via ^E)",
-                Style::default().fg(DIM).italic(),
-            ));
-        }
-        lines.push(Line::from(spans));
+        ]));
     }
-    lines.push(Line::raw(""));
-    lines.push(Line::from(Span::styled(
-        "⏎ save   esc cancel   ⇥ next   ^R reveal   ^E editor",
-        Style::default().fg(DIM),
-    )));
 
-    f.render_widget(Paragraph::new(lines), inner);
+    // A form taller than the box scrolls to keep the focused field in view
+    // (the hint line is dropped then to give the fields the room).
+    let rows = usize::from(inner.height);
+    let top = if lines.len() + 2 <= rows {
+        lines.push(Line::raw(""));
+        lines.push(Line::from(Span::styled(
+            "⏎ save   esc cancel   ⇥ next   ^R reveal   ^G generate   ⌥⏎ newline   ^E editor",
+            Style::default().fg(DIM),
+        )));
+        0
+    } else {
+        (form.focus + 1).saturating_sub(rows.max(1))
+    };
 
-    // Place the cursor in the focused, editable field.
-    if let Some(field) = form.fields.get(form.focus) {
-        if field.editable {
-            let x =
-                inner.x + 2 + 9 + 2 + field.input.cursor_display_col() as u16;
-            let y = inner.y + form.focus as u16;
-            f.set_cursor_position((
-                x.min(inner.right().saturating_sub(1)),
-                y,
-            ));
-        }
-    }
+    f.render_widget(Paragraph::new(lines).scroll((top as u16, 0)), inner);
+
+    // Place the cursor in the focused field.
+    let x = inner.x + value_x as u16 + cursor_col as u16;
+    let y = inner.y + (form.focus - top) as u16;
+    f.set_cursor_position((x.min(inner.right().saturating_sub(1)), y));
 }
 
 fn render_settings(f: &mut Frame, view: &SettingsView, area: Rect) {
@@ -1148,12 +1217,20 @@ fn render_settings(f: &mut Frame, view: &SettingsView, area: Rect) {
     let inner = b.inner(rect);
     f.render_widget(b, rect);
 
+    let avail = usize::from(inner.width).saturating_sub(2 + label_w + 2);
+    let mut cursor_col = 0;
     let mut lines: Vec<Line> = Vec::new();
     for (i, field) in view.fields.iter().enumerate() {
         let focused = i == view.focus;
         let prefix = if focused { "❯ " } else { "  " };
         let value = match &field.value {
-            SettingValue::Text(input) => input.value().to_string(),
+            SettingValue::Text(input) => {
+                let (shown, col) = input.view(avail);
+                if focused {
+                    cursor_col = col;
+                }
+                shown
+            }
             SettingValue::Toggle(true) => "[x]".to_string(),
             SettingValue::Toggle(false) => "[ ]".to_string(),
         };
@@ -1181,12 +1258,8 @@ fn render_settings(f: &mut Frame, view: &SettingsView, area: Rect) {
     // Place the cursor in the focused field, only when it's editable text
     // (a toggle has nothing for the cursor to sit in).
     if let Some(field) = view.fields.get(view.focus) {
-        if let SettingValue::Text(input) = &field.value {
-            let x = inner.x
-                + 2
-                + label_w as u16
-                + 2
-                + input.cursor_display_col() as u16;
+        if let SettingValue::Text(_) = &field.value {
+            let x = inner.x + 2 + label_w as u16 + 2 + cursor_col as u16;
             let y = inner.y + view.focus as u16;
             f.set_cursor_position((
                 x.min(inner.right().saturating_sub(1)),
@@ -1221,10 +1294,16 @@ fn render_prompt(f: &mut Frame, prompt: &Prompt, area: Rect) {
     let inner = b.inner(rect);
     f.render_widget(b, rect);
 
+    let avail = usize::from(inner.width).saturating_sub(2 + label_w + 2);
+    let mut cursor_col = 0;
     let mut lines: Vec<Line> = Vec::new();
     for (i, field) in prompt.fields.iter().enumerate() {
         let focused = i == prompt.focus;
         let prefix = if focused { "❯ " } else { "  " };
+        let (shown, col) = field.input.view(avail);
+        if focused {
+            cursor_col = col;
+        }
         lines.push(Line::from(vec![
             Span::styled(
                 prefix,
@@ -1235,10 +1314,7 @@ fn render_prompt(f: &mut Frame, prompt: &Prompt, area: Rect) {
                 Style::default().fg(if focused { Color::White } else { DIM }),
             ),
             Span::raw("  "),
-            Span::styled(
-                field.input.value().to_string(),
-                Style::default().fg(Color::White),
-            ),
+            Span::styled(shown, Style::default().fg(Color::White)),
         ]));
     }
     lines.push(Line::raw(""));
@@ -1250,12 +1326,8 @@ fn render_prompt(f: &mut Frame, prompt: &Prompt, area: Rect) {
     f.render_widget(Paragraph::new(lines), inner);
 
     // Cursor in the focused field.
-    if let Some(field) = prompt.fields.get(prompt.focus) {
-        let x = inner.x
-            + 2
-            + label_w as u16
-            + 2
-            + field.input.cursor_display_col() as u16;
+    if prompt.focus < prompt.fields.len() {
+        let x = inner.x + 2 + label_w as u16 + 2 + cursor_col as u16;
         let y = inner.y + prompt.focus as u16;
         f.set_cursor_position((x.min(inner.right().saturating_sub(1)), y));
     }
@@ -1293,9 +1365,12 @@ fn render_picker(f: &mut Frame, picker: &PickerView, area: Rect) {
         .selected
         .saturating_sub(list_height.saturating_sub(1));
 
+    let (filter_shown, filter_col) = picker
+        .filter
+        .view(usize::from(inner.width).saturating_sub(2));
     let mut lines: Vec<Line> = vec![Line::from(vec![
         Span::styled("❯ ", Style::default().fg(ACCENT)),
-        Span::raw(picker.filter.value().to_string()),
+        Span::raw(filter_shown),
     ])];
     if rows.is_empty() {
         lines.push(Line::from(Span::styled(
@@ -1334,7 +1409,7 @@ fn render_picker(f: &mut Frame, picker: &PickerView, area: Rect) {
 
     f.render_widget(Paragraph::new(lines), inner);
 
-    let x = inner.x + 2 + picker.filter.cursor_display_col() as u16;
+    let x = inner.x + 2 + filter_col as u16;
     f.set_cursor_position((x.min(inner.right().saturating_sub(1)), inner.y));
 }
 
@@ -1365,7 +1440,36 @@ fn render_confirm(f: &mut Frame, app: &App, area: Rect) {
         ]),
         Line::raw(""),
         Line::from(Span::styled(
-            "y confirm · n/esc cancel",
+            "y delete · any other key cancels",
+            Style::default().fg(DIM),
+        )),
+    ]);
+    f.render_widget(Paragraph::new(text).alignment(Alignment::Center), inner);
+}
+
+// Esc on an edit form that has unsaved changes: drawn over the form.
+fn render_confirm_discard(f: &mut Frame, area: Rect) {
+    let rect = centered(
+        50.min(area.width.saturating_sub(2)),
+        5.min(area.height),
+        area,
+    );
+    f.render_widget(Clear, rect);
+    let b = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Color::Yellow))
+        .title(Span::styled(
+            " unsaved changes ",
+            Style::default().fg(Color::Yellow).bold(),
+        ));
+    let inner = b.inner(rect);
+    f.render_widget(b, rect);
+    let text = Text::from(vec![
+        Line::raw("Discard your changes?"),
+        Line::raw(""),
+        Line::from(Span::styled(
+            "y discard · any other key keeps editing",
             Style::default().fg(DIM),
         )),
     ]);
@@ -1643,23 +1747,6 @@ fn render_accounts(f: &mut Frame, view: &AccountsView, area: Rect) {
 }
 
 fn render_help(f: &mut Frame, app: &App, area: Rect) {
-    let rect = centered(
-        56.min(area.width.saturating_sub(2)),
-        22.min(area.height.saturating_sub(2)),
-        area,
-    );
-    f.render_widget(Clear, rect);
-    let b = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(ACCENT))
-        .title(Span::styled(
-            " keybindings ",
-            Style::default().fg(ACCENT).bold(),
-        ));
-    let inner = b.inner(rect);
-    f.render_widget(b, rect);
-
     // Every currently-bound chord for `action`, joined for display — the
     // real resolved keymap (post `tui.keys` override), not the
     // hand-picked subset of built-in defaults the old hardcoded list here
@@ -1669,7 +1756,8 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
     let km = &app.keymap;
     let dc = |action: TuiAction| km.display_chords(action).join(" · ");
 
-    let entries: [(String, &str); 24] = [
+    let entries: Vec<(String, &str)> =
+        vec![
         (
             "type".to_string(),
             "filter the list (search is always live)",
@@ -1707,7 +1795,18 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
         (dc(TuiAction::CopyPassword), "copy password"),
         (dc(TuiAction::CopyUsername), "copy username"),
         (dc(TuiAction::CopyTotp), "copy TOTP code"),
-        (dc(TuiAction::OpenUri), "open URL in browser"),
+        (
+            dc(TuiAction::CopyField),
+            "pick any field to copy (card, keys, fields, notes, URLs)",
+        ),
+        (
+            dc(TuiAction::ShowHistory),
+            "password history: copy a previous password",
+        ),
+        (
+            dc(TuiAction::OpenUri),
+            "open URL in browser (asks when there are several)",
+        ),
         (
             dc(TuiAction::OpenAttachments),
             "browse / download attachments",
@@ -1719,10 +1818,18 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
         ),
         (dc(TuiAction::StartEdit), "edit item (inline form)"),
         (
+            "  in the form".to_string(),
+            "^G generate password · ⌥⏎/^J newline in notes",
+        ),
+        (
             dc(TuiAction::OpenEditor),
             "edit item in $EDITOR (any focus)",
         ),
-        (dc(TuiAction::StartAdd), "add a new login"),
+        (
+            dc(TuiAction::StartAdd),
+            "add an item: login, card, identity, note, SSH key",
+        ),
+        (dc(TuiAction::MoveToFolder), "move item to a folder"),
         (
             dc(TuiAction::OpenAccounts),
             "accounts: unlock / sync / set primary / link credential source",
@@ -1731,11 +1838,16 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
             dc(TuiAction::OpenSettings),
             "settings: password-gen policy, etc.",
         ),
-        (dc(TuiAction::DeleteEntry), "delete item"),
+        (dc(TuiAction::DeleteEntry), "delete item (moves it to the trash)"),
+        (dc(TuiAction::RestoreEntry), "restore a trashed item"),
         (dc(TuiAction::ToggleArchived), "archive / unarchive item"),
         (
             dc(TuiAction::CycleArchivedFilter),
             "cycle archived visibility: hide / only / include",
+        ),
+        (
+            dc(TuiAction::CycleTrashFilter),
+            "cycle trash visibility: hide / only / include",
         ),
         (dc(TuiAction::Help), "this help"),
         (format!("{} · esc", dc(TuiAction::Quit)), "quit"),
@@ -1752,14 +1864,38 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
             ])
         })
         .collect();
-    f.render_widget(Paragraph::new(lines), inner);
+
+    // Sized to its content, within the terminal; when it doesn't fit, the
+    // rows scroll (see `App::handle_help`) and the title says so.
+    let max_height = area.height.saturating_sub(2);
+    let height = (lines.len() as u16 + 2).min(max_height);
+    let rect = centered(80.min(area.width.saturating_sub(2)), height, area);
+    f.render_widget(Clear, rect);
+    let rows = usize::from(rect.height.saturating_sub(2));
+    let overflow = lines.len().saturating_sub(rows);
+    app.help_max_scroll
+        .set(u16::try_from(overflow).unwrap_or(u16::MAX));
+    let title = if overflow > 0 {
+        " keybindings · ↑/↓ scroll "
+    } else {
+        " keybindings "
+    };
+    let b = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(ACCENT))
+        .title(Span::styled(title, Style::default().fg(ACCENT).bold()));
+    let inner = b.inner(rect);
+    f.render_widget(b, rect);
+    let scroll = usize::from(app.help_scroll).min(overflow) as u16;
+    f.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
 }
 
 #[cfg(test)]
 mod test {
     use super::{
         detail_lines, detail_lines_with_scope, pane_at, render, status_hint,
-        totp_line, Pane, MATCH,
+        styled_ranges, totp_line, Pane, MATCH,
     };
     use crate::commands::{
         AttachmentMetadata, DecryptedCipher, DecryptedData, DecryptedField,
@@ -1812,7 +1948,9 @@ mod test {
         press(&mut app, KeyCode::Esc); // clear filter, stay in search
 
         press(&mut app, KeyCode::Tab); // hand off to the list
-        press(&mut app, KeyCode::Char('a')); // add form + cursor
+        press(&mut app, KeyCode::Char('a')); // item type picker
+        draw(&app);
+        press(&mut app, KeyCode::Enter); // add form + cursor
         draw(&app);
         press(&mut app, KeyCode::Tab); // next field
         draw(&app);
@@ -2234,5 +2372,173 @@ mod test {
 
         let hint = status_hint(&app);
         assert!(hint.contains("⌥p/⌥u/⌥t/? copy"), "hint was: {hint}");
+    }
+
+    fn plain_text(spans: &[ratatui::text::Span<'_>]) -> String {
+        spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
+    #[test]
+    fn styled_ranges_never_repeat_or_panic_on_bad_ranges() {
+        use ratatui::style::Style;
+        let base = Style::default();
+        let hot = Style::default().fg(MATCH);
+        // Overlapping, as `highlight_ranges` used to produce for "ab abc".
+        let spans = styled_ranges("abcd", &[(0, 2), (0, 3)], base, hot);
+        assert_eq!(plain_text(&spans), "abcd");
+        // Out of order, adjacent and past the end.
+        let spans =
+            styled_ranges("abcd", &[(2, 3), (0, 2), (3, 99)], base, hot);
+        assert!(plain_text(&spans).len() <= 4);
+        // Inside a multi-byte character: skipped, not a panic.
+        let spans = styled_ranges("aéb", &[(2, 3)], base, hot);
+        assert_eq!(plain_text(&spans), "aéb");
+        // Merged ranges paint each part once.
+        let spans = styled_ranges(
+            "abcd",
+            &crate::commands::highlight_ranges(
+                "ab abc",
+                crate::commands::SearchField::Name,
+                "abcd",
+            ),
+            base,
+            hot,
+        );
+        assert_eq!(plain_text(&spans), "abcd");
+        assert_eq!(spans[0].style, hot);
+    }
+
+    fn new_app() -> App {
+        App::new(
+            crate::commands::TuiOpen {
+                vaults: vec![crate::commands::TuiVault {
+                    account: "default".to_string(),
+                    db: rbw::db::Db::new(),
+                    search: Vec::new(),
+                }],
+                locked: Vec::new(),
+                multi: false,
+            },
+            None,
+            None,
+        )
+    }
+
+    fn draw_at(app: &App, w: u16, h: u16) -> Terminal<TestBackend> {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| render(f, app)).unwrap();
+        terminal
+    }
+
+    fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+        let buf = terminal.backend().buffer();
+        buf.content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect()
+    }
+
+    #[test]
+    fn help_fits_its_content_and_scrolls_on_a_small_terminal() {
+        use crate::tui::app::Mode;
+        let mut app = new_app();
+        app.mode = Mode::Help;
+
+        // Tall enough: everything shows, nothing to scroll.
+        let terminal = draw_at(&app, 100, 45);
+        assert_eq!(app.help_max_scroll.get(), 0);
+        let text = screen_text(&terminal);
+        assert!(text.contains("quit"));
+        assert!(text.contains("restore a trashed item"));
+
+        // Too short: scrollable, and the last entry appears once scrolled.
+        let terminal = draw_at(&app, 100, 12);
+        let max = app.help_max_scroll.get();
+        assert!(max > 0);
+        assert!(!screen_text(&terminal).contains("  this help"));
+        app.help_scroll = max;
+        let terminal = draw_at(&app, 100, 12);
+        assert!(screen_text(&terminal).contains("quit"));
+
+        // A tiny terminal doesn't panic either.
+        draw_at(&app, 20, 4);
+    }
+
+    #[test]
+    fn a_tall_form_scrolls_to_keep_the_focused_field_visible() {
+        let mut app = new_app();
+        press(&mut app, KeyCode::Tab); // to the list
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        // Identity: many fields.
+        press(&mut app, KeyCode::Enter);
+        // One lap over the identity form's 21 fields.
+        for step in 0..21 {
+            for (w, h) in [(80u16, 12u16), (40, 9), (80, 40)] {
+                let mut terminal = draw_at(&app, w, h);
+                let pos = terminal.get_cursor_position().unwrap();
+                assert!(
+                    pos.x < w && pos.y < h,
+                    "cursor off screen at {step}"
+                );
+            }
+            press(&mut app, KeyCode::Tab);
+        }
+        // Back on the first field after a full lap; Shift-Tab wraps to the
+        // last one, whose label must be on screen on a short terminal.
+        press(&mut app, KeyCode::BackTab);
+        let terminal = draw_at(&app, 80, 12);
+        assert!(screen_text(&terminal).contains("Notes"));
+    }
+
+    #[test]
+    fn long_single_line_values_keep_the_cursor_on_screen() {
+        let mut app = new_app();
+        // Search bar.
+        for c in "x".repeat(200).chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let mut terminal = draw_at(&app, 40, 10);
+        let pos = terminal.get_cursor_position().unwrap();
+        assert!(pos.x < 40);
+        // The tail of the text is what's visible, with the cursor after it.
+        assert!(screen_text(&terminal).contains("xxxx"));
+
+        // Edit form field.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Enter);
+        for c in "abcdefghij".repeat(20).chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Char('Z'));
+        let mut terminal = draw_at(&app, 60, 20);
+        let pos = terminal.get_cursor_position().unwrap();
+        assert!(pos.x < 60);
+        let text = screen_text(&terminal);
+        // The end of the value (with the last typed character) shows.
+        assert!(text.contains("jZ"), "{text}");
+    }
+
+    #[test]
+    fn the_discard_and_delete_dialogs_render() {
+        use crate::tui::app::Mode;
+        let mut app = new_app();
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('q'));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::ConfirmDiscard(_)));
+        let terminal = draw_at(&app, 80, 24);
+        assert!(screen_text(&terminal).contains("Discard your changes?"));
+        draw_at(&app, 30, 6);
+        let hint = status_hint(&app);
+        assert!(hint.contains("y discard"));
+
+        app.mode = Mode::ConfirmDelete;
+        assert!(status_hint(&app).contains("y delete"));
     }
 }

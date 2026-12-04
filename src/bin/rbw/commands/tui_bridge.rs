@@ -1172,6 +1172,26 @@ pub fn tui_delete(
     Ok(())
 }
 
+// Restore a trashed entry (`rbw restore`) and sync.
+pub fn tui_restore(
+    db: &mut rbw::db::Db,
+    entry: &rbw::db::Entry,
+) -> anyhow::Result<()> {
+    let access_token = db
+        .access_token
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let refresh_token = db
+        .refresh_token
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+
+    let (tokens, ()) =
+        rbw::actions::restore(&access_token, &refresh_token, &entry.id)?;
+    after_server_write(db, tokens)?;
+    Ok(())
+}
+
 // `TuiAction::ToggleArchived`'s implementation: archives the entry if it
 // isn't archived, unarchives it if it is. Otherwise identical to
 // `tui_delete` -- same token handling, same trailing sync.
@@ -1255,6 +1275,19 @@ pub fn tui_attachment_get(
     let (attachment, decrypted_attachment) =
         find_attachment(entry, decrypted, attachment_id)?;
 
+    // Decide the destination before downloading anything, so an existing
+    // file is refused without fetching it first.
+    let path = attachment_destination(
+        dest_dir,
+        decrypted_attachment.file_name.as_deref(),
+        attachment_id,
+    );
+    anyhow::ensure!(
+        !path.exists(),
+        "refusing to overwrite existing file {}",
+        path.display()
+    );
+
     let access_token = db
         .access_token
         .as_ref()
@@ -1292,15 +1325,56 @@ pub fn tui_attachment_get(
         entry.org_id.as_deref(),
     )?;
 
-    let file_name = decrypted_attachment
-        .file_name
-        .as_deref()
-        .and_then(|name| std::path::Path::new(name).file_name())
-        .and_then(std::ffi::OsStr::to_str)
-        .filter(|name| !name.is_empty())
-        .unwrap_or("BitwardenAttachment");
-    let path = dest_dir.join(file_name);
-    std::fs::write(&path, bytes)
-        .with_context(|| format!("failed to write {}", path.display()))?;
+    write_new_file(&path, &bytes)?;
     Ok(path)
+}
+
+// Where an attachment named `file_name` (an untrusted, decrypted name: it may
+// hold path separators or `..`) is saved inside `dest_dir`: only its final
+// path component counts, so it can never land outside `dest_dir`. A missing
+// or unusable name falls back to the attachment's own id's final component,
+// then to a fixed name.
+pub fn attachment_destination(
+    dest_dir: &std::path::Path,
+    file_name: Option<&str>,
+    attachment_id: &str,
+) -> std::path::PathBuf {
+    let component = |name: &str| {
+        std::path::Path::new(name)
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .filter(|name| !name.is_empty())
+            .map(ToString::to_string)
+    };
+    let name = file_name
+        .and_then(component)
+        .or_else(|| component(attachment_id))
+        .unwrap_or_else(|| "BitwardenAttachment".to_string());
+    dest_dir.join(name)
+}
+
+// Writes `bytes` to a file that must not exist yet; never overwrites.
+pub fn write_new_file(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                anyhow::anyhow!(
+                    "refusing to overwrite existing file {}",
+                    path.display()
+                )
+            } else {
+                anyhow::Error::new(e)
+                    .context(format!("failed to write {}", path.display()))
+            }
+        })?;
+    file.write_all(bytes)
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(())
 }

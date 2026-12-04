@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use ratatui::crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+        self, DisableBracketedPaste, DisableMouseCapture,
+        EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind,
         MouseButton, MouseEventKind,
     },
     execute,
@@ -34,14 +35,18 @@ use app::{Action, App};
 // a keypress.
 const TICK: Duration = Duration::from_millis(500);
 
-// Mouse capture is opt-in on top of `ratatui::init`/`restore`, and doesn't
-// survive a re-init (e.g. dropping out to $EDITOR), so every init/restore
-// pair below is bracketed with these.
+// Mouse capture and bracketed paste (a paste arrives as one event instead of
+// a stream of key presses, so its line breaks can't press Enter) are opt-in
+// on top of `ratatui::init`/`restore`, and don't survive a re-init (e.g.
+// dropping out to $EDITOR), so every init/restore pair below is bracketed
+// with these.
 fn enable_mouse() {
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
+    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
 }
 
 fn disable_mouse() {
+    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
 }
 
@@ -131,6 +136,7 @@ fn run_loop(
         // internally to every few seconds) rather than adding a second timer.
         app.poll_background();
         app.poll_agent_lock();
+        app.expire_detail_cache();
         if app.screen_lock_due() {
             if let Err(e) = app.lock_screen() {
                 app.set_error(format!("{e:#}"));
@@ -177,6 +183,10 @@ fn run_loop(
                         }
                     }
                 }
+            }
+            Event::Paste(text) => {
+                app.note_activity();
+                app.handle_paste(&text);
             }
             Event::Mouse(mouse) => {
                 app.note_activity();

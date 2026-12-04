@@ -490,7 +490,14 @@ pub fn highlight_ranges(
     if text.is_empty() {
         return Vec::new();
     }
-    let lower_text = text.to_lowercase();
+    // Match on the original text, one character at a time, so every offset
+    // is a char boundary of `text`: lowercasing the whole string first can
+    // change byte lengths (`İ`, the Kelvin sign) and the offsets would then
+    // point into the middle of a character of the original.
+    let folded_text: Vec<(usize, char)> = text
+        .char_indices()
+        .map(|(i, c)| (i, fold_char(c)))
+        .collect();
     let mut ranges = Vec::new();
     for token in parse_query(query) {
         let ((QueryToken::Any(term), _)
@@ -506,23 +513,50 @@ pub fn highlight_ranges(
         else {
             continue;
         };
-        let needle = term.to_lowercase();
+        let needle: Vec<char> = term.chars().map(fold_char).collect();
         if needle.is_empty() {
             continue;
         }
-        let mut start = 0;
-        while let Some(pos) = lower_text[start..].find(&needle) {
-            let s = start + pos;
-            let e = s + needle.len();
-            ranges.push((s, e));
-            start = e.max(s + 1);
-            if start >= lower_text.len() {
-                break;
+        let mut i = 0;
+        while i + needle.len() <= folded_text.len() {
+            if folded_text[i..i + needle.len()]
+                .iter()
+                .map(|&(_, c)| c)
+                .eq(needle.iter().copied())
+            {
+                let s = folded_text[i].0;
+                let e = folded_text
+                    .get(i + needle.len())
+                    .map_or(text.len(), |&(b, _)| b);
+                ranges.push((s, e));
+                i += needle.len();
+            } else {
+                i += 1;
             }
         }
     }
+    merge_ranges(ranges)
+}
+
+// Case-insensitive comparison key for one character: its (first) lowercase
+// form, so a character is always compared as a single character and keeps
+// its place in the original text.
+fn fold_char(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+// Sorts byte ranges and joins the ones that overlap or touch, so a caller
+// can paint them in one pass without painting any text twice.
+pub fn merge_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     ranges.sort_unstable();
-    ranges
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (s, e) in ranges {
+        match merged.last_mut() {
+            Some(last) if s <= last.1 => last.1 = last.1.max(e),
+            _ => merged.push((s, e)),
+        }
+    }
+    merged
 }
 
 // Relevance weights for entry lookup. A match's location decides how strongly

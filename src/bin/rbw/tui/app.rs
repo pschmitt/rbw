@@ -5,6 +5,7 @@
 // which reads the public(-in-module) state exposed here.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -57,6 +58,9 @@ pub enum Mode {
     Normal,
     Search,
     Edit(EditForm),
+    // Esc/Ctrl-C on an edit form with unsaved changes: asks before throwing
+    // them away. Carries the form so "no" can go straight back to it.
+    ConfirmDiscard(Box<EditForm>),
     ConfirmDelete,
     Attachments(AttachmentView),
     Accounts(AccountsView),
@@ -125,6 +129,19 @@ pub enum PickerKind {
         name: String,
         source_account: String,
     },
+    // Choose the type of a new item; confirming opens its (blank) form.
+    AddType,
+    // Choose one field of the selected item to copy (see `copy_targets`).
+    // The values are looked up again from the item when confirmed, so no
+    // secret is held by the picker.
+    CopyField,
+    // Choose which of the selected login's URIs to open.
+    OpenUri,
+    // Choose a previous password of the selected item to copy.
+    History,
+    // Choose the folder to move the selected item to; a typed name that
+    // matches no existing folder creates it.
+    MoveFolder,
 }
 
 const CREDENTIAL_SOURCE_AUTO_ITEM: &str = "(auto by URI)";
@@ -204,6 +221,11 @@ impl PickerView {
             .get(self.selected)
             .and_then(|&i| self.items.get(i))
             .map(String::as_str)
+    }
+
+    // Index into the original `items` of the highlighted row, if any.
+    fn highlighted_index(&self) -> Option<usize> {
+        self.filtered.get(self.selected).copied()
     }
 
     // The value Enter should confirm: the highlighted item if the filter
@@ -393,6 +415,13 @@ pub struct App {
     // still-encrypted name visibly flash before the real one landed.
     // Invalidated everywhere `detail_cache` is.
     scope_cache: HashMap<(usize, String), commands::TuiEntryScope>,
+    // When each `detail_cache` entry was last used, so decrypted secrets
+    // don't stay in memory for as long as the session lives: see
+    // `expire_detail_cache`.
+    detail_stamp: HashMap<(usize, String), Instant>,
+    // The non-secret part of an edit form that was open when its account got
+    // locked, restored after the next unlock: see `park_form`.
+    parked_form: Option<ParkedForm>,
     // Accounts still being loaded by the startup worker thread.
     background: Option<std::sync::mpsc::Receiver<commands::TuiBackground>>,
     pub filter: Input,
@@ -414,6 +443,11 @@ pub struct App {
     // scroll the preview instead of moving the list selection; Left/Esc (or
     // a list-pane click) moves it back. Only meaningful in `Mode::Normal`.
     pub detail_focused: bool,
+    // The help overlay's scroll position, and how far it can scroll (set by
+    // the renderer from the overlay's real size), for terminals too small to
+    // show every keybinding.
+    pub help_scroll: u16,
+    pub help_max_scroll: std::cell::Cell<u16>,
     // Resolved once at startup from `tui.keys` (config.yaml) merged
     // over the built-in defaults (see `keymap::Keymap::resolve`). `super::ui`
     // reads it to render live keybinding hints instead of hardcoded text.
@@ -434,11 +468,8 @@ pub struct App {
     // `TuiAction::CycleArchivedFilter`.
     pub archived_filter: ArchivedFilter,
     // Main list's trash-visibility filter, initialized from `hide.trashed`
-    // (config.json). Unlike `archived_filter`, there's no runtime toggle
-    // for this yet (no `TuiAction` cycles it) -- restoring/browsing trash
-    // from the TUI is left for a later pass; this only needs to keep
-    // trashed entries (which now survive sync instead of being dropped,
-    // see `SyncResCipher::to_entry`) from silently appearing in the list.
+    // (config.json) and cycled at runtime by `TuiAction::CycleTrashFilter`;
+    // a trashed entry can be restored with `TuiAction::RestoreEntry`.
     pub trash_filter: TrashFilter,
 }
 
@@ -447,6 +478,13 @@ pub struct App {
 // isn't hammering the agent with redundant "are you still unlocked" checks.
 const LOCK_CHECK_INTERVAL: std::time::Duration =
     std::time::Duration::from_secs(3);
+
+// How long a decrypted entry may sit unused in `detail_cache` before it is
+// dropped (and decrypted again on next use).
+const DETAIL_CACHE_TTL: Duration = Duration::from_mins(5);
+
+// Stands in for a hidden value in picker rows.
+const MASKED: &str = "••••••••";
 
 impl App {
     pub fn new(
@@ -605,6 +643,8 @@ impl App {
             slot: Vec::new(),
             detail_cache: HashMap::new(),
             scope_cache: HashMap::new(),
+            detail_stamp: HashMap::new(),
+            parked_form: None,
             background: None,
             filter: initial_term.map_or_else(Input::default, Input::new),
             filtered: Vec::new(),
@@ -617,6 +657,8 @@ impl App {
             detail_scroll: 0,
             detail_max_scroll: std::cell::Cell::new(0),
             detail_focused: false,
+            help_scroll: 0,
+            help_max_scroll: std::cell::Cell::new(0),
             keymap,
             screen_lock_timeout,
             last_activity: std::time::Instant::now(),
@@ -849,6 +891,7 @@ impl App {
         };
         let o = self.owner[i];
         let id = self.search[i].id.clone();
+        self.detail_stamp.insert((o, id.clone()), Instant::now());
         if self.detail_cache.contains_key(&(o, id.clone())) {
             return;
         }
@@ -879,6 +922,29 @@ impl App {
             }
             Err(e) => self.set_status(Level::Error, format!("{e:#}")),
         }
+    }
+
+    // Drops decrypted details nobody looked at for `DETAIL_CACHE_TTL`, so
+    // secrets don't outlive their use for the whole session. The selected
+    // entry is decrypted again on the next key press (see `handle_key`).
+    pub fn expire_detail_cache(&mut self) {
+        self.expire_detail_cache_at(Instant::now(), DETAIL_CACHE_TTL);
+    }
+
+    fn expire_detail_cache_at(&mut self, now: Instant, ttl: Duration) {
+        let expired: Vec<(usize, String)> = self
+            .detail_stamp
+            .iter()
+            .filter(|(_, &used)| now.saturating_duration_since(used) >= ttl)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in expired {
+            self.detail_cache.remove(&key);
+            self.scope_cache.remove(&key);
+            self.detail_stamp.remove(&key);
+        }
+        let cache = &self.detail_cache;
+        self.detail_stamp.retain(|key, _| cache.contains_key(key));
     }
 
     // ---- status ---------------------------------------------------------
@@ -964,23 +1030,296 @@ impl App {
         }
     }
 
-    fn open_uri(&mut self) {
-        let uri =
-            self.current_detail()
-                .and_then(detail_first_uri)
-                .or_else(|| {
-                    self.current_search()
-                        .and_then(|s| s.uris.first().map(|(u, _)| u.clone()))
-                });
-        match uri {
-            Some(uri) if !uri.is_empty() => match open::that(&uri) {
-                Ok(()) => {
-                    self.set_status(Level::Info, format!("opened {uri}"));
-                }
-                Err(e) => self.set_status(Level::Error, format!("{e:#}")),
-            },
-            _ => self.set_status(Level::Warn, "no URL to open"),
+    // Every URL of the selected item (the decrypted details when available,
+    // else the search index's), empty ones left out.
+    fn current_uris(&self) -> Vec<String> {
+        let from_detail: Vec<String> = match self.current_detail() {
+            Some(DecryptedCipher {
+                data:
+                    DecryptedData::Login {
+                        uris: Some(uris), ..
+                    },
+                ..
+            }) => uris
+                .iter()
+                .map(|u| u.uri.clone())
+                .filter(|u| !u.is_empty())
+                .collect(),
+            _ => Vec::new(),
+        };
+        if !from_detail.is_empty() {
+            return from_detail;
         }
+        self.current_search()
+            .map(|s| {
+                s.uris
+                    .iter()
+                    .map(|(u, _)| u.clone())
+                    .filter(|u| !u.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    // Opens the item's URL; with several, asks which one.
+    fn open_uri(&mut self) {
+        let mut uris = self.current_uris();
+        match uris.len() {
+            0 => self.set_status(Level::Warn, "no URL to open"),
+            1 => {
+                let uri = uris.remove(0);
+                self.open_uri_str(&uri);
+            }
+            _ => {
+                self.mode = Mode::Picker(PickerView::new(
+                    "Open URL".to_string(),
+                    "type to filter · ↑/↓ select · ⏎ open · esc cancel",
+                    uris,
+                    None,
+                    PickerKind::OpenUri,
+                ));
+            }
+        }
+    }
+
+    fn open_uri_str(&mut self, uri: &str) {
+        match open::that(uri) {
+            Ok(()) => self.set_status(Level::Info, format!("opened {uri}")),
+            Err(e) => self.set_status(Level::Error, format!("{e:#}")),
+        }
+    }
+
+    // The copy-field picker: every copyable value of the selected item
+    // (card number, CVV, SSH keys, custom fields, notes, every URL, ...).
+    fn open_copy_picker(&mut self) {
+        if self.refuse_if_redacted("copying fields") {
+            return;
+        }
+        self.ensure_detail();
+        let Some(detail) = self.current_detail() else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        let labels: Vec<String> =
+            copy_targets(detail).iter().map(CopyTarget::label).collect();
+        if labels.is_empty() {
+            self.set_status(Level::Info, "nothing to copy");
+            return;
+        }
+        self.mode = Mode::Picker(PickerView::new(
+            "Copy field".to_string(),
+            "type to filter · ↑/↓ select · ⏎ copy · esc cancel",
+            labels,
+            None,
+            PickerKind::CopyField,
+        ));
+    }
+
+    fn copy_picked_field(&mut self, index: Option<usize>) {
+        self.mode = Mode::Normal;
+        if self.refuse_if_redacted("copying fields") {
+            return;
+        }
+        let target = index.and_then(|i| {
+            self.current_detail()
+                .and_then(|d| copy_targets(d).into_iter().nth(i))
+        });
+        let Some(target) = target else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        if target.totp {
+            match commands::generate_totp(&target.value) {
+                Ok(code) => self.copy_value("TOTP code", &code),
+                Err(e) => self.set_status(Level::Error, format!("{e:#}")),
+            }
+        } else {
+            self.copy_value(&target.name, &target.value);
+        }
+    }
+
+    // The password history picker: previous passwords of the selected item,
+    // newest first, to copy one.
+    fn open_history(&mut self) {
+        if self.refuse_if_redacted("the password history") {
+            return;
+        }
+        self.ensure_detail();
+        let reveal = self.reveal;
+        let Some(detail) = self.current_detail() else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        let items: Vec<String> = detail
+            .history
+            .iter()
+            .map(|h| history_label(h, reveal))
+            .collect();
+        if items.is_empty() {
+            self.set_status(Level::Info, "no password history");
+            return;
+        }
+        self.mode = Mode::Picker(PickerView::new(
+            "Password history".to_string(),
+            "type to filter · ↑/↓ select · ⏎ copy · esc cancel",
+            items,
+            None,
+            PickerKind::History,
+        ));
+    }
+
+    fn copy_history_password(&mut self, index: Option<usize>) {
+        self.mode = Mode::Normal;
+        if self.refuse_if_redacted("copying a previous password") {
+            return;
+        }
+        let password = index.and_then(|i| {
+            self.current_detail()
+                .and_then(|d| d.history.get(i))
+                .map(|h| h.password.clone())
+        });
+        self.copy("previous password", password);
+    }
+
+    // ---- move / restore / trash -------------------------------------------
+
+    fn start_move_folder(&mut self) {
+        if self.reject_if_read_only()
+            || self.refuse_if_redacted("moving an entry")
+        {
+            return;
+        }
+        let Some(owner) = self.current_owner() else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        let mut folders: Vec<String> = self
+            .search
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.owner[*i] == owner)
+            .filter_map(|(_, c)| c.folder.clone())
+            .filter(|f| !f.is_empty())
+            .collect();
+        folders.sort();
+        folders.dedup();
+        self.mode = Mode::Picker(PickerView::new(
+            "Move to folder".to_string(),
+            "type to filter · ↑/↓ select · ⏎ move · a new name creates the folder · esc cancel",
+            folders,
+            None,
+            PickerKind::MoveFolder,
+        ));
+    }
+
+    fn move_to_folder(&mut self, folder: &str) {
+        self.mode = Mode::Normal;
+        let folder = folder.trim();
+        if folder.is_empty() {
+            self.set_status(Level::Warn, "no folder given");
+            return;
+        }
+        let (Some(owner), Some(entry)) =
+            (self.current_owner(), self.current_entry())
+        else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        self.ensure_detail();
+        let Some(detail) =
+            self.detail_cache.get(&(owner, entry.id.clone())).cloned()
+        else {
+            self.set_status(Level::Error, "could not decrypt item");
+            return;
+        };
+        if detail.folder.as_deref() == Some(folder) {
+            self.set_status(Level::Info, format!("already in '{folder}'"));
+            return;
+        }
+        let mut base = commands::decrypted_to_editable(&detail);
+        base.folder = Some(folder.to_string());
+
+        let from_file = self.vaults[owner].decrypted.is_some();
+        let result = if from_file {
+            self.submit_form_to_file(owner, Some(&entry.id), &base)
+        } else if let Err(e) = self.activate_current() {
+            Err(e)
+        } else {
+            commands::tui_save_edit(&mut self.vaults[owner].db, &entry, &base)
+        };
+        match result {
+            Ok(()) => {
+                if from_file {
+                    self.reload_file_vault(owner);
+                } else {
+                    self.reload_vault(owner);
+                }
+                self.set_status(
+                    Level::Success,
+                    format!("moved '{}' to '{folder}'", detail.name),
+                );
+            }
+            Err(e) => self.set_status(Level::Error, format!("{e:#}")),
+        }
+    }
+
+    // `rbw restore` for the selected trashed entry.
+    fn restore_entry(&mut self) {
+        if self.reject_if_read_only() {
+            return;
+        }
+        let (Some(owner), Some(entry)) =
+            (self.current_owner(), self.current_entry())
+        else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        let name = self
+            .current_search()
+            .map_or_else(String::new, |s| s.name.clone());
+        if !entry.deleted {
+            self.set_status(
+                Level::Info,
+                "only a trashed item can be restored",
+            );
+            return;
+        }
+        if self.vaults[owner].decrypted.is_some() {
+            self.set_status(
+                Level::Warn,
+                "restoring isn't supported for --from-file vaults",
+            );
+            return;
+        }
+        if let Err(e) = self.activate_current() {
+            self.set_status(Level::Error, format!("{e:#}"));
+            return;
+        }
+        match commands::tui_restore(&mut self.vaults[owner].db, &entry) {
+            Ok(()) => {
+                self.reload_vault(owner);
+                self.set_status(Level::Success, format!("restored '{name}'"));
+            }
+            Err(e) => self.set_status(Level::Error, format!("{e:#}")),
+        }
+    }
+
+    // Hide trashed entries -> show only trashed ones -> show both. Purely a
+    // local view toggle, like `cycle_archived_filter`.
+    fn cycle_trash_filter(&mut self) {
+        self.trash_filter = match self.trash_filter {
+            TrashFilter::Hide => TrashFilter::Only,
+            TrashFilter::Only => TrashFilter::Include,
+            TrashFilter::Include => TrashFilter::Hide,
+        };
+        self.recompute_filter();
+        self.select(0);
+        let label = match self.trash_filter {
+            TrashFilter::Hide => "hide",
+            TrashFilter::Only => "only",
+            TrashFilter::Include => "include",
+        };
+        self.set_status(Level::Info, format!("trash filter: {label}"));
     }
 
     // ---- attachments ----------------------------------------------------
@@ -1066,14 +1405,20 @@ impl App {
                 self.set_status(Level::Error, "attachment data not found");
                 return;
             };
+            // The name comes from the file being browsed, which isn't
+            // trusted: keep only its last path component, and never replace
+            // a file that is already there.
             let file_name = detail
                 .attachments
                 .iter()
                 .find(|a| a.id == att_id)
-                .and_then(|a| a.file_name.clone())
-                .unwrap_or_else(|| att_id.clone());
-            let path = dest.join(file_name);
-            return match std::fs::write(&path, data) {
+                .and_then(|a| a.file_name.clone());
+            let path = commands::attachment_destination(
+                &dest,
+                file_name.as_deref(),
+                &att_id,
+            );
+            return match commands::write_new_file(&path, data) {
                 Ok(()) => {
                     self.mode = Mode::Normal;
                     self.set_status(
@@ -1081,7 +1426,7 @@ impl App {
                         format!("saved {}", path.display()),
                     );
                 }
-                Err(e) => self.set_status(Level::Error, format!("{e}")),
+                Err(e) => self.set_status(Level::Error, format!("{e:#}")),
             };
         }
 
@@ -1117,15 +1462,18 @@ impl App {
         Some((self.owner[i], self.search[i].id.clone()))
     }
 
+    // Re-selects the entry that was selected before the list was rebuilt.
+    // When it is gone the selection falls on whatever sits at the old
+    // position, which is a different entry: its details start at the top.
     fn restore_selection(&mut self, keep: Option<(usize, String)>) {
-        if let Some((o, id)) = keep {
-            if let Some(pos) = self
-                .filtered
+        let pos = keep.and_then(|(o, id)| {
+            self.filtered
                 .iter()
                 .position(|&i| self.owner[i] == o && self.search[i].id == id)
-            {
-                self.selected = pos;
-            }
+        });
+        match pos {
+            Some(pos) => self.selected = pos,
+            None => self.detail_scroll = 0,
         }
     }
 
@@ -1210,6 +1558,7 @@ impl App {
             }
         }
         self.detail_cache.clear();
+        self.detail_stamp.clear();
         self.scope_cache.clear();
         self.rebuild_flat();
         self.recompute_filter();
@@ -1262,12 +1611,9 @@ impl App {
             return;
         }
         let title = format!("Edit · {}", base.name);
-        self.mode = Mode::Edit(EditForm::new(
-            title,
-            Some(detail.id.clone()),
-            owner,
-            base,
-        ));
+        let form = EditForm::new(title, Some(detail.id.clone()), owner, base);
+        self.parked_form = None;
+        self.mode = Mode::Edit(form);
     }
 
     // New entries land in the account owning the current selection, else the
@@ -1281,33 +1627,42 @@ impl App {
         })
     }
 
+    // `a`: asks for the type of the new item first (login is the default,
+    // so a plain Enter opens the usual login form).
     fn start_add(&mut self) {
         if self.reject_if_read_only() {
             return;
         }
+        if self.add_target_owner().is_none() {
+            self.set_status(Level::Warn, "no unlocked account to add to");
+            return;
+        }
+        self.mode = Mode::Picker(PickerView::new(
+            "New item".to_string(),
+            "↑/↓ select · ⏎ choose · esc cancel",
+            NewItemKind::ALL
+                .iter()
+                .map(|kind| kind.label().to_string())
+                .collect(),
+            None,
+            PickerKind::AddType,
+        ));
+    }
+
+    fn start_add_kind(&mut self, kind: NewItemKind) {
         let Some(owner) = self.add_target_owner() else {
             self.set_status(Level::Warn, "no unlocked account to add to");
             return;
         };
-        let base = EditableCipher {
-            name: String::new(),
-            folder: None,
-            notes: None,
-            data: EditableData::Login {
-                username: Some(String::new()),
-                password: Some(String::new()),
-                uris: Vec::new(),
-                totp: None,
-                fido2_credentials: Vec::new(),
-            },
-            fields: Vec::new(),
-        };
         let title = if self.multi {
-            format!("New login → {}", self.vaults[owner].name)
+            format!("New {} → {}", kind.label(), self.vaults[owner].name)
         } else {
-            "New login".to_string()
+            format!("New {}", kind.label())
         };
-        self.mode = Mode::Edit(EditForm::new(title, None, owner, base));
+        let mut form = EditForm::new(title, None, owner, kind.blank());
+        form.new_kind = Some(kind);
+        self.parked_form = None;
+        self.mode = Mode::Edit(form);
     }
 
     // `submit_form`'s `--from-file` branch: same add-or-edit dispatch, but
@@ -1757,6 +2112,7 @@ impl App {
         ) {
             self.mode = Mode::Normal;
         }
+        self.restore_parked_form();
         Ok(())
     }
 
@@ -1860,6 +2216,7 @@ impl App {
             });
         }
         self.detail_cache.clear();
+        self.detail_stamp.clear();
         self.scope_cache.clear();
         self.rebuild_flat();
         self.recompute_filter();
@@ -1890,17 +2247,13 @@ impl App {
     // `tui::TICK`/`run_loop`); throttles itself to `LOCK_CHECK_INTERVAL` so
     // it isn't round-tripping to the agent on every redraw.
     //
-    // Only the account owning the current selection is checked (falling back
-    // to the first loaded vault if nothing is selected, e.g. an empty search
-    // result). That's simpler than polling every loaded account and is
-    // enough to catch the common case (this account's `lock_timeout` firing,
-    // or the user running `rbw lock` themselves in another terminal), but it
-    // does mean a *different*, currently-unselected account getting locked
-    // out from under a multi-account session won't be noticed until the user
-    // selects one of its entries. A more thorough version would loop over
-    // every `self.vaults` entry here; left as-is since the IPC round trip,
-    // while cheap, still isn't free, and this covers the common single- and
-    // active-account cases.
+    // Every account this session holds is checked: the one owning the current
+    // selection every time (falling back to the first loaded vault if
+    // nothing is selected), the others until one of them is found locked --
+    // after that it is listed with the locked accounts (the prompt was shown
+    // once; unlocking it again is up to the accounts panel) so a dismissed
+    // prompt doesn't come back every few seconds for an account nobody is
+    // looking at.
     pub fn poll_agent_lock(&mut self) {
         // `--from-file`: no agent, nothing to lock, regardless of
         // `read_only` (a writable from-file vault still isn't a real
@@ -1921,23 +2274,42 @@ impl App {
             return;
         }
 
-        let Some(name) = self
-            .current_account_name()
-            .or_else(|| self.vaults.first().map(|v| v.name.clone()))
-        else {
-            // Nothing unlocked yet (e.g. every configured account uses the
-            // `never` unlock policy and is still sitting in `self.locked`).
-            return;
-        };
-
         // Anything other than a confirmed `Ok(true)` (including an IPC
         // error, e.g. the agent process died) is treated as "can no longer
         // be trusted as unlocked" and triggers the same recovery flow.
-        let unlocked =
-            matches!(commands::tui_account_unlocked(&name), Ok(true));
-        if !unlocked {
+        for name in self.accounts_to_poll() {
+            if matches!(commands::tui_account_unlocked(&name), Ok(true)) {
+                continue;
+            }
+            if self.current_account_name().as_deref() != Some(name.as_str())
+                && !self.locked.contains(&name)
+            {
+                self.locked.push(name.clone());
+            }
             self.handle_agent_locked(name);
+            return;
         }
+    }
+
+    // The accounts `poll_agent_lock` asks the agent about, in order: the
+    // current one first, then every other one not already known to be
+    // locked.
+    fn accounts_to_poll(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Some(current) = self
+            .current_account_name()
+            .or_else(|| self.vaults.first().map(|v| v.name.clone()))
+        {
+            names.push(current);
+        }
+        for vault in &self.vaults {
+            if !names.contains(&vault.name)
+                && !self.locked.contains(&vault.name)
+            {
+                names.push(vault.name.clone());
+            }
+        }
+        names
     }
 
     // The transition made when a lock is detected: drop cached secrets and
@@ -1950,10 +2322,107 @@ impl App {
         // folder) is left alone; it's not secret material and keeping it
         // lets the list stay populated (read-only) while the modal is up.
         self.detail_cache.clear();
+        self.detail_stamp.clear();
         self.scope_cache.clear();
         // Force anything currently displayed unmasked back to hidden.
         self.reveal = false;
+        // An unsaved form keeps its non-secret edits, its secrets go.
+        self.park_form();
         self.mode = Mode::LockedPrompt(name);
+    }
+
+    // Sets an open edit form aside before a lock takes the screen: if it has
+    // unsaved changes, what isn't secret is kept to be restored after the
+    // next unlock (`restore_parked_form`); everything secret in it is
+    // overwritten and dropped right here. A form without changes is simply
+    // dropped.
+    fn park_form(&mut self) {
+        let form = match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::Edit(form) => Some(form),
+            Mode::ConfirmDiscard(form) => Some(*form),
+            other => {
+                self.mode = other;
+                None
+            }
+        };
+        let Some(mut form) = form else {
+            return;
+        };
+        if form.is_dirty() {
+            self.parked_form = Some(form.park());
+        } else {
+            form.wipe();
+        }
+    }
+
+    // After an unlock: puts the form back that `park_form` set aside. An
+    // edit of an existing item is rebuilt from the freshly decrypted item
+    // (so its secrets are the stored ones, not what was typed) with the
+    // kept non-secret edits applied again; a new item starts from a blank
+    // one of its type.
+    fn restore_parked_form(&mut self) {
+        if !matches!(self.mode, Mode::Normal) {
+            return;
+        }
+        let Some(parked) = self.parked_form.take() else {
+            return;
+        };
+        let Some(vault) = self.vaults.get(parked.owner) else {
+            return;
+        };
+        let entry_id = parked.entry_id.clone();
+        let base = match (&entry_id, parked.new_kind) {
+            (None, Some(kind)) => kind.blank(),
+            (Some(id), _) => {
+                let Some(entry) =
+                    vault.db.entries.iter().find(|e| &e.id == id).cloned()
+                else {
+                    self.set_status(
+                        Level::Warn,
+                        "the item being edited no longer exists",
+                    );
+                    return;
+                };
+                let name = vault.name.clone();
+                let decrypted =
+                    crate::actions::set_active_account(Some(name))
+                        .and_then(|()| commands::decrypt_cipher(&entry));
+                match decrypted {
+                    Ok(detail) => commands::decrypted_to_editable(&detail),
+                    Err(e) => {
+                        self.set_status(
+                            Level::Warn,
+                            format!(
+                                "couldn't restore the unsaved form: {e:#}"
+                            ),
+                        );
+                        self.parked_form = Some(parked);
+                        return;
+                    }
+                }
+            }
+            (None, None) => return,
+        };
+        let secrets_lost = parked.secret_edits_lost;
+        let mut form =
+            EditForm::new(parked.title, parked.entry_id, parked.owner, base);
+        form.new_kind = parked.new_kind;
+        for (kind, value) in parked.values {
+            if let Some(field) =
+                form.fields.iter_mut().find(|f| f.kind == kind && !f.secret)
+            {
+                field.input.set_value(value);
+            }
+        }
+        self.mode = Mode::Edit(form);
+        if secrets_lost {
+            self.set_status(
+                Level::Warn,
+                "unsaved form restored; its secret fields were cleared by the lock, enter them again",
+            );
+        } else {
+            self.set_status(Level::Info, "unsaved form restored");
+        }
     }
 
     // Hide the TUI behind a password gate after the agent has locked the
@@ -1962,8 +2431,10 @@ impl App {
     // dismiss-and-retry flow, while a manual screen lock must stay blocking.
     fn show_screen_locked(&mut self, name: String) {
         self.detail_cache.clear();
+        self.detail_stamp.clear();
         self.scope_cache.clear();
         self.reveal = false;
+        self.park_form();
         self.mode = Mode::ScreenLocked(name);
     }
 
@@ -2290,6 +2761,38 @@ impl App {
                     Err(e) => self.set_status(Level::Error, format!("{e:#}")),
                 }
             }
+            PickerKind::AddType => {
+                let kind = view
+                    .highlighted_index()
+                    .and_then(|i| NewItemKind::ALL.get(i).copied());
+                match kind {
+                    Some(kind) => self.start_add_kind(kind),
+                    None => self.set_status(Level::Warn, "nothing selected"),
+                }
+            }
+            PickerKind::CopyField => {
+                let index = view.highlighted_index();
+                self.copy_picked_field(index);
+            }
+            PickerKind::History => {
+                let index = view.highlighted_index();
+                self.copy_history_password(index);
+            }
+            PickerKind::OpenUri => {
+                let uri = view
+                    .highlighted_index()
+                    .and_then(|i| view.items.get(i))
+                    .cloned();
+                self.mode = Mode::Normal;
+                match uri {
+                    Some(uri) => self.open_uri_str(&uri),
+                    None => self.set_status(Level::Warn, "nothing selected"),
+                }
+            }
+            PickerKind::MoveFolder => {
+                let folder = view.current_value();
+                self.move_to_folder(&folder);
+            }
         }
     }
 
@@ -2548,10 +3051,19 @@ impl App {
 
         // Any interaction clears the transient status line.
         self.status = None;
+        // The selected entry's details may have expired while nobody was
+        // looking (see `expire_detail_cache`).
+        if matches!(self.mode, Mode::Normal | Mode::Search) {
+            self.ensure_detail();
+        }
         match &mut self.mode {
             Mode::Normal => self.handle_normal(key),
             Mode::Search => self.handle_search(key),
             Mode::Edit(_) => self.handle_edit(key),
+            Mode::ConfirmDiscard(_) => {
+                self.handle_confirm_discard(key);
+                Action::None
+            }
             Mode::ConfirmDelete => {
                 self.handle_confirm(key);
                 Action::None
@@ -2569,13 +3081,80 @@ impl App {
             Mode::Picker(_) => self.handle_picker(key),
             Mode::Settings(_) => self.handle_settings(key),
             Mode::Help => {
-                self.mode = Mode::Normal;
+                self.handle_help(key);
                 Action::None
             }
             Mode::LockedPrompt(_) => self.handle_locked_prompt(key),
             Mode::ScreenLocked(_) => self.handle_screen_locked(key),
             Mode::SessionExpiredPrompt(_) => {
                 self.handle_session_expired_prompt(key)
+            }
+        }
+    }
+
+    // Pasted text (bracketed paste), into whatever text field has focus.
+    // Single-line fields get its line breaks as spaces, so a paste can never
+    // press Enter for the user; notes and SSH keys keep them.
+    pub fn handle_paste(&mut self, text: &str) {
+        self.status = None;
+        let one_line = text.replace(['\r', '\n'], " ");
+        match &mut self.mode {
+            Mode::Search => {
+                self.filter.insert_str(&one_line);
+                self.recompute_filter();
+                self.select(0);
+            }
+            Mode::Edit(form) => {
+                if let Some(field) = form.fields.get_mut(form.focus) {
+                    field.input.insert_str(if field.multiline {
+                        text
+                    } else {
+                        &one_line
+                    });
+                }
+            }
+            Mode::Prompt(prompt) => {
+                if let Some(field) = prompt.fields.get_mut(prompt.focus) {
+                    field.input.insert_str(&one_line);
+                }
+            }
+            Mode::Picker(view) => {
+                view.filter.insert_str(&one_line);
+                view.recompute_filter();
+            }
+            Mode::Settings(view) => {
+                if let Some(SettingsField {
+                    value: SettingValue::Text(input),
+                    ..
+                }) = view.fields.get_mut(view.focus)
+                {
+                    input.insert_str(&one_line);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // The help overlay: arrows/j/k/page keys scroll it (it can be taller than
+    // the terminal), anything else closes it. Fixed keys like the other
+    // small overlays (see `handle_locked_prompt`).
+    fn handle_help(&mut self, key: KeyEvent) {
+        let max = self.help_max_scroll.get();
+        let scroll = |app: &mut Self, delta: i32| {
+            let next =
+                (i32::from(app.help_scroll) + delta).clamp(0, i32::from(max));
+            app.help_scroll = u16::try_from(next).unwrap_or(0);
+        };
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => scroll(self, -1),
+            KeyCode::Down | KeyCode::Char('j') => scroll(self, 1),
+            KeyCode::PageUp => scroll(self, -10),
+            KeyCode::PageDown => scroll(self, 10),
+            KeyCode::Home => self.help_scroll = 0,
+            KeyCode::End => self.help_scroll = max,
+            _ => {
+                self.help_scroll = 0;
+                self.mode = Mode::Normal;
             }
         }
     }
@@ -2662,14 +3241,19 @@ impl App {
                     Action::OpenEditor
                 };
             }
+            Some(TuiAction::CopyField) => self.open_copy_picker(),
+            Some(TuiAction::ShowHistory) => self.open_history(),
+            Some(TuiAction::MoveToFolder) => self.start_move_folder(),
+            Some(TuiAction::RestoreEntry) => self.restore_entry(),
+            Some(TuiAction::CycleTrashFilter) => self.cycle_trash_filter(),
             Some(TuiAction::StartAdd) => self.start_add(),
             Some(TuiAction::OpenAccounts) => self.open_accounts(),
             Some(TuiAction::OpenSettings) => self.open_settings(),
-            // Excludes an already-trashed entry (only reachable at all if
-            // `hide_trashed` is disabled) -- re-"deleting" a trashed item
-            // is a permanent purge server-side, not a second soft-delete,
-            // so this key must not offer it. Restoring a trashed entry
-            // isn't wired into the TUI yet; use `rbw restore` instead.
+            // Excludes an already-trashed entry (only reachable at all when
+            // trashed entries are shown, see `CycleTrashFilter`) --
+            // re-"deleting" a trashed item is a permanent purge
+            // server-side, not a second soft-delete, so this key must not
+            // offer it. `RestoreEntry` brings a trashed item back.
             Some(TuiAction::DeleteEntry)
                 if self.current_search().is_some_and(|s| !s.deleted) =>
             {
@@ -2685,7 +3269,10 @@ impl App {
             }
             Some(TuiAction::LockScreen) => return Action::LockScreen,
             Some(TuiAction::Sync) => self.sync(),
-            Some(TuiAction::Help) => self.mode = Mode::Help,
+            Some(TuiAction::Help) => {
+                self.help_scroll = 0;
+                self.mode = Mode::Help;
+            }
             _ => {}
         }
         Action::None
@@ -2815,19 +3402,25 @@ impl App {
         }
 
         if ctrl && matches!(key.code, KeyCode::Char('c')) {
-            self.mode = Mode::Normal;
+            self.request_close_form();
             return Action::None;
         }
 
         let Mode::Edit(form) = &mut self.mode else {
             return Action::None;
         };
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Esc => self.request_close_form(),
+            // A line break in a multi-line field (notes, SSH key); Enter
+            // alone saves.
+            KeyCode::Enter if alt => form.insert_newline(),
+            KeyCode::Char('j') if ctrl => form.insert_newline(),
             KeyCode::Enter => self.submit_form(),
             KeyCode::Tab | KeyCode::Down => form.focus_next(),
             KeyCode::BackTab | KeyCode::Up => form.focus_prev(),
             KeyCode::Char('r') if ctrl => form.reveal = !form.reveal,
+            KeyCode::Char('g') if ctrl => self.generate_password_into_form(),
             _ => {
                 form.handle_input(key);
             }
@@ -2835,9 +3428,70 @@ impl App {
         Action::None
     }
 
+    // Esc/Ctrl-C on the edit form: closes it, but asks first when it holds
+    // changes that weren't saved.
+    fn request_close_form(&mut self) {
+        match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::Edit(mut form) => {
+                if form.is_dirty() {
+                    self.mode = Mode::ConfirmDiscard(Box::new(form));
+                } else {
+                    form.wipe();
+                }
+            }
+            other => self.mode = other,
+        }
+    }
+
+    // Only an explicit `y` throws the changes away; anything else goes back
+    // to the form.
+    fn handle_confirm_discard(&mut self, key: KeyEvent) {
+        match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::ConfirmDiscard(mut form) => {
+                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                    form.wipe();
+                    self.set_status(Level::Info, "changes discarded");
+                } else {
+                    self.mode = Mode::Edit(*form);
+                }
+            }
+            other => self.mode = other,
+        }
+    }
+
+    // `^G` on the password field: fills it with a password made with the
+    // configured generator policy (the settings panel's).
+    fn generate_password_into_form(&mut self) {
+        let password =
+            generated_password(&commands::tui_password_gen_policy());
+        let Mode::Edit(form) = &mut self.mode else {
+            return;
+        };
+        let filled = match form.fields.get_mut(form.focus) {
+            Some(field) if field.kind == FieldKind::Password => {
+                field.input.set_value(password);
+                true
+            }
+            _ => false,
+        };
+        if filled {
+            self.set_status(
+                Level::Info,
+                "generated a new password · ^R to reveal",
+            );
+        } else {
+            self.set_status(
+                Level::Warn,
+                "move to the password field to generate one",
+            );
+        }
+    }
+
+    // Deleting needs an explicit `y`: Enter (the key most likely to be
+    // pressed by reflex) and everything else cancels.
     fn handle_confirm(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+            KeyCode::Char('y' | 'Y') => {
                 self.confirm_delete();
             }
             _ => self.mode = Mode::Normal,
@@ -2867,7 +3521,7 @@ impl App {
 
 // ---- form ---------------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FieldKind {
     Name,
     Username,
@@ -2882,10 +3536,110 @@ pub enum FieldKind {
     ExpMonth,
     ExpYear,
     Cvv,
+    Title,
     FirstName,
+    MiddleName,
     LastName,
     Email,
     Phone,
+    Address1,
+    Address2,
+    Address3,
+    City,
+    State,
+    PostalCode,
+    Country,
+    Ssn,
+    License,
+    Passport,
+    Company,
+    SshPrivateKey,
+    SshPublicKey,
+    SshFingerprint,
+}
+
+// The types of item the add form can create.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NewItemKind {
+    Login,
+    Card,
+    Identity,
+    SecureNote,
+    SshKey,
+}
+
+impl NewItemKind {
+    pub const ALL: [Self; 5] = [
+        Self::Login,
+        Self::Card,
+        Self::Identity,
+        Self::SecureNote,
+        Self::SshKey,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Login => "Login",
+            Self::Card => "Card",
+            Self::Identity => "Identity",
+            Self::SecureNote => "Secure note",
+            Self::SshKey => "SSH key",
+        }
+    }
+
+    // An empty item of this type, to start the add form from.
+    pub fn blank(self) -> EditableCipher {
+        let data = match self {
+            Self::Login => EditableData::Login {
+                username: Some(String::new()),
+                password: Some(String::new()),
+                uris: Vec::new(),
+                totp: None,
+                fido2_credentials: Vec::new(),
+            },
+            Self::Card => EditableData::Card {
+                cardholder_name: None,
+                number: None,
+                brand: None,
+                exp_month: None,
+                exp_year: None,
+                code: None,
+            },
+            Self::Identity => EditableData::Identity {
+                title: None,
+                first_name: None,
+                middle_name: None,
+                last_name: None,
+                company: None,
+                address1: None,
+                address2: None,
+                address3: None,
+                city: None,
+                state: None,
+                postal_code: None,
+                country: None,
+                phone: None,
+                email: None,
+                ssn: None,
+                license_number: None,
+                passport_number: None,
+                username: None,
+            },
+            Self::SecureNote => EditableData::SecureNote,
+            Self::SshKey => EditableData::SshKey {
+                private_key: None,
+                public_key: None,
+                fingerprint: None,
+            },
+        };
+        EditableCipher {
+            name: String::new(),
+            folder: None,
+            notes: None,
+            data,
+            fields: Vec::new(),
+        }
+    }
 }
 
 pub struct FormField {
@@ -2893,9 +3647,9 @@ pub struct FormField {
     pub kind: FieldKind,
     pub input: Input,
     pub secret: bool,
-    // Notes containing newlines are shown read-only (edit via $EDITOR) so the
-    // single-line field can't silently flatten them.
-    pub editable: bool,
+    // Accepts line breaks (Alt+Enter / Ctrl+J, or a paste): notes and SSH
+    // keys. They show as a glyph in the single-line field.
+    pub multiline: bool,
 }
 
 impl FormField {
@@ -2905,19 +3659,35 @@ impl FormField {
             kind,
             input: Input::new(value),
             secret: false,
-            editable: true,
+            multiline: false,
         }
     }
 
     fn secret(label: &'static str, kind: FieldKind, value: &str) -> Self {
         Self {
-            label,
-            kind,
-            input: Input::new(value),
             secret: true,
-            editable: true,
+            ..Self::text(label, kind, value)
         }
     }
+
+    fn multiline(self) -> Self {
+        Self {
+            multiline: true,
+            ..self
+        }
+    }
+}
+
+// What is kept of an unsaved edit form while its account is locked: the
+// values of its non-secret fields (see `App::park_form`).
+struct ParkedForm {
+    title: String,
+    entry_id: Option<String>,
+    owner: usize,
+    new_kind: Option<NewItemKind>,
+    values: Vec<(FieldKind, String)>,
+    // A secret field had been changed: that edit is gone.
+    secret_edits_lost: bool,
 }
 
 pub struct EditForm {
@@ -2926,10 +3696,15 @@ pub struct EditForm {
     // Which vault the entry belongs to (for an edit) or will be created in (for
     // an add). Used to route the save to the right account.
     owner: usize,
+    // The type of a new item (`None` when editing an existing one).
+    new_kind: Option<NewItemKind>,
     // The original editable, preserved so fields the inline form doesn't expose
-    // (extra URIs, custom fields, full identity/ssh data) survive a save.
+    // (extra URIs, custom fields, ...) survive a save.
     base: EditableCipher,
     pub fields: Vec<FormField>,
+    // Each field's value when the form was opened: what "unsaved changes"
+    // is measured against.
+    initial: Vec<String>,
     pub focus: usize,
     pub reveal: bool,
 }
@@ -2942,12 +3717,16 @@ impl EditForm {
         base: EditableCipher,
     ) -> Self {
         let fields = build_fields(&base);
+        let initial =
+            fields.iter().map(|f| f.input.value().to_string()).collect();
         Self {
             title,
             entry_id,
             owner,
+            new_kind: None,
             base,
             fields,
+            initial,
             focus: 0,
             reveal: false,
         }
@@ -2968,9 +3747,55 @@ impl EditForm {
 
     fn handle_input(&mut self, key: KeyEvent) {
         if let Some(field) = self.fields.get_mut(self.focus) {
-            if field.editable {
-                let _consumed = field.input.handle_key(key);
+            let _consumed = field.input.handle_key(key);
+        }
+    }
+
+    fn insert_newline(&mut self) {
+        if let Some(field) = self.fields.get_mut(self.focus) {
+            if field.multiline {
+                field.input.insert_newline();
             }
+        }
+    }
+
+    // Whether any field differs from what the form was opened with.
+    fn is_dirty(&self) -> bool {
+        self.fields
+            .iter()
+            .zip(&self.initial)
+            .any(|(field, initial)| field.input.value() != initial)
+    }
+
+    // Overwrites every secret value in memory.
+    fn wipe(&mut self) {
+        for field in &mut self.fields {
+            if field.secret {
+                field.input.wipe();
+            }
+        }
+    }
+
+    // Splits the form into what survives a lock and what doesn't: the
+    // non-secret values are kept, every secret is overwritten.
+    fn park(mut self) -> ParkedForm {
+        let mut secret_edits_lost = false;
+        let mut values = Vec::new();
+        for (field, initial) in self.fields.iter().zip(&self.initial) {
+            if field.secret {
+                secret_edits_lost |= field.input.value() != initial;
+            } else {
+                values.push((field.kind, field.input.value().to_string()));
+            }
+        }
+        self.wipe();
+        ParkedForm {
+            title: std::mem::take(&mut self.title),
+            entry_id: self.entry_id.take(),
+            owner: self.owner,
+            new_kind: self.new_kind,
+            values,
+            secret_edits_lost,
         }
     }
 
@@ -2979,7 +3804,7 @@ impl EditForm {
         let mut base = clone_editable(&self.base);
         for field in &self.fields {
             let v = field.input.value().to_string();
-            apply_field(&mut base, field.kind, v, field.editable);
+            apply_field(&mut base, field.kind, v);
         }
         base
     }
@@ -3041,66 +3866,168 @@ fn build_fields(base: &EditableCipher) -> Vec<FormField> {
             f.push(FormField::secret("CVV", FieldKind::Cvv, opt(code)));
         }
         EditableData::Identity {
+            title,
             first_name,
+            middle_name,
             last_name,
-            email,
+            company,
+            address1,
+            address2,
+            address3,
+            city,
+            state,
+            postal_code,
+            country,
             phone,
-            ..
+            email,
+            ssn,
+            license_number,
+            passport_number,
+            username,
         } => {
-            f.push(FormField::text(
-                "First name",
-                FieldKind::FirstName,
-                opt(first_name),
+            let text =
+                |label, kind, value| FormField::text(label, kind, opt(value));
+            f.push(text("Title", FieldKind::Title, title));
+            f.push(text("First name", FieldKind::FirstName, first_name));
+            f.push(text("Middle", FieldKind::MiddleName, middle_name));
+            f.push(text("Last name", FieldKind::LastName, last_name));
+            f.push(text("Company", FieldKind::Company, company));
+            f.push(text("Username", FieldKind::Username, username));
+            f.push(text("Email", FieldKind::Email, email));
+            f.push(text("Phone", FieldKind::Phone, phone));
+            f.push(text("Address 1", FieldKind::Address1, address1));
+            f.push(text("Address 2", FieldKind::Address2, address2));
+            f.push(text("Address 3", FieldKind::Address3, address3));
+            f.push(text("City", FieldKind::City, city));
+            f.push(text("State", FieldKind::State, state));
+            f.push(text("ZIP", FieldKind::PostalCode, postal_code));
+            f.push(text("Country", FieldKind::Country, country));
+            f.push(FormField::secret("SSN", FieldKind::Ssn, opt(ssn)));
+            f.push(FormField::secret(
+                "License",
+                FieldKind::License,
+                opt(license_number),
             ));
-            f.push(FormField::text(
-                "Last name",
-                FieldKind::LastName,
-                opt(last_name),
+            f.push(FormField::secret(
+                "Passport",
+                FieldKind::Passport,
+                opt(passport_number),
             ));
-            f.push(FormField::text("Email", FieldKind::Email, opt(email)));
-            f.push(FormField::text("Phone", FieldKind::Phone, opt(phone)));
         }
-        EditableData::SecureNote
-        | EditableData::SshKey { .. }
-        | EditableData::Unknown { .. } => {}
+        EditableData::SshKey {
+            private_key,
+            public_key,
+            fingerprint,
+        } => {
+            f.push(
+                FormField::secret(
+                    "Private key",
+                    FieldKind::SshPrivateKey,
+                    opt(private_key),
+                )
+                .multiline(),
+            );
+            f.push(FormField::text(
+                "Public key",
+                FieldKind::SshPublicKey,
+                opt(public_key),
+            ));
+            f.push(FormField::text(
+                "Fingerprint",
+                FieldKind::SshFingerprint,
+                opt(fingerprint),
+            ));
+        }
+        EditableData::SecureNote | EditableData::Unknown { .. } => {}
     }
     f.push(FormField::text(
         "Folder",
         FieldKind::Folder,
         base.folder.as_deref().unwrap_or(""),
     ));
-    let notes = base.notes.as_deref().unwrap_or("");
-    let editable = !notes.contains('\n');
-    f.push(FormField {
-        label: "Notes",
-        kind: FieldKind::Notes,
-        input: Input::new(if editable { notes } else { "" }),
-        secret: false,
-        editable,
-    });
+    f.push(
+        FormField::text(
+            "Notes",
+            FieldKind::Notes,
+            base.notes.as_deref().unwrap_or(""),
+        )
+        .multiline(),
+    );
     f
 }
 
-fn apply_field(
-    base: &mut EditableCipher,
+// The `Option<String>` of an identity or SSH key item that a form field of
+// `kind` edits, if it is one of theirs.
+fn data_slot(
+    data: &mut EditableData,
     kind: FieldKind,
-    v: String,
-    editable: bool,
-) {
+) -> Option<&mut Option<String>> {
+    match data {
+        EditableData::Identity {
+            title,
+            first_name,
+            middle_name,
+            last_name,
+            company,
+            address1,
+            address2,
+            address3,
+            city,
+            state,
+            postal_code,
+            country,
+            phone,
+            email,
+            ssn,
+            license_number,
+            passport_number,
+            username,
+        } => match kind {
+            FieldKind::Title => Some(title),
+            FieldKind::FirstName => Some(first_name),
+            FieldKind::MiddleName => Some(middle_name),
+            FieldKind::LastName => Some(last_name),
+            FieldKind::Company => Some(company),
+            FieldKind::Address1 => Some(address1),
+            FieldKind::Address2 => Some(address2),
+            FieldKind::Address3 => Some(address3),
+            FieldKind::City => Some(city),
+            FieldKind::State => Some(state),
+            FieldKind::PostalCode => Some(postal_code),
+            FieldKind::Country => Some(country),
+            FieldKind::Phone => Some(phone),
+            FieldKind::Email => Some(email),
+            FieldKind::Ssn => Some(ssn),
+            FieldKind::License => Some(license_number),
+            FieldKind::Passport => Some(passport_number),
+            FieldKind::Username => Some(username),
+            _ => None,
+        },
+        EditableData::SshKey {
+            private_key,
+            public_key,
+            fingerprint,
+        } => match kind {
+            FieldKind::SshPrivateKey => Some(private_key),
+            FieldKind::SshPublicKey => Some(public_key),
+            FieldKind::SshFingerprint => Some(fingerprint),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn apply_field(base: &mut EditableCipher, kind: FieldKind, v: String) {
+    if let Some(slot) = data_slot(&mut base.data, kind) {
+        *slot = non_empty(v);
+        return;
+    }
     match kind {
         FieldKind::Name => base.name = v,
         FieldKind::Folder => base.folder = non_empty(v),
-        FieldKind::Notes => {
-            if editable {
-                base.notes = non_empty(v);
-            }
-        }
+        FieldKind::Notes => base.notes = non_empty(v),
         FieldKind::Username => {
             if let EditableData::Login { username, .. } = &mut base.data {
-                *username = non_empty(v);
-            } else if let EditableData::Identity { username, .. } =
-                &mut base.data
-            {
                 *username = non_empty(v);
             }
         }
@@ -3159,28 +4086,38 @@ fn apply_field(
                 *code = non_empty(v);
             }
         }
-        FieldKind::FirstName => {
-            if let EditableData::Identity { first_name, .. } = &mut base.data
-            {
-                *first_name = non_empty(v);
-            }
-        }
-        FieldKind::LastName => {
-            if let EditableData::Identity { last_name, .. } = &mut base.data {
-                *last_name = non_empty(v);
-            }
-        }
-        FieldKind::Email => {
-            if let EditableData::Identity { email, .. } = &mut base.data {
-                *email = non_empty(v);
-            }
-        }
-        FieldKind::Phone => {
-            if let EditableData::Identity { phone, .. } = &mut base.data {
-                *phone = non_empty(v);
-            }
-        }
+        // Identity and SSH key fields: handled by `data_slot` above (and
+        // ignored for an item of another type).
+        FieldKind::Title
+        | FieldKind::FirstName
+        | FieldKind::MiddleName
+        | FieldKind::LastName
+        | FieldKind::Email
+        | FieldKind::Phone
+        | FieldKind::Address1
+        | FieldKind::Address2
+        | FieldKind::Address3
+        | FieldKind::City
+        | FieldKind::State
+        | FieldKind::PostalCode
+        | FieldKind::Country
+        | FieldKind::Ssn
+        | FieldKind::License
+        | FieldKind::Passport
+        | FieldKind::Company
+        | FieldKind::SshPrivateKey
+        | FieldKind::SshPublicKey
+        | FieldKind::SshFingerprint => {}
     }
+}
+
+// A password made with the configured generator policy (`rbw gen`'s rules).
+fn generated_password(policy: &rbw::config::PasswordGenPolicy) -> String {
+    let (len, ty) = rbw::pwgen::resolve(
+        rbw::pwgen::GenFlags::default(),
+        rbw::pwgen::GenFlags::from(policy),
+    );
+    rbw::pwgen::pwgen(ty, len)
 }
 
 // ---- settings panel -------------------------------------------------------
@@ -3402,12 +4339,219 @@ fn detail_totp_secret(detail: &DecryptedCipher) -> Option<String> {
     }
 }
 
-fn detail_first_uri(detail: &DecryptedCipher) -> Option<String> {
+// One value of an item the copy-field picker offers.
+struct CopyTarget {
+    // Shown in the picker, e.g. "Card number" or "URI 2".
+    name: String,
+    value: String,
+    // Hidden in the picker (its row shows only the name).
+    secret: bool,
+    // `value` is a TOTP secret: the current code is what gets copied.
+    totp: bool,
+}
+
+impl CopyTarget {
+    fn new(name: &str, value: &str, secret: bool) -> Self {
+        Self {
+            name: name.to_string(),
+            value: value.to_string(),
+            secret,
+            totp: false,
+        }
+    }
+
+    // The picker row: secrets by name only, other values after the name.
+    fn label(&self) -> String {
+        if self.secret {
+            format!("{}  {MASKED}", self.name)
+        } else {
+            let one_line: String = self
+                .value
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(60)
+                .collect();
+            format!("{}: {one_line}", self.name)
+        }
+    }
+}
+
+fn push_target(
+    out: &mut Vec<CopyTarget>,
+    name: &str,
+    value: Option<&str>,
+    secret: bool,
+) {
+    if let Some(value) = value.filter(|v| !v.is_empty()) {
+        out.push(CopyTarget::new(name, value, secret));
+    }
+}
+
+// Everything worth copying out of an item, in display order: its type's own
+// fields, every URL, the custom fields and the notes.
+fn copy_targets(detail: &DecryptedCipher) -> Vec<CopyTarget> {
+    let mut out = Vec::new();
     match &detail.data {
         DecryptedData::Login {
-            uris: Some(uris), ..
-        } => uris.first().map(|u| u.uri.clone()),
-        _ => None,
+            username,
+            password,
+            totp,
+            uris,
+            ..
+        } => {
+            push_target(&mut out, "Username", username.as_deref(), false);
+            push_target(&mut out, "Password", password.as_deref(), true);
+            if let Some(secret) = totp.as_deref().filter(|t| !t.is_empty()) {
+                out.push(CopyTarget {
+                    totp: true,
+                    ..CopyTarget::new("TOTP code", secret, true)
+                });
+            }
+            for (i, uri) in uris.iter().flatten().enumerate() {
+                if !uri.uri.is_empty() {
+                    out.push(CopyTarget::new(
+                        &format!("URI {}", i + 1),
+                        &uri.uri,
+                        false,
+                    ));
+                }
+            }
+        }
+        DecryptedData::Card {
+            cardholder_name,
+            number,
+            brand,
+            exp_month,
+            exp_year,
+            code,
+        } => {
+            push_target(
+                &mut out,
+                "Cardholder",
+                cardholder_name.as_deref(),
+                false,
+            );
+            push_target(&mut out, "Card number", number.as_deref(), true);
+            push_target(&mut out, "Brand", brand.as_deref(), false);
+            if exp_month.is_some() || exp_year.is_some() {
+                let m = exp_month.as_deref().unwrap_or("--");
+                let y = exp_year.as_deref().unwrap_or("----");
+                out.push(CopyTarget::new(
+                    "Expiry",
+                    &format!("{m}/{y}"),
+                    false,
+                ));
+            }
+            push_target(&mut out, "CVV", code.as_deref(), true);
+        }
+        DecryptedData::Identity {
+            title,
+            first_name,
+            middle_name,
+            last_name,
+            company,
+            address1,
+            address2,
+            address3,
+            city,
+            state,
+            postal_code,
+            country,
+            phone,
+            email,
+            ssn,
+            license_number,
+            passport_number,
+            username,
+        } => {
+            let name: Vec<&str> = [title, first_name, middle_name, last_name]
+                .into_iter()
+                .filter_map(|v| v.as_deref())
+                .filter(|v| !v.is_empty())
+                .collect();
+            if !name.is_empty() {
+                out.push(CopyTarget::new("Name", &name.join(" "), false));
+            }
+            push_target(&mut out, "Company", company.as_deref(), false);
+            push_target(&mut out, "Username", username.as_deref(), false);
+            push_target(&mut out, "Email", email.as_deref(), false);
+            push_target(&mut out, "Phone", phone.as_deref(), false);
+            push_target(&mut out, "Address 1", address1.as_deref(), false);
+            push_target(&mut out, "Address 2", address2.as_deref(), false);
+            push_target(&mut out, "Address 3", address3.as_deref(), false);
+            push_target(&mut out, "City", city.as_deref(), false);
+            push_target(&mut out, "State", state.as_deref(), false);
+            push_target(&mut out, "ZIP", postal_code.as_deref(), false);
+            push_target(&mut out, "Country", country.as_deref(), false);
+            push_target(&mut out, "SSN", ssn.as_deref(), true);
+            push_target(
+                &mut out,
+                "License number",
+                license_number.as_deref(),
+                true,
+            );
+            push_target(
+                &mut out,
+                "Passport number",
+                passport_number.as_deref(),
+                true,
+            );
+        }
+        DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
+        DecryptedData::SshKey {
+            public_key,
+            fingerprint,
+            private_key,
+        } => {
+            push_target(
+                &mut out,
+                "Private key",
+                private_key.as_deref(),
+                true,
+            );
+            push_target(&mut out, "Public key", public_key.as_deref(), false);
+            push_target(
+                &mut out,
+                "Fingerprint",
+                fingerprint.as_deref(),
+                false,
+            );
+        }
+    }
+    for field in &detail.fields {
+        let hidden = matches!(field.ty, Some(rbw::api::FieldType::Hidden));
+        let name = field
+            .name
+            .as_deref()
+            .filter(|n| !n.is_empty())
+            .unwrap_or("(unnamed)");
+        push_target(
+            &mut out,
+            &format!("Field {name}"),
+            field.value.as_deref(),
+            hidden,
+        );
+    }
+    push_target(&mut out, "Notes", detail.notes.as_deref(), true);
+    out
+}
+
+// One row of the password history picker: when it was replaced, and the
+// password itself only if secrets are revealed.
+fn history_label(
+    entry: &commands::DecryptedHistoryEntry,
+    reveal: bool,
+) -> String {
+    let when: String = entry
+        .last_used_date
+        .chars()
+        .take(19)
+        .map(|c| if c == 'T' { ' ' } else { c })
+        .collect();
+    if reveal {
+        format!("{when}  {}", entry.password)
+    } else {
+        format!("{when}  {MASKED}")
     }
 }
 
@@ -3721,8 +4865,11 @@ mod test {
     #[test]
     fn edit_form_ctrl_c_cancels() {
         let mut a = app_with_entries(1);
-        a.handle_key(key(KeyCode::Char('a'))); // start_add -> Mode::Edit
+        a.handle_key(key(KeyCode::Char('a'))); // start_add -> type picker
+        assert!(matches!(a.mode, Mode::Picker(_)));
+        a.handle_key(key(KeyCode::Enter)); // Login is the default
         assert!(matches!(a.mode, Mode::Edit(_)));
+        // Untouched, so there is nothing to confirm.
         a.handle_key(ctrl('c'));
         assert!(matches!(a.mode, Mode::Normal));
     }
@@ -4354,5 +5501,612 @@ mod test {
         let mut a = app_with_entries(3);
         a.mouse_select_list(99);
         assert_eq!(a.selected, 2);
+    }
+
+    // ---- fixtures for the tests below -----------------------------------
+
+    fn login_detail(
+        name: &str,
+        uris: &[&str],
+    ) -> crate::commands::DecryptedCipher {
+        detail_with(
+            name,
+            crate::commands::DecryptedData::Login {
+                username: Some("alice".to_string()),
+                password: Some("hunter2".to_string()),
+                totp: Some("JBSWY3DPEHPK3PXP".to_string()),
+                uris: Some(
+                    uris.iter()
+                        .map(|u| crate::commands::DecryptedUri {
+                            uri: (*u).to_string(),
+                            match_type: None,
+                        })
+                        .collect(),
+                ),
+                fido2_credentials: Vec::new(),
+            },
+        )
+    }
+
+    fn detail_with(
+        name: &str,
+        data: crate::commands::DecryptedData,
+    ) -> crate::commands::DecryptedCipher {
+        crate::commands::DecryptedCipher {
+            id: "entry-0".to_string(),
+            folder: None,
+            name: name.to_string(),
+            data,
+            fields: vec![crate::commands::DecryptedField {
+                name: Some("pin".to_string()),
+                value: Some("1234".to_string()),
+                ty: Some(rbw::api::FieldType::Hidden),
+                linked_id: None,
+            }],
+            notes: Some("a note".to_string()),
+            history: vec![crate::commands::DecryptedHistoryEntry {
+                last_used_date: "2024-05-06T07:08:09.123Z".to_string(),
+                password: "old-pass".to_string(),
+            }],
+            attachments: Vec::new(),
+            attachment_metadata: crate::commands::AttachmentMetadata {
+                attachment_count: 0,
+            },
+            archived: false,
+            deleted: false,
+            account: None,
+            revision_date: None,
+        }
+    }
+
+    fn app_with_detail(detail: crate::commands::DecryptedCipher) -> App {
+        let mut a = app_with_entries(1);
+        a.detail_cache.insert((0, "entry-0".to_string()), detail);
+        a
+    }
+
+    fn type_text(a: &mut App, text: &str) {
+        for c in text.chars() {
+            a.handle_key(key(KeyCode::Char(c)));
+        }
+    }
+
+    // ---- add forms for every item type ---------------------------------
+
+    #[test]
+    fn add_offers_every_item_type_and_each_form_round_trips() {
+        use super::{EditableData, NewItemKind};
+        for (i, kind) in NewItemKind::ALL.into_iter().enumerate() {
+            let mut a = app_with_entries(1);
+            a.handle_key(key(KeyCode::Char('a')));
+            for _ in 0..i {
+                a.handle_key(key(KeyCode::Down));
+            }
+            a.handle_key(key(KeyCode::Enter));
+            let Mode::Edit(form) = &mut a.mode else {
+                panic!("{kind:?}: expected the add form");
+            };
+            assert!(form.title.contains(kind.label()));
+            let edited = form.rebuild_editable();
+            let same_type = matches!(
+                (kind, &edited.data),
+                (NewItemKind::Login, EditableData::Login { .. })
+                    | (NewItemKind::Card, EditableData::Card { .. })
+                    | (NewItemKind::Identity, EditableData::Identity { .. })
+                    | (NewItemKind::SecureNote, EditableData::SecureNote)
+                    | (NewItemKind::SshKey, EditableData::SshKey { .. })
+            );
+            assert!(same_type, "{kind:?}: wrong item type");
+        }
+    }
+
+    #[test]
+    fn identity_and_ssh_forms_write_their_fields_back() {
+        use super::{EditForm, EditableData, FieldKind, NewItemKind};
+        let mut form = EditForm::new(
+            "t".to_string(),
+            None,
+            0,
+            NewItemKind::Identity.blank(),
+        );
+        for (kind, value) in [
+            (FieldKind::Name, "Home"),
+            (FieldKind::Address2, "Floor 2"),
+            (FieldKind::Address3, "Door 3"),
+            (FieldKind::Ssn, "123-45"),
+            (FieldKind::Username, "bob"),
+        ] {
+            let field =
+                form.fields.iter_mut().find(|f| f.kind == kind).unwrap();
+            field.input.set_value(value);
+        }
+        let edited = form.rebuild_editable();
+        assert_eq!(edited.name, "Home");
+        let EditableData::Identity {
+            address2,
+            address3,
+            ssn,
+            username,
+            ..
+        } = edited.data
+        else {
+            panic!("identity expected");
+        };
+        assert_eq!(address2.as_deref(), Some("Floor 2"));
+        assert_eq!(address3.as_deref(), Some("Door 3"));
+        assert_eq!(ssn.as_deref(), Some("123-45"));
+        assert_eq!(username.as_deref(), Some("bob"));
+
+        let mut form = EditForm::new(
+            "t".to_string(),
+            None,
+            0,
+            NewItemKind::SshKey.blank(),
+        );
+        let field = form
+            .fields
+            .iter_mut()
+            .find(|f| f.kind == FieldKind::SshPrivateKey)
+            .unwrap();
+        assert!(field.secret && field.multiline);
+        field.input.set_value("-----BEGIN-----\nabc\n-----END-----");
+        let edited = form.rebuild_editable();
+        let EditableData::SshKey { private_key, .. } = edited.data else {
+            panic!("ssh key expected");
+        };
+        assert_eq!(
+            private_key.as_deref(),
+            Some("-----BEGIN-----\nabc\n-----END-----")
+        );
+    }
+
+    #[test]
+    fn notes_with_line_breaks_are_editable_and_survive() {
+        use super::{EditForm, FieldKind, NewItemKind};
+        let mut base = NewItemKind::SecureNote.blank();
+        base.notes = Some("one\ntwo".to_string());
+        let form =
+            EditForm::new("t".to_string(), Some("id".to_string()), 0, base);
+        let notes = form
+            .fields
+            .iter()
+            .find(|f| f.kind == FieldKind::Notes)
+            .unwrap();
+        assert_eq!(notes.input.value(), "one\ntwo");
+        assert_eq!(
+            form.rebuild_editable().notes.as_deref(),
+            Some("one\ntwo")
+        );
+        assert!(!form.is_dirty());
+    }
+
+    #[test]
+    fn alt_enter_adds_a_line_break_only_in_multiline_fields() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Down)); // Secure note
+        a.handle_key(key(KeyCode::Enter));
+        // Fields: Name, Folder, Notes.
+        type_text(&mut a, "n");
+        a.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
+        a.handle_key(key(KeyCode::Tab));
+        a.handle_key(key(KeyCode::Tab));
+        type_text(&mut a, "x");
+        a.handle_key(ctrl('j'));
+        type_text(&mut a, "y");
+        let Mode::Edit(form) = &a.mode else {
+            panic!("expected the form");
+        };
+        assert_eq!(form.fields[0].input.value(), "n");
+        assert_eq!(form.fields[2].input.value(), "x\ny");
+    }
+
+    // ---- unsaved changes ------------------------------------------------
+
+    #[test]
+    fn esc_on_a_changed_form_asks_before_discarding() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Enter));
+        type_text(&mut a, "work");
+
+        a.handle_key(key(KeyCode::Esc));
+        assert!(matches!(a.mode, Mode::ConfirmDiscard(_)));
+        // Anything but `y` goes back to the form, edits intact.
+        a.handle_key(key(KeyCode::Enter));
+        let Mode::Edit(form) = &a.mode else {
+            panic!("expected the form again");
+        };
+        assert_eq!(form.fields[0].input.value(), "work");
+
+        a.handle_key(ctrl('c'));
+        assert!(matches!(a.mode, Mode::ConfirmDiscard(_)));
+        a.handle_key(key(KeyCode::Char('y')));
+        assert!(matches!(a.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn locking_keeps_non_secret_edits_and_drops_secrets() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Enter));
+        type_text(&mut a, "work"); // Name
+        a.handle_key(key(KeyCode::Tab));
+        type_text(&mut a, "bob"); // Username
+        a.handle_key(key(KeyCode::Tab));
+        type_text(&mut a, "s3cret"); // Password
+
+        a.handle_agent_locked("default".to_string());
+        assert!(matches!(&a.mode, Mode::LockedPrompt(_)));
+        let parked = a.parked_form.as_ref().expect("form was parked");
+        assert!(parked.secret_edits_lost);
+        assert!(parked.values.iter().all(|(_, v)| v != "s3cret"));
+        assert!(parked.values.iter().any(|(_, v)| v == "work"));
+
+        // After the unlock the form is back, minus its secret.
+        a.mode = Mode::Normal;
+        a.restore_parked_form();
+        let Mode::Edit(form) = &a.mode else {
+            panic!("form restored");
+        };
+        assert_eq!(form.fields[0].input.value(), "work");
+        assert_eq!(form.fields[1].input.value(), "bob");
+        assert_eq!(form.fields[2].input.value(), "");
+        assert!(form.is_dirty());
+        assert!(a.status.as_ref().is_some_and(|s| s.text.contains("secret")));
+    }
+
+    #[test]
+    fn screen_lock_parks_the_form_too_and_an_untouched_one_is_dropped() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Enter));
+        a.show_screen_locked("default".to_string());
+        assert!(a.parked_form.is_none());
+        assert!(matches!(&a.mode, Mode::ScreenLocked(_)));
+
+        a.mode = Mode::Normal;
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Enter));
+        type_text(&mut a, "x");
+        a.show_screen_locked("default".to_string());
+        assert!(a.parked_form.is_some());
+    }
+
+    // ---- delete / restore / trash ----------------------------------------
+
+    #[test]
+    fn delete_needs_an_explicit_y_not_enter() {
+        let mut a = app_with_entries(1);
+        a.mode = Mode::ConfirmDelete;
+        a.handle_key(key(KeyCode::Enter));
+        assert!(matches!(a.mode, Mode::Normal));
+        assert!(a.status.is_none(), "Enter must not have deleted anything");
+
+        a.mode = Mode::ConfirmDelete;
+        a.handle_key(key(KeyCode::Char('n')));
+        assert!(matches!(a.mode, Mode::Normal));
+        assert!(a.status.is_none());
+
+        // `y` goes ahead (and fails here for lack of a server).
+        a.mode = Mode::ConfirmDelete;
+        a.handle_key(key(KeyCode::Char('y')));
+        assert!(matches!(a.mode, Mode::Normal));
+        assert!(a.status.is_some());
+    }
+
+    #[test]
+    fn trash_filter_cycles_and_restore_refuses_a_live_item() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('T')));
+        assert_eq!(a.trash_filter, TrashFilter::Only);
+        a.handle_key(key(KeyCode::Char('T')));
+        assert_eq!(a.trash_filter, TrashFilter::Include);
+        a.handle_key(key(KeyCode::Char('T')));
+        assert_eq!(a.trash_filter, TrashFilter::Hide);
+
+        a.handle_key(key(KeyCode::Char('R')));
+        assert!(a
+            .status
+            .as_ref()
+            .is_some_and(|s| s.text.contains("trashed")));
+    }
+
+    // ---- selection / scrolling ---------------------------------------------
+
+    #[test]
+    fn losing_the_selected_entry_resets_the_detail_scroll() {
+        let mut a = app_with_entries(3);
+        a.select(1);
+        a.detail_scroll = 7;
+        a.restore_selection(Some((0, "entry-1".to_string())));
+        assert_eq!(a.detail_scroll, 7);
+        a.restore_selection(Some((0, "entry-gone".to_string())));
+        assert_eq!(a.detail_scroll, 0);
+        a.detail_scroll = 3;
+        a.restore_selection(None);
+        assert_eq!(a.detail_scroll, 0);
+    }
+
+    #[test]
+    fn help_scrolls_and_any_other_key_closes_it() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('?')));
+        assert!(matches!(a.mode, Mode::Help));
+        a.help_max_scroll.set(5);
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Char('j')));
+        assert_eq!(a.help_scroll, 2);
+        a.handle_key(key(KeyCode::PageDown));
+        assert_eq!(a.help_scroll, 5);
+        a.handle_key(key(KeyCode::Up));
+        assert_eq!(a.help_scroll, 4);
+        a.handle_key(key(KeyCode::Home));
+        assert_eq!(a.help_scroll, 0);
+        a.handle_key(key(KeyCode::End));
+        assert_eq!(a.help_scroll, 5);
+        a.handle_key(key(KeyCode::Esc));
+        assert!(matches!(a.mode, Mode::Normal));
+        assert_eq!(a.help_scroll, 0);
+    }
+
+    // ---- agent lock polling / cache expiry -----------------------------------
+
+    #[test]
+    fn every_account_is_polled_current_first() {
+        let vault = |name: &str| crate::commands::TuiVault {
+            account: name.to_string(),
+            db: rbw::db::Db::new(),
+            search: Vec::new(),
+        };
+        let mut a = App::with_keymap(
+            crate::commands::TuiOpen {
+                vaults: vec![vault("one"), vault("two"), vault("three")],
+                locked: Vec::new(),
+                multi: true,
+            },
+            None,
+            Keymap::resolve(&std::collections::HashMap::new()),
+            ArchivedFilter::Hide,
+            TrashFilter::Hide,
+            None,
+        );
+        assert_eq!(a.accounts_to_poll(), ["one", "two", "three"]);
+        // One already known to be locked is left out.
+        a.locked.push("two".to_string());
+        assert_eq!(a.accounts_to_poll(), ["one", "three"]);
+    }
+
+    #[test]
+    fn idle_details_expire_and_recent_ones_stay() {
+        let mut a = app_with_entries(1);
+        let key = (0, "entry-0".to_string());
+        a.detail_cache
+            .insert(key.clone(), login_detail("n", &["https://a.example"]));
+        let now = std::time::Instant::now();
+        a.detail_stamp.insert(key.clone(), now);
+
+        a.expire_detail_cache_at(now, std::time::Duration::from_secs(300));
+        assert!(a.detail_cache.contains_key(&key));
+
+        a.expire_detail_cache_at(
+            now + std::time::Duration::from_secs(301),
+            std::time::Duration::from_secs(300),
+        );
+        assert!(a.detail_cache.is_empty());
+        assert!(a.detail_stamp.is_empty());
+    }
+
+    #[test]
+    fn an_expired_detail_is_decrypted_again_on_the_next_key() {
+        let mut a = app_with_detail(login_detail("n", &[]));
+        let now = std::time::Instant::now();
+        a.detail_stamp.insert((0, "entry-0".to_string()), now);
+        a.expire_detail_cache_at(now, std::time::Duration::ZERO);
+        assert!(a.current_detail().is_none());
+        // No agent here, so decrypting fails; the point is that a key press
+        // tries (and reports it).
+        a.handle_key(key(KeyCode::Char('j')));
+        assert!(a.status.is_some());
+    }
+
+    // ---- copy-field picker / URLs / history ----------------------------------
+
+    #[test]
+    fn copy_targets_cover_every_value_of_each_item_type() {
+        use super::copy_targets;
+        use crate::commands::DecryptedData;
+        let login = copy_targets(&login_detail(
+            "n",
+            &["https://a.example", "", "https://b.example"],
+        ));
+        let names: Vec<&str> =
+            login.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Username",
+                "Password",
+                "TOTP code",
+                "URI 1",
+                "URI 3",
+                "Field pin",
+                "Notes"
+            ]
+        );
+        assert!(login.iter().find(|t| t.name == "TOTP code").unwrap().totp);
+        assert!(login.iter().find(|t| t.name == "Password").unwrap().secret);
+        assert!(!login.iter().find(|t| t.name == "URI 3").unwrap().secret);
+
+        let card = copy_targets(&detail_with(
+            "c",
+            DecryptedData::Card {
+                cardholder_name: Some("A B".to_string()),
+                number: Some("4111".to_string()),
+                brand: None,
+                exp_month: Some("04".to_string()),
+                exp_year: Some("2030".to_string()),
+                code: Some("123".to_string()),
+            },
+        ));
+        let by_name = |n: &str| card.iter().find(|t| t.name == n);
+        assert_eq!(by_name("Card number").unwrap().value, "4111");
+        assert!(by_name("Card number").unwrap().secret);
+        assert_eq!(by_name("CVV").unwrap().value, "123");
+        assert_eq!(by_name("Expiry").unwrap().value, "04/2030");
+        assert!(by_name("Brand").is_none());
+
+        let ssh = copy_targets(&detail_with(
+            "k",
+            DecryptedData::SshKey {
+                public_key: Some("ssh-ed25519 AAA".to_string()),
+                fingerprint: Some("SHA256:xyz".to_string()),
+                private_key: Some("PRIVATE".to_string()),
+            },
+        ));
+        let names: Vec<&str> = ssh.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(&names[..3], ["Private key", "Public key", "Fingerprint"]);
+    }
+
+    #[test]
+    fn picker_rows_never_show_a_secret_value() {
+        use super::copy_targets;
+        let rows: Vec<String> = copy_targets(&login_detail("n", &[]))
+            .iter()
+            .map(super::CopyTarget::label)
+            .collect();
+        let all = rows.join("\n");
+        assert!(!all.contains("hunter2"));
+        assert!(!all.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!all.contains("1234"));
+        assert!(all.contains("Username: alice"));
+    }
+
+    #[test]
+    fn c_opens_the_copy_picker_and_esc_closes_it() {
+        let mut a = app_with_detail(login_detail("n", &[]));
+        a.handle_key(key(KeyCode::Char('c')));
+        let Mode::Picker(view) = &a.mode else {
+            panic!("expected the copy picker");
+        };
+        assert!(view.rows().count() > 3);
+        a.handle_key(key(KeyCode::Esc));
+        assert!(matches!(a.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn several_urls_open_a_picker_and_one_does_not() {
+        let mut a = app_with_detail(login_detail(
+            "n",
+            &["https://a.example", "https://b.example"],
+        ));
+        assert_eq!(a.current_uris().len(), 2);
+        a.handle_key(key(KeyCode::Char('o')));
+        let Mode::Picker(view) = &a.mode else {
+            panic!("expected the URL picker");
+        };
+        assert_eq!(view.rows().count(), 2);
+
+        // No URL at all: just a message.
+        let mut a = app_with_detail(login_detail("n", &[]));
+        a.handle_key(key(KeyCode::Char('o')));
+        assert!(matches!(a.mode, Mode::Normal));
+        assert!(a.status.is_some());
+    }
+
+    #[test]
+    fn history_rows_hide_the_password_unless_revealed() {
+        use super::history_label;
+        let entry = crate::commands::DecryptedHistoryEntry {
+            last_used_date: "2024-05-06T07:08:09.123Z".to_string(),
+            password: "old-pass".to_string(),
+        };
+        let hidden = history_label(&entry, false);
+        assert!(hidden.starts_with("2024-05-06 07:08:09"));
+        assert!(!hidden.contains("old-pass"));
+        assert!(history_label(&entry, true).contains("old-pass"));
+
+        let mut a = app_with_detail(login_detail("n", &[]));
+        a.handle_key(key(KeyCode::Char('H')));
+        assert!(matches!(a.mode, Mode::Picker(_)));
+    }
+
+    #[test]
+    fn m_opens_the_folder_picker() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('m')));
+        assert!(matches!(a.mode, Mode::Picker(_)));
+    }
+
+    // ---- password generation ---------------------------------------------------
+
+    #[test]
+    fn generated_passwords_follow_the_configured_policy() {
+        use super::generated_password;
+        let policy = rbw::config::PasswordGenPolicy {
+            length: Some(31),
+            only_numbers: true,
+            ..rbw::config::PasswordGenPolicy::default()
+        };
+        let password = generated_password(&policy);
+        assert_eq!(password.len(), 31);
+        assert!(password.chars().all(|c| c.is_ascii_digit()));
+        assert_eq!(
+            generated_password(&rbw::config::PasswordGenPolicy {
+                length: Some(12),
+                ..rbw::config::PasswordGenPolicy::default()
+            })
+            .len(),
+            12
+        );
+    }
+
+    #[test]
+    fn ctrl_g_only_fills_the_password_field() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Enter));
+        // On Name: refused.
+        a.handle_key(ctrl('g'));
+        let Mode::Edit(form) = &a.mode else {
+            panic!("form");
+        };
+        assert!(form.fields[0].input.is_empty());
+        // On Password: filled.
+        a.handle_key(key(KeyCode::Tab));
+        a.handle_key(key(KeyCode::Tab));
+        a.handle_key(ctrl('g'));
+        let Mode::Edit(form) = &a.mode else {
+            panic!("form");
+        };
+        assert!(!form.fields[2].input.is_empty());
+    }
+
+    // ---- paste ----------------------------------------------------------------------
+
+    #[test]
+    fn paste_never_presses_enter_and_keeps_line_breaks_only_where_allowed() {
+        let mut a = app();
+        assert!(matches!(a.mode, Mode::Search));
+        a.handle_paste("foo\nbar");
+        assert_eq!(a.filter.value(), "foo bar");
+
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('a')));
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Down));
+        a.handle_key(key(KeyCode::Enter)); // Secure note: Name, Folder, Notes
+        a.handle_paste("one\ntwo");
+        a.handle_key(key(KeyCode::Tab));
+        a.handle_key(key(KeyCode::Tab));
+        a.handle_paste("l1\r\nl2");
+        let Mode::Edit(form) = &a.mode else {
+            panic!("form");
+        };
+        assert_eq!(form.fields[0].input.value(), "one two");
+        assert_eq!(form.fields[2].input.value(), "l1\nl2");
     }
 }

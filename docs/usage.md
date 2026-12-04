@@ -65,6 +65,28 @@ timeout configured by `tui.lockTimeout` or overridden with
 `--screen-lock-timeout`. Press Enter or `y` on the lock screen to re-enter the
 master password; press `q` to quit.
 
+TUI keys for items (all rebindable under `tui.keys`, see
+[configuration.md](configuration.md); `?` shows the full list):
+
+* `a` adds an item: pick login, card, identity, secure note or SSH key, then
+  fill the form. In a form, Tab/Shift-Tab move between fields, Ctrl-G
+  generates a password with the configured policy, and Alt-Enter or Ctrl-J
+  inserts a line break in the multi-line notes field (a bracketed paste works
+  too). Esc or Ctrl-C on a changed form asks before discarding it; an agent
+  or screen lock keeps your non-secret edits and restores the form after
+  unlock (secret fields are cleared).
+* `c` opens a picker with every field of the item (card number, CVV, SSH
+  keys, fingerprint, custom fields, notes, each URL) to copy; `o` opens a URL
+  (a picker when there are several); `H` shows the password history and
+  copies an old password.
+* `m` moves the item to another or a new folder.
+* `d` deletes after an explicit `y` (anything else cancels). `T` cycles the
+  list between hiding, showing only and including trashed items, and `R`
+  restores the selected trashed item.
+* Long text in the search bar, forms and prompts scrolls horizontally; forms
+  taller than the terminal and the help overlay scroll vertically.
+* Downloading an attachment never overwrites an existing file.
+
 Destructive commands (`rbw remove`, `rbw attachment rm`, `rbw collection
 delete`, and `rbw purge`/`rbw panic`) ask for confirmation before making changes when
 stdin is a terminal; pass `-y`/`--yes` to skip the prompt. When stdin is not a

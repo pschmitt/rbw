@@ -23,7 +23,10 @@ The main sections are:
 * `pinentry`: `command` selects the pinentry executable and `timeout` sets
   its input timeout.
 * `tui`: `lockTimeout` controls inactivity locking and `keys` contains
-  camelCase action names such as `forceQuit` and `copyPassword`.
+  camelCase action names such as `forceQuit` and `copyPassword`. Newer
+  actions and their default keys: `copyField` (`c`, pick any field to copy),
+  `showHistory` (`H`, password history), `moveToFolder` (`m`), `restore`
+  (`R`, bring back a trashed item) and `cycleTrashFilter` (`T`).
 * `hide`: `archived` and `trashed` control default list/search visibility.
 * `termux.keyAlias`: the default Android Keystore alias; the
   `RBW_TERMUX_KEY_ALIAS` environment variable overrides it.

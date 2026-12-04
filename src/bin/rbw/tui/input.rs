@@ -4,20 +4,119 @@
 // crate.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use unicode_width::UnicodeWidthStr as _;
+use std::cell::Cell;
+use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
+use zeroize::Zeroize as _;
 
 #[derive(Clone, Default)]
 pub struct Input {
     value: String,
     // Cursor position measured in characters (not bytes), in `0..=char_len`.
     cursor: usize,
+    // First visible terminal cell of the text when it is wider than the
+    // field; kept between frames by `view` so the text only scrolls when the
+    // cursor reaches an edge.
+    scroll: Cell<usize>,
 }
+
+// What stands in for a line break in a single-line view of the text.
+const NEWLINE_GLYPH: char = '\u{21b5}';
 
 impl Input {
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
         let cursor = value.chars().count();
-        Self { value, cursor }
+        Self {
+            value,
+            cursor,
+            scroll: Cell::new(0),
+        }
+    }
+
+    // Replaces the text, leaving the cursor at its end.
+    pub fn set_value(&mut self, value: impl Into<String>) {
+        self.wipe();
+        self.value = value.into();
+        self.cursor = self.char_len();
+        self.scroll.set(0);
+    }
+
+    // Overwrites the text in memory before dropping it (for secrets).
+    pub fn wipe(&mut self) {
+        self.value.zeroize();
+        self.cursor = 0;
+        self.scroll.set(0);
+    }
+
+    // Inserts a line break at the cursor (multi-line fields such as notes).
+    pub fn insert_newline(&mut self) {
+        self.insert('\n');
+    }
+
+    // Inserts pasted text at the cursor. Line breaks are kept as such;
+    // other control characters are dropped.
+    pub fn insert_str(&mut self, text: &str) {
+        for c in text.chars() {
+            match c {
+                '\r' => {}
+                '\n' => self.insert('\n'),
+                c if c.is_control() => {}
+                c => self.insert(c),
+            }
+        }
+    }
+
+    // The text for single-line display: line breaks shown as a glyph.
+    pub fn display_value(&self) -> String {
+        self.value
+            .chars()
+            .map(|c| if c == '\n' { NEWLINE_GLYPH } else { c })
+            .collect()
+    }
+
+    // The part of the text that fits in `width` terminal cells, scrolled so
+    // the cursor stays visible, and the cursor's column inside that part.
+    // The scroll offset persists between calls, so the text does not shift
+    // while the cursor moves within the visible part.
+    pub fn view(&self, width: usize) -> (String, usize) {
+        let width = width.max(1);
+        let shown = self.display_value();
+        let cursor = self.cursor_display_col();
+        let total = shown.width();
+        let mut offset = self.scroll.get();
+        if cursor < offset {
+            offset = cursor;
+        }
+        if cursor >= offset + width {
+            offset = cursor + 1 - width;
+        }
+        if total < width {
+            offset = 0;
+        }
+        self.scroll.set(offset);
+
+        let mut out = String::new();
+        let mut used = 0;
+        let mut col = 0;
+        for c in shown.chars() {
+            let w = c.width().unwrap_or(0);
+            let start = col;
+            col += w;
+            if start < offset {
+                // Partially hidden wide character: pad instead of cutting.
+                if col > offset {
+                    out.push(' ');
+                    used += col - offset;
+                }
+                continue;
+            }
+            if used + w > width {
+                break;
+            }
+            out.push(c);
+            used += w;
+        }
+        (out, cursor - offset)
     }
 
     pub fn value(&self) -> &str {
@@ -31,6 +130,7 @@ impl Input {
     pub fn clear(&mut self) {
         self.value.clear();
         self.cursor = 0;
+        self.scroll.set(0);
     }
 
     // Display width (in terminal cells) of the text preceding the cursor, used
@@ -39,6 +139,7 @@ impl Input {
         self.value
             .chars()
             .take(self.cursor)
+            .map(|c| if c == '\n' { NEWLINE_GLYPH } else { c })
             .collect::<String>()
             .width()
     }
@@ -166,6 +267,69 @@ mod test {
         press(&mut input, KeyCode::End);
         ctrl(&mut input, 'w');
         assert_eq!(input.value(), "hello ");
+    }
+
+    #[test]
+    fn view_scrolls_to_keep_the_cursor_visible() {
+        let mut input = Input::new("0123456789");
+        // Cursor at the end of text wider than the field: the tail shows.
+        let (text, col) = input.view(5);
+        assert_eq!(text, "6789");
+        assert_eq!(col, 4);
+
+        // Moving left inside the visible part does not shift the text.
+        press(&mut input, KeyCode::Left);
+        press(&mut input, KeyCode::Left);
+        let (text, col) = input.view(5);
+        assert_eq!(text, "6789");
+        assert_eq!(col, 2);
+
+        // Moving past the left edge scrolls just far enough.
+        for _ in 0..4 {
+            press(&mut input, KeyCode::Left);
+        }
+        let (text, col) = input.view(5);
+        assert_eq!(text, "45678");
+        assert_eq!(col, 0);
+
+        // Text that fits is never scrolled.
+        press(&mut input, KeyCode::Home);
+        let (text, col) = input.view(20);
+        assert_eq!(text, "0123456789");
+        assert_eq!(col, 0);
+    }
+
+    #[test]
+    fn view_never_exceeds_the_width_with_wide_characters() {
+        let mut input =
+            Input::new("\u{4f60}\u{597d}\u{4e16}\u{754c}\u{4f60}\u{597d}");
+        for width in 1..8 {
+            let (text, col) = input.view(width);
+            assert!(
+                unicode_width::UnicodeWidthStr::width(text.as_str()) <= width
+            );
+            assert!(col <= width);
+            press(&mut input, KeyCode::Left);
+        }
+    }
+
+    #[test]
+    fn newlines_display_as_a_glyph_and_paste_keeps_them() {
+        let mut input = Input::default();
+        input.insert_str("a\r\nb\x07c");
+        assert_eq!(input.value(), "a\nbc");
+        assert_eq!(input.display_value(), "a\u{21b5}bc");
+        assert_eq!(input.cursor_display_col(), 4);
+        input.insert_newline();
+        assert_eq!(input.value(), "a\nbc\n");
+    }
+
+    #[test]
+    fn wipe_empties_the_text() {
+        let mut input = Input::new("secret");
+        input.wipe();
+        assert!(input.is_empty());
+        assert_eq!(input.cursor_display_col(), 0);
     }
 
     #[test]
