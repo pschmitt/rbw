@@ -552,7 +552,9 @@ in
         message = "services.rbw.backups: jobs must not share or nest directories (${lib.concatStringsSep "; " overlappingBackups})";
       }
       {
-        assertion = !mirror.enable || lib.all (job: !(pathWithin job.path mirrorStateDir)) (lib.attrValues enabledBackups);
+        assertion =
+          !mirror.enable
+          || lib.all (job: !(pathWithin job.path mirrorStateDir)) (lib.attrValues enabledBackups);
         message = "services.rbw.backups.<name>.path must not be inside the mirror's state directory ${mirrorStateDir}";
       }
       {
