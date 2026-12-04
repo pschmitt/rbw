@@ -409,13 +409,13 @@ const versionBefore = (a, b) => {
 };
 // The host predates what it talks to: an agent it cannot use that is newer
 // than the host (it replaces older ones itself), or this extension from a
-// newer minor. Both come from an upgrade the host process outlived.
+// newer release, patch releases included. Both come from an upgrade the host
+// process outlived.
 function hostOutdated(status) {
   const host = status?.hostVersion;
   if (!host) return false;
   if (status.staleAgent && versionBefore(host, status.staleAgent)) return true;
-  const [major, minor] = versionParts(api.runtime.getManifest()?.version);
-  return versionBefore(host, `${major}.${minor}.0`);
+  return versionBefore(host, api.runtime.getManifest()?.version);
 }
 // Start a fresh host at most once per outdated version and ten minutes: if
 // the manifest still points to the old rbw-browser, a new port won't help,
