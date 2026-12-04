@@ -19,6 +19,13 @@
       ],
       "enabled": false,
       "description": "reqwest 0.13's rustls backend unconditionally pulls in aws-lc-rs, which fails to link against musl (undefined reference to __isoc23_sscanf/__isoc23_strtol). Re-enable once aws-lc-rs's musl support improves or reqwest offers a non-aws-lc-rs rustls backend again."
+    },
+    {
+      "matchPackageNames": [
+        "pschmitt/ci-workflows"
+      ],
+      "pinDigests": false,
+      "description": "The shared reusable workflows (signing, pinning, the release script) are first-party and deliberately track main, like in the other repositories that use them."
     }
   ],
   "nix": {
