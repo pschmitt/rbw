@@ -6,12 +6,17 @@
   ],
   "extends": [
     "config:recommended",
-    ":semanticCommits"
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
   ],
   "packageRules": [
     {
-      "matchPackageNames": ["reqwest"],
-      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "reqwest"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "enabled": false,
       "description": "reqwest 0.13's rustls backend unconditionally pulls in aws-lc-rs, which fails to link against musl (undefined reference to __isoc23_sscanf/__isoc23_strtol). Re-enable once aws-lc-rs's musl support improves or reqwest offers a non-aws-lc-rs rustls backend again."
     }
@@ -37,6 +42,18 @@
       ],
       "datasourceTemplate": "npm",
       "depNameTemplate": "web-ext"
+    },
+    {
+      "customType": "regex",
+      "description": "pytest-homeassistant-custom-component, which pins the Home Assistant core the integration is tested against",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/test\\.yaml$/"
+      ],
+      "matchStrings": [
+        "pytest-homeassistant-custom-component==(?<currentValue>[0-9.]+)"
+      ],
+      "datasourceTemplate": "pypi",
+      "depNameTemplate": "pytest-homeassistant-custom-component"
     }
   ]
 }

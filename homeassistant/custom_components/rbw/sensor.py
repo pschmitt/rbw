@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import RbwConfigEntry
 from .const import DOMAIN
 
 PARALLEL_UPDATES = 0
@@ -14,7 +14,7 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: RbwConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Remove per-account and version sensors now represented elsewhere."""

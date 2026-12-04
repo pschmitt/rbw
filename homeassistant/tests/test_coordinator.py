@@ -19,6 +19,10 @@ sys.modules[API_SPEC.name] = api
 API_SPEC.loader.exec_module(api)
 
 
+class FakeUpdateFailed(Exception):
+    pass
+
+
 class FakeDataUpdateCoordinator:
     def __class_getitem__(cls, item: object) -> type[FakeDataUpdateCoordinator]:
         return cls
@@ -59,6 +63,7 @@ def load_coordinator(issue_calls: list[tuple[object, ...]]) -> types.ModuleType:
     )
     update_coordinator = types.ModuleType("homeassistant.helpers.update_coordinator")
     update_coordinator.DataUpdateCoordinator = FakeDataUpdateCoordinator
+    update_coordinator.UpdateFailed = FakeUpdateFailed
 
     modules = {
         "rbw_coordinator_test": package,
@@ -163,7 +168,7 @@ class RbwStatusCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(secret_message, "\n".join(logs.output))
         self.assertNotIn(secret_message, repr(issue_calls))
 
-    async def test_transport_failure_is_disconnected_and_retried_on_interval(self) -> None:
+    async def test_transport_failure_fails_the_update_and_is_retried_on_interval(self) -> None:
         issue_calls: list[tuple[object, ...]] = []
         module = load_coordinator(issue_calls)
         client = FakeClient(api.RbwApiError("connection_error", "safe", retryable=True))
@@ -173,13 +178,32 @@ class RbwStatusCoordinatorTests(unittest.IsolatedAsyncioTestCase):
             client,
         )
 
-        result = await coordinator._async_update_data()
+        with self.assertRaises(FakeUpdateFailed):
+            await coordinator._async_update_data()
 
-        self.assertFalse(result.connected)
-        self.assertEqual(result.account_status("personal"), "unavailable")
-        self.assertIsNone(result.account_locked("personal"))
         self.assertEqual(issue_calls[0][0], "create")
         self.assertEqual(issue_calls[0][4]["translation_key"], "status_unavailable")
+
+    async def test_only_the_current_failure_keeps_its_issue(self) -> None:
+        issue_calls: list[tuple[object, ...]] = []
+        module = load_coordinator(issue_calls)
+        client = FakeClient(
+            api.RbwApiError("tls_error", "safe", retryable=False, authentication_error=True)
+        )
+        coordinator = module.RbwStatusCoordinator(
+            SimpleNamespace(), SimpleNamespace(entry_id="entry"), client
+        )
+
+        with self.assertRaises(FakeUpdateFailed):
+            await coordinator._async_update_data()
+
+        created = [call[3] for call in issue_calls if call[0] == "create"]
+        deleted = {call[3] for call in issue_calls if call[0] == "delete"}
+        self.assertEqual(created, ["client_certificate_entry"])
+        self.assertTrue(created[0].startswith("client_certificate"))
+        self.assertEqual(
+            deleted, {"status_permission_required_entry", "status_unavailable_entry"}
+        )
 
     async def test_success_clears_status_issues_and_returns_only_safe_metadata(self) -> None:
         issue_calls: list[tuple[object, ...]] = []

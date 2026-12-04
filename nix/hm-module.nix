@@ -258,6 +258,44 @@ let
                 default = null;
                 description = "Native desktop Secret Service unlock over D-Bus; requires a Secret Service provider and optionally the fprintd service.";
               };
+              # See `FileUnlock` in `src/config.rs`.
+              files = mkOption {
+                type = types.nullOr (
+                  types.submodule {
+                    options = {
+                      passwordFile = mkOption {
+                        type = types.str;
+                        example = "\${CREDENTIALS_DIRECTORY}/password";
+                        description = "File holding the master password (trailing line breaks are dropped).";
+                      };
+                      totpSecretFile = mkOption {
+                        type = types.nullOr types.str;
+                        default = null;
+                        description = "File holding the TOTP secret; a fresh code is generated for each login.";
+                      };
+                      clientIdFile = mkOption {
+                        type = types.nullOr types.str;
+                        default = null;
+                        description = "File holding the personal API key's client id, for the first login to bitwarden.com (`rbw register`).";
+                      };
+                      clientSecretFile = mkOption {
+                        type = types.nullOr types.str;
+                        default = null;
+                        description = "File holding the personal API key's client secret.";
+                      };
+                    };
+                  }
+                );
+                default = null;
+                description = ''
+                  Unattended unlock from files, such as systemd credentials.
+                  A leading `$CREDENTIALS_DIRECTORY` (or
+                  `''${CREDENTIALS_DIRECTORY}`) in a path is replaced with
+                  that environment variable. Paths are strings, so a secret
+                  never enters the Nix store. Mirrors `FileUnlock` in
+                  `src/config.rs`.
+                '';
+              };
               termux = mkOption {
                 type = types.nullOr (
                   types.submodule {
@@ -444,7 +482,7 @@ let
               '';
             };
             lockTimeout = mkOption {
-              type = types.ints.unsigned;
+              type = types.ints.positive;
               default = 3600;
               description = ''
                 Seconds to keep master keys in memory before requiring the

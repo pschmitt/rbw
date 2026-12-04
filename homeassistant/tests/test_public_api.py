@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from . import fake_hass
 from .test_api import FakeResponse, FakeSession
 
 ROOT = Path(__file__).parents[1] / "custom_components" / "rbw"
@@ -65,6 +66,7 @@ def load_integration() -> types.ModuleType:
         pass
 
     coordinator.RbwStatusCoordinator = RbwStatusCoordinator
+    coordinator.async_clear_status_issues = lambda *args: None
     modules = {
         "rbw_public_test": package,
         "rbw_public_test.api": api,
@@ -102,7 +104,7 @@ class PublicApiSecurityTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         client = api.RbwApiClient(session, "https://vault.example", ssl.create_default_context())
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         logger = logging.getLogger(integration.__name__)
 
         with self.assertNoLogs(logger, level="INFO"):
@@ -119,7 +121,7 @@ class PublicApiSecurityTests(unittest.IsolatedAsyncioTestCase):
             {"X-Rbw-Consumer": "custom_components.hrworks"},
         )
         self.assertNotIn(secret, repr(client.__dict__))
-        self.assertNotIn(secret, repr(hass.data))
+        self.assertNotIn(secret, repr(hass.config_entries.async_get_entry("entry").runtime_data))
 
     async def test_server_error_text_does_not_enter_logs_or_exception(self) -> None:
         integration = load_integration()
@@ -131,7 +133,7 @@ class PublicApiSecurityTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         client = api.RbwApiClient(session, "https://vault.example", ssl.create_default_context())
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         logger = logging.getLogger(integration.__name__)
 
         with self.assertLogs(logger, level="WARNING") as captured:
@@ -154,12 +156,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         )
         client = api.RbwApiClient(session, "https://vault.example", ssl.create_default_context())
         runtime = integration.RbwRuntimeData(client, SimpleNamespace(), None)
-        entry = SimpleNamespace(entry_id="entry", options=options)
-        hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}},
-            config_entries=SimpleNamespace(async_get_entry=lambda entry_id: entry),
-        )
-        return hass, session
+        return fake_hass(runtime, options=options), session
 
     async def test_an_allowed_integration_reads_only_its_items(self) -> None:
         integration = load_integration()
@@ -214,11 +211,7 @@ class ListItemsTests(unittest.IsolatedAsyncioTestCase):
         session = FakeSession(FakeResponse(200, {"items": items}))
         client = api.RbwApiClient(session, "https://vault.example", ssl.create_default_context())
         runtime = integration.RbwRuntimeData(client, SimpleNamespace(), None)
-        entry = SimpleNamespace(entry_id="entry", options=options)
-        return SimpleNamespace(
-            data={"rbw": {"entry": runtime}},
-            config_entries=SimpleNamespace(async_get_entry=lambda entry_id: entry),
-        ), session
+        return fake_hass(runtime, options=options), session
 
     async def test_a_caller_sees_only_what_it_may_read(self) -> None:
         integration = load_integration()

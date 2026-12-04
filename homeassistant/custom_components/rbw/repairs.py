@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import issue_registry as ir
 
-from .access import with_item
+from .access import get_runtime, with_item
 from .api import RbwApiError
 from .const import (
     DEFAULT_ACCOUNT,
@@ -75,7 +75,7 @@ class RbwRepairFlow(RepairsFlow):
     async def _item_label(self, request: dict[str, Any]) -> str:
         """The item's name when the rbw API grants it to this client, else its ID."""
         item_id = str(request.get("item_id"))
-        runtime = self.hass.data.get(DOMAIN, {}).get(request.get("entry_id"))
+        runtime = get_runtime(self.hass, request.get("entry_id"))
         try:
             items = await runtime.client.async_list_items()
         except (AttributeError, RbwApiError):
@@ -100,7 +100,7 @@ class RbwRepairFlow(RepairsFlow):
                     data_schema=schema,
                     errors={"password": "invalid_password"},
                 )
-            runtime = self.hass.data.get(DOMAIN, {}).get(entry_id)
+            runtime = get_runtime(self.hass, entry_id)
             client = getattr(runtime, "client", runtime)
             if client is None:
                 return self.async_show_form(
@@ -175,7 +175,7 @@ class RbwRepairFlow(RepairsFlow):
             return self.async_abort(reason="request_not_available")
 
         if user_input is not None:
-            runtime = self.hass.data.get(DOMAIN, {}).get(entry_id)
+            runtime = get_runtime(self.hass, entry_id)
             client = getattr(runtime, "client", runtime)
             if client is None:
                 return self.async_show_form(

@@ -33,6 +33,31 @@ enabling a counter on a credential previously stored with counter zero;
 rbw prints a warning when injection or `counter --set` enables tracking.
 Clients still holding zero can skip syncing before using the credential.
 
+## Signature counter and authenticator ID
+
+`passkeyCounter` (top level of the configuration, default `false`) decides
+whether rbw may start a signature counter on a passkey stored with counter 0.
+Bitwarden's own clients keep such a counter at 0, and a site cannot tell a
+fixed 0 from a clone. A counter that advances in rbw only looks like a clone to
+the site when another client signs in without incrementing it (Keyguard,
+Bitwarden mobile). With the default, counter 0 stays 0 and every client keeps
+working; set `rbw config set passkeyCounter true` (Home Manager:
+`programs.rbw.settings.passkeyCounter`) only when a site insists on a counter.
+Passkeys that already carry a counter advance it in either case.
+
+`browser.passkeyAaguid` is the AAGUID the browser extension reports when it
+registers a new passkey. Sites use it to label the passkey and may use it to
+allow or refuse authenticators. Unset, rbw reports Bitwarden's
+(`d548826e-79b4-db40-a3d8-11116f7e8349`); all zeros
+(`00000000-0000-0000-0000-000000000000`) reports an anonymous authenticator.
+The value must be a UUID, otherwise rbw refuses to register passkeys:
+
+```sh
+rbw config set browser.passkeyAaguid 00000000-0000-0000-0000-000000000000
+```
+
+Passkeys registered earlier keep the AAGUID they were created with.
+
 Local item locks prevent simultaneous injections; revision checks reject
 competing vault updates. Avoid concurrent logins with the same passkey across
 clients: vault synchronization does not serialize assertion delivery. Existing

@@ -64,7 +64,7 @@ class RbwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                validated = _validate_input(user_input)
+                validated = await self.hass.async_add_executor_job(_validate_input, user_input)
             except (ValueError, OSError, ssl.SSLError):
                 errors["base"] = "invalid_connection"
             else:
@@ -80,7 +80,7 @@ class RbwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                validated = _validate_input(user_input)
+                validated = await self.hass.async_add_executor_job(_validate_input, user_input)
             except (ValueError, OSError, ssl.SSLError):
                 errors["base"] = "invalid_connection"
             else:

@@ -7,7 +7,6 @@ import re
 from collections.abc import Callable
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -17,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
-from . import RbwRuntimeData
+from . import RbwConfigEntry
 from .const import DOMAIN
 from .coordinator import RbwStatusCoordinator
 
@@ -27,11 +26,11 @@ _DEFAULT_LOCK_ENTITY_ID = re.compile(r"^binary_sensor\.rbw_lock(?:_[2-9]|_[1-9][
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: RbwConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up diagnostic binary sensors for one rbw API server."""
-    runtime: RbwRuntimeData = hass.data[DOMAIN][entry.entry_id]
+    runtime = entry.runtime_data
     device = DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         name="rbw",
@@ -178,8 +177,8 @@ class RbwStatusBinarySensor(CoordinatorEntity[RbwStatusCoordinator], BinarySenso
 
     @property
     def available(self) -> bool:
-        """Keep connectivity visible after failed polls; show unknown initially."""
-        return self.coordinator.data is not None
+        """Show unknown until the first poll; a failed poll is visible as "off"."""
+        return self.coordinator.data is not None or not self.coordinator.last_update_success
 
 
 class RbwConnectedSensor(RbwStatusBinarySensor):
@@ -212,6 +211,8 @@ class RbwConnectedSensor(RbwStatusBinarySensor):
     @property
     def is_on(self) -> bool | None:
         """A denied status request still proves that the endpoint is reachable."""
+        if not self.coordinator.last_update_success:
+            return False
         if self.coordinator.data is None:
             return None
         return self.coordinator.data.connected
@@ -270,7 +271,8 @@ class RbwVaultLockedSensor(RbwStatusBinarySensor):
         """Report unavailable when the account state could not be polled."""
         data = self.coordinator.data
         return (
-            data is not None
+            self.coordinator.last_update_success
+            and data is not None
             and data.status is not None
             and any(status.account == self.account for status in data.status.accounts)
         )

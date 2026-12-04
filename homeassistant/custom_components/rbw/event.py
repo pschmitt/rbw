@@ -6,14 +6,13 @@ from collections import deque
 from typing import Any
 
 from homeassistant.components.event import EventEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import RbwRuntimeData
+from . import RbwConfigEntry
 from .api import RbwAuditEvent
 from .const import DOMAIN
 from .coordinator import RbwStatusCoordinator
@@ -48,11 +47,11 @@ AUDIT_EVENT_TYPES: list[str] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: RbwConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the rbw audit event entity for one API server."""
-    runtime: RbwRuntimeData = hass.data[DOMAIN][entry.entry_id]
+    runtime = entry.runtime_data
     device = DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         name="rbw",
@@ -110,7 +109,7 @@ class RbwAuditEventEntity(CoordinatorEntity[RbwStatusCoordinator], EventEntity):
     def available(self) -> bool:
         """Report available whenever status polling has succeeded."""
         data = self.coordinator.data
-        return data is not None and data.status is not None
+        return self.coordinator.last_update_success and data is not None and data.status is not None
 
     @callback
     def _handle_coordinator_update(self) -> None:

@@ -316,6 +316,7 @@
               accounts.personal = {
                 email = "me@example.com";
                 baseUrl.file = "/run/secrets/rbw-base-url";
+                unlock.files.passwordFile = "\${CREDENTIALS_DIRECTORY}/password";
               };
             };
           };
@@ -355,6 +356,7 @@
                   baseUrl.file = "/run/secrets/rbw-base-url";
                   unlock = {
                     policy = "on-demand";
+                    files.passwordFile = "\${CREDENTIALS_DIRECTORY}/password";
                   };
                 }
               ];
@@ -430,6 +432,7 @@
                         account = "smoke-source";
                         passphraseFile = "/run/secrets/passphrase";
                       };
+                      backups.other.account = "smoke-source";
                       mirror = {
                         enable = true;
                         from = "smoke-source";
@@ -460,6 +463,9 @@
             assert builtins.elem "rbw-smoke-source-password:/run/secrets/source-password" backup.LoadCredential;
             assert builtins.elem "rbw-smoke-source-totp:/run/secrets/source-totp" mirror.LoadCredential;
             assert builtins.elem "rbw-smoke-dest-password:/run/secrets/dest-password" mirror.LoadCredential;
+            # Each backup job is cut off from the other's directory.
+            assert backup.InaccessiblePaths == [ "-/var/lib/rbw-backup/other" ];
+            assert backup.PrivateUsers && mirror.PrivateUsers;
             assert hasInfix "${rbwBin} mirror --config" (strip mirror.ExecStart);
             pkgs.runCommand "rbw-auto-nixos-module-check" { } "touch $out";
 

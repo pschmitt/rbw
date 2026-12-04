@@ -305,6 +305,12 @@ let
   # Sandbox shared by all jobs. rbw only needs its home (config, cache,
   # device id), the job's own directory, a runtime directory for the agent
   # socket, and outgoing HTTPS.
+  #
+  # Not restricted, on purpose: the network (IPAddressDeny/Allow would have
+  # to name the Bitwarden server, whose addresses are not known at build
+  # time and change; the address families are limited instead) and /run
+  # (name resolution and TLS need systemd-resolved's and nscd's sockets and
+  # the CA bundle, so a TemporaryFileSystem there is not safe).
   commonServiceConfig = user: runtimeDirectory: {
     Type = "oneshot";
     User = user;
@@ -344,6 +350,14 @@ let
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
     RemoveIPC = true;
+    # The jobs need no other uid: they only see their own user.
+    PrivateUsers = true;
+    DevicePolicy = "closed";
+    KeyringMode = "private";
+    # Generous for a large vault and its attachments; a runaway job must not
+    # starve the host. Hosts can override them.
+    MemoryMax = lib.mkDefault "2G";
+    TasksMax = lib.mkDefault 128;
     SystemCallArchitectures = "native";
     SystemCallFilter = [
       "@system-service"
@@ -352,6 +366,32 @@ let
   };
 
   userHome = user: config.users.users.${user}.home;
+
+  trimSlash = lib.removeSuffix "/";
+  # Whether path `a` is `b` or inside it.
+  pathWithin =
+    a: b:
+    let
+      a' = trimSlash a;
+      b' = trimSlash b;
+    in
+    a' == b' || lib.hasPrefix "${b'}/" a';
+
+  backupPaths = lib.mapAttrsToList (name: job: {
+    inherit name;
+    inherit (job) path;
+  }) cfg.backups;
+
+  # Pairs of backup jobs whose directories are the same or nested.
+  overlappingBackups = lib.concatMap (
+    a:
+    lib.concatMap (
+      b:
+      lib.optional (
+        a.name < b.name && (pathWithin a.path b.path || pathWithin b.path a.path)
+      ) "${a.name} and ${b.name}"
+    ) backupPaths
+  ) backupPaths;
 
   mirrorStateDir = "/var/lib/${cfg.mirrorUser}";
 in
@@ -508,6 +548,14 @@ in
         message = "services.rbw.backups.<name>.path must not be under /home or /root (the units run with ProtectHome)";
       }
       {
+        assertion = overlappingBackups == [ ];
+        message = "services.rbw.backups: jobs must not share or nest directories (${lib.concatStringsSep "; " overlappingBackups})";
+      }
+      {
+        assertion = !mirror.enable || lib.all (job: !(pathWithin job.path mirrorStateDir)) (lib.attrValues enabledBackups);
+        message = "services.rbw.backups.<name>.path must not be inside the mirror's state directory ${mirrorStateDir}";
+      }
+      {
         assertion = !mirror.enable || mirror.from != mirror.to;
         message = "services.rbw.mirror: `from` and `to` must be different accounts";
       }
@@ -579,10 +627,16 @@ in
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             serviceConfig = commonServiceConfig cfg.backupUser "rbw-backup-${name}" // {
+              # The jobs share the backup user (and so its home, which holds
+              # the config and per-account caches), but each one may only
+              # write its own directory and cannot even read another job's.
               ReadWritePaths = [
                 job.path
                 (userHome cfg.backupUser)
               ];
+              InaccessiblePaths = lib.mapAttrsToList (_: other: "-${other.path}") (
+                lib.filterAttrs (otherName: _: otherName != name) enabledBackups
+              );
               LoadCredential =
                 accountCredentials job.account
                 ++ lib.optional (job.passphraseFile != null) "rbw-backup-passphrase:${job.passphraseFile}"

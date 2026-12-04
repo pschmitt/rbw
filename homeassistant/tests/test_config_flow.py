@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import sys
 import types
@@ -107,7 +108,9 @@ class ConfigFlowReconfigureTests(unittest.IsolatedAsyncioTestCase):
     async def test_reconfigure_preserves_server_unique_id(self) -> None:
         config_flow = load_config_flow()
         flow = config_flow.RbwConfigFlow()
-        flow.hass = object()
+        flow.hass = types.SimpleNamespace(
+            async_add_executor_job=lambda func, *args: asyncio.sleep(0, func(*args))
+        )
         entry = types.SimpleNamespace(
             data={
                 "base_url": "https://vault.example",

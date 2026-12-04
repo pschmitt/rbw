@@ -93,4 +93,6 @@ rest. On bitwarden.com, run `rbw register` first
 | [Termux](docs/termux.md) | Android Keystore unlock |
 | [Desktop unlock](docs/desktop-unlock.md) | Secret Service and fingerprint confirmation |
 | [Browser extension](browser/README.md) | Firefox and Chromium |
+| [Browser integration](docs/browser.md) | Native messaging, passkeys and autofill in the extension |
+| [Remote browser mode](docs/remote-browser.md) | The extension over a direct HTTPS connection |
 | [Changelog](CHANGELOG.md) | |

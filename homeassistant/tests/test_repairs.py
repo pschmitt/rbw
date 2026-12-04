@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from . import fake_hass
+
 ROOT = Path(__file__).parents[1] / "custom_components" / "rbw"
 API_SPEC = importlib.util.spec_from_file_location("rbw_test_repair_api", ROOT / "api.py")
 assert API_SPEC and API_SPEC.loader
@@ -185,7 +187,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
         repairs = load_repair_module(issue_calls)
         secret = "test-only-vault-value"
         client = FakeClient({"field": "password", "value": secret, "sensitive": True})
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "api_unavailable_entry_hash"
         flow.data = {"entry_id": "entry", "item_id": "item", "field_id": "password"}
@@ -203,7 +205,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
         issue_calls: list[tuple[object, ...]] = []
         repairs = load_repair_module(issue_calls)
         client = FakeClient(api.RbwApiError("vault_locked", "Vault is locked", retryable=True))
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "api_unavailable_entry_hash"
         flow.data = {"entry_id": "entry", "item_id": "item", "field_id": "totp"}
@@ -225,7 +227,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
                 retryable=False,
             )
         )
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "reauthentication_required_entry_hash"
         flow.data = {"entry_id": "entry", "item_id": "item", "field_id": "password"}
@@ -253,7 +255,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
                 retryable=False,
             )
         )
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "api_unavailable_entry_hash"
         flow.data = {"entry_id": "entry", "item_id": "item", "field_id": "password"}
@@ -281,7 +283,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
             client=client,
             coordinator=SimpleNamespace(async_refresh=async_refresh),
         )
-        hass = SimpleNamespace(data={"rbw": {"entry": runtime}})
+        hass = fake_hass(runtime)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "default_account_locked_entry"
         flow.data = {"entry_id": "entry", "account": "default"}
@@ -308,7 +310,7 @@ class RepairRetryTests(unittest.IsolatedAsyncioTestCase):
         client = FakeClient(
             api.RbwApiError("invalid_password", "bad password", retryable=False, http_status=422)
         )
-        hass = SimpleNamespace(data={"rbw": {"entry": client}})
+        hass = fake_hass(client)
         flow = repairs.RbwRepairFlow()
         flow.issue_id = "default_account_locked_entry"
         flow.data = {"entry_id": "entry", "account": "default"}

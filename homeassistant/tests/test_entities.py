@@ -79,6 +79,7 @@ class FakeEntity:
 class FakeCoordinator:
     def __init__(self, data: object) -> None:
         self.data = data
+        self.last_update_success = True
         self.listeners: list[object] = []
 
     def async_add_listener(self, listener: object) -> object:
@@ -91,8 +92,9 @@ class FakeCoordinator:
 
 
 class FakeEntry:
-    def __init__(self, entry_id: str) -> None:
+    def __init__(self, entry_id: str, runtime: object = None) -> None:
         self.entry_id = entry_id
+        self.runtime_data = runtime
         self.data = {"base_url": "https://fnuc.example:24871"}
         self.unload_callbacks: list[object] = []
 
@@ -158,7 +160,7 @@ def load_entities() -> tuple[types.ModuleType, types.ModuleType, types.ModuleTyp
     coordinator_module = importlib.util.module_from_spec(COORDINATOR_SPEC)
     package = types.ModuleType("rbw_entity_test")
     package.__path__ = [str(ROOT)]
-    package.RbwRuntimeData = object
+    package.RbwConfigEntry = object
     const = types.ModuleType("rbw_entity_test.const")
     const.DEFAULT_ACCOUNT = "default"
     const.DOMAIN = "rbw"
@@ -199,6 +201,7 @@ def load_entities() -> tuple[types.ModuleType, types.ModuleType, types.ModuleTyp
     update_coordinator = types.ModuleType("homeassistant.helpers.update_coordinator")
     update_coordinator.CoordinatorEntity = FakeCoordinatorEntity
     update_coordinator.DataUpdateCoordinator = FakeDataUpdateCoordinator
+    update_coordinator.UpdateFailed = Exception
 
     modules = {
         "rbw_entity_test": package,
@@ -347,13 +350,11 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
             {item.entity_id: item for item in (obsolete_status, obsolete_agent, api_version)}
         )
         coordinator = FakeCoordinator(None)
-        hass = SimpleNamespace(
-            data={"rbw": {"entry": SimpleNamespace(coordinator=coordinator, configuration_url=None)}},
-            entity_registry=registry,
-        )
+        runtime = SimpleNamespace(coordinator=coordinator, configuration_url=None)
+        hass = SimpleNamespace(entity_registry=registry)
         entities: list[object] = []
 
-        await sensor_module.async_setup_entry(hass, FakeEntry("entry"), entities.extend)
+        await sensor_module.async_setup_entry(hass, FakeEntry("entry", runtime), entities.extend)
 
         self.assertEqual(registry.entities, {})
         self.assertEqual(entities, [])
@@ -378,12 +379,11 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         runtime = SimpleNamespace(coordinator=coordinator, configuration_url="https://fnuc.example:24871")
         device_registry = FakeDeviceRegistry()
         hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}},
             async_create_task=asyncio.create_task,
             entity_registry=FakeEntityRegistry(),
             device_registry=device_registry,
         )
-        entry = FakeEntry("entry")
+        entry = FakeEntry("entry", runtime)
         binary_entities: list[object] = []
         sensor_entities: list[object] = []
 
@@ -485,11 +485,10 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
             configuration_url="https://api.example:24871",
         )
         hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}},
             entity_registry=FakeEntityRegistry(),
             device_registry=device_registry,
         )
-        entry = FakeEntry("entry")
+        entry = FakeEntry("entry", runtime)
         entities: list[object] = []
 
         await binary_module.async_setup_entry(hass, entry, entities.extend)
@@ -514,11 +513,11 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         )
         runtime = SimpleNamespace(coordinator=coordinator, configuration_url=None)
         hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}}, async_create_task=asyncio.create_task,
+            async_create_task=asyncio.create_task,
             entity_registry=FakeEntityRegistry(),
             device_registry=FakeDeviceRegistry(),
         )
-        entry = FakeEntry("entry")
+        entry = FakeEntry("entry", runtime)
         entry.data["base_url"] = "https://example.invalid/path"
         binary_entities: list[object] = []
         sensor_entities: list[object] = []
@@ -538,16 +537,43 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         )
         runtime = SimpleNamespace(coordinator=coordinator, configuration_url=None)
         hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}}, async_create_task=asyncio.create_task,
+            async_create_task=asyncio.create_task,
             entity_registry=FakeEntityRegistry(),
             device_registry=FakeDeviceRegistry(),
         )
         entities: list[object] = []
 
-        await binary_module.async_setup_entry(hass, FakeEntry("entry"), entities.extend)
+        await binary_module.async_setup_entry(hass, FakeEntry("entry", runtime), entities.extend)
 
         self.assertFalse(entities[0].is_on)
         self.assertEqual(len(entities), 1)
+
+    async def test_failed_poll_turns_connectivity_off_and_locks_unavailable(self) -> None:
+        coordinator_module, binary_module, _ = load_entities()
+        coordinator = FakeCoordinator(
+            coordinator_module.RbwStatusData(
+                connected=True,
+                status=api.RbwApiStatus(1, "2.40.0", (api.RbwAccountStatus("default", "locked"),)),
+            )
+        )
+        runtime = SimpleNamespace(coordinator=coordinator, configuration_url=None)
+        hass = SimpleNamespace(
+            async_create_task=asyncio.create_task,
+            entity_registry=FakeEntityRegistry(),
+            device_registry=FakeDeviceRegistry(),
+        )
+        entities: list[object] = []
+        await binary_module.async_setup_entry(hass, FakeEntry("entry", runtime), entities.extend)
+        connected, lock = entities
+        self.assertTrue(connected.is_on)
+        self.assertTrue(lock.available)
+
+        # The coordinator keeps the last data when a poll raises UpdateFailed.
+        coordinator.last_update_success = False
+
+        self.assertFalse(connected.is_on)
+        self.assertTrue(connected.available)
+        self.assertFalse(lock.available)
 
     async def test_account_entities_follow_grants_and_keep_unknown_on_transport_failure(
         self,
@@ -583,11 +609,11 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
             {item.entity_id: item for item in (stale_account, granted_account)}
         )
         hass = SimpleNamespace(
-            data={"rbw": {"entry": runtime}}, async_create_task=asyncio.create_task,
+            async_create_task=asyncio.create_task,
             entity_registry=registry,
             device_registry=FakeDeviceRegistry(),
         )
-        entry = FakeEntry("entry")
+        entry = FakeEntry("entry", runtime)
         binary_entities: list[object] = []
         await binary_module.async_setup_entry(hass, entry, binary_entities.extend)
         await sensor_module.async_setup_entry(hass, entry, lambda entities: None)
@@ -687,8 +713,8 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
             coordinator=coordinator,
             configuration_url="https://fnuc.example:24871",
         )
-        hass = SimpleNamespace(data={"rbw": {"entry": runtime}})
-        entry = FakeEntry("entry")
+        hass = SimpleNamespace()
+        entry = FakeEntry("entry", runtime)
         event_entities: list[object] = []
 
         await event_module.async_setup_entry(hass, entry, event_entities.extend)

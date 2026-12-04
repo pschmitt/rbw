@@ -1,12 +1,13 @@
 [project]
 name = "homeassistant-rbw"
-version = "0.1.0"
+version = "2.49.3"
 description = "Home Assistant client for the rbw policy API"
 requires-python = ">=3.13"
 dependencies = ["aiohttp>=3.9.0", "voluptuous>=0.13.0"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.ruff]

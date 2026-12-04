@@ -35,7 +35,8 @@ class OptionsFlowTests(unittest.IsolatedAsyncioTestCase):
                 return_value=[{"id": "item-1", "name": "Work login", "fields": []}]
             )
         )
-        flow.hass.data = {"rbw": {"rbw-entry": SimpleNamespace(client=client)}}
+        entry.runtime_data = SimpleNamespace(client=client)
+        flow.hass.config_entries.async_get_entry.return_value = entry
         return flow
 
     @staticmethod

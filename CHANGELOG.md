@@ -39,6 +39,17 @@
   prefix is sent). The checks run in rbw, so passwords never go to the
   extension.
 * `rbw audit` flags `http://` login URIs.
+* Home Manager module: `unlock.files` (password, TOTP secret and API key
+  files for unattended unlock). `agent.lockTimeout` must now be positive, as
+  rbw always required.
+* The `services.rbw` jobs run with `PrivateUsers`, a memory and task limit
+  and, per backup job, without access to the other jobs' directories; two
+  backup jobs may no longer share or nest directories.
+* The Home Assistant integration reads its certificates outside the event
+  loop, marks its entities unavailable when the API is unreachable, keeps its
+  state in the config entry's `runtime_data`, closes its repair issues when it
+  unloads or is removed and carries rbw's version.
+* Documented `passkeyCounter` and `browser.passkeyAaguid`.
 
 ### Security
 

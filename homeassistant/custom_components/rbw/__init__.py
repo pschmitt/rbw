@@ -19,6 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .access import (
     configured_items,
     consumer_domain,
+    get_runtime,
     is_allowed,
     request_issue_id,
     with_items,
@@ -35,7 +36,7 @@ from .const import (
     ISSUE_CLIENT_CERT,
     ISSUE_REAUTHENTICATION_REQUIRED,
 )
-from .coordinator import RbwStatusCoordinator
+from .coordinator import RbwStatusCoordinator, async_clear_status_issues
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = (
@@ -55,6 +56,9 @@ class RbwRuntimeData:
     configuration_url: str | None
 
 
+type RbwConfigEntry = ConfigEntry[RbwRuntimeData]
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Access became deny by default: keep what integrations were explicitly set up to read."""
     if entry.version > 1:
@@ -69,12 +73,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: RbwConfigEntry) -> bool:
     """Create an API client without making network calls during startup."""
     try:
         base_url = RbwApiClient.validate_base_url(entry.data[CONF_BASE_URL])
         configuration_url = base_url
-        context = RbwApiClient.create_ssl_context(
+        # Reads the certificate files (stat, load): never in the event loop.
+        context = await hass.async_add_executor_job(
+            RbwApiClient.create_ssl_context,
             entry.data[CONF_CA_CERT],
             entry.data[CONF_CLIENT_CERT],
             entry.data[CONF_CLIENT_KEY],
@@ -90,8 +96,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         context,
     )
     coordinator = RbwStatusCoordinator(hass, entry, client)
-    runtime = RbwRuntimeData(client, coordinator, configuration_url)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
+    entry.runtime_data = RbwRuntimeData(client, coordinator, configuration_url)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Do not hold HA startup open for a remote status request.
     entry.async_create_background_task(
@@ -102,12 +107,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: RbwConfigEntry) -> bool:
     """Drop the client when its config entry unloads."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    # The public API reports an unloaded entry as such.
+    entry.runtime_data = None  # type: ignore[assignment]
+    # The status issues describe the poll that no longer runs; the next
+    # setup opens them again if they still apply.
+    async_clear_status_issues(hass, entry.entry_id)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: RbwConfigEntry) -> None:
+    """Close every repair issue of a deleted entry, requests for access included."""
+    registry = ir.async_get(hass)
+    for domain, issue_id in list(registry.issues):
+        issue = registry.issues[(domain, issue_id)]
+        if domain == DOMAIN and (issue.data or {}).get("entry_id") == entry.entry_id:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 async def async_get_field(
@@ -145,46 +163,20 @@ async def async_get_field(
         _schedule_audit_refresh(hass, entry_id)
         _LOGGER.warning("rbw API request failed (code=%s, retryable=%s)", err.code, err.retryable)
         if err.authentication_error:
-            _create_issue(hass, entry_id, ISSUE_CLIENT_CERT)
-            ir.async_delete_issue(hass, DOMAIN, _request_issue_id(entry_id, item_id, field_id))
+            outcome = "authentication"
         elif err.code == ISSUE_REAUTHENTICATION_REQUIRED:
-            ir.async_delete_issue(hass, DOMAIN, _request_issue_id(entry_id, item_id, field_id))
-            _create_issue(
-                hass,
-                entry_id,
-                ISSUE_REAUTHENTICATION_REQUIRED,
-                issue_id=_request_issue_id(
-                    entry_id, item_id, field_id, ISSUE_REAUTHENTICATION_REQUIRED
-                ),
-                request={"item_id": item_id, "field_id": field_id},
-            )
+            outcome = "reauthentication"
         elif err.retryable:
-            _create_issue(
-                hass,
-                entry_id,
-                ISSUE_API_UNAVAILABLE,
-                issue_id=_request_issue_id(entry_id, item_id, field_id),
-                request={"item_id": item_id, "field_id": field_id},
-            )
+            outcome = "unavailable"
         else:
             # Denials and missing fields are request-specific. Surface them to
             # the caller; changing the integration connection cannot fix them.
-            ir.async_delete_issue(hass, DOMAIN, _request_issue_id(entry_id, item_id, field_id))
-            ir.async_delete_issue(
-                hass,
-                DOMAIN,
-                _request_issue_id(entry_id, item_id, field_id, ISSUE_REAUTHENTICATION_REQUIRED),
-            )
+            outcome = "denied"
+        _sync_request_issues(hass, entry_id, item_id, field_id, outcome)
         raise HomeAssistantError(f"rbw request failed ({err.code})") from None
 
     _schedule_audit_refresh(hass, entry_id)
-    ir.async_delete_issue(hass, DOMAIN, _request_issue_id(entry_id, item_id, field_id))
-    ir.async_delete_issue(
-        hass,
-        DOMAIN,
-        _request_issue_id(entry_id, item_id, field_id, ISSUE_REAUTHENTICATION_REQUIRED),
-    )
-    ir.async_delete_issue(hass, DOMAIN, _issue_id(entry_id, ISSUE_CLIENT_CERT))
+    _sync_request_issues(hass, entry_id, item_id, field_id, "success")
     return result
 
 
@@ -212,9 +204,9 @@ async def async_list_items(hass: HomeAssistant, entry_id: str) -> list[dict[str,
 
 def _check_access(hass: HomeAssistant, entry_id: str, consumer: str | None, item_id: str) -> None:
     """Deny by default, and ask once: a repair lets the user allow this integration and item."""
-    if not isinstance(hass.data.get(DOMAIN, {}).get(entry_id), RbwRuntimeData):
-        return
     entry = hass.config_entries.async_get_entry(entry_id)
+    if not isinstance(getattr(entry, "runtime_data", None), RbwRuntimeData):
+        return
     domain = consumer_domain(consumer)
     if entry is not None and is_allowed(entry.options, domain, item_id):
         return
@@ -258,7 +250,7 @@ def _detect_caller_consumer() -> str | None:
 
 def _schedule_audit_refresh(hass: HomeAssistant, entry_id: str) -> None:
     """Refresh status in the background so event.rbw_audit reflects recent reads."""
-    runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+    runtime = get_runtime(hass, entry_id)
     if not isinstance(runtime, RbwRuntimeData):
         return
     refresh = getattr(runtime.coordinator, "async_refresh", None)
@@ -271,7 +263,7 @@ def _schedule_audit_refresh(hass: HomeAssistant, entry_id: str) -> None:
 
 def _get_client(hass: HomeAssistant, entry_id: str) -> RbwApiClient | None:
     """Return the runtime client, accepting direct clients used by API consumers/tests."""
-    runtime = hass.data.get(DOMAIN, {}).get(entry_id)
+    runtime = get_runtime(hass, entry_id)
     return runtime.client if isinstance(runtime, RbwRuntimeData) else runtime
 
 
@@ -287,6 +279,46 @@ def _request_issue_id(
 ) -> str:
     request_key = hashlib.sha256(f"{item_id}\0{field_id}".encode()).hexdigest()[:12]
     return f"{_issue_id(entry_id, issue)}_{request_key}"
+
+
+# What a request's outcome does to the repair issues: the one it opens and the
+# ones it closes. The request issues are per item and field, the client
+# certificate issue is per entry.
+_REQUEST_OUTCOMES: dict[str, tuple[str | None, tuple[str, ...]]] = {
+    "success": (
+        None,
+        (ISSUE_API_UNAVAILABLE, ISSUE_REAUTHENTICATION_REQUIRED, ISSUE_CLIENT_CERT),
+    ),
+    "authentication": (ISSUE_CLIENT_CERT, (ISSUE_API_UNAVAILABLE,)),
+    "reauthentication": (ISSUE_REAUTHENTICATION_REQUIRED, (ISSUE_API_UNAVAILABLE,)),
+    "unavailable": (ISSUE_API_UNAVAILABLE, ()),
+    "denied": (None, (ISSUE_API_UNAVAILABLE, ISSUE_REAUTHENTICATION_REQUIRED)),
+}
+
+
+def _sync_request_issues(
+    hass: HomeAssistant, entry_id: str, item_id: str, field_id: str, outcome: str
+) -> None:
+    """Open and close the repair issues that a request's outcome calls for."""
+
+    def issue_id(issue: str) -> str:
+        if issue == ISSUE_CLIENT_CERT:
+            return _issue_id(entry_id, issue)
+        return _request_issue_id(entry_id, item_id, field_id, issue)
+
+    create, delete = _REQUEST_OUTCOMES[outcome]
+    for issue in delete:
+        ir.async_delete_issue(hass, DOMAIN, issue_id(issue))
+    if create is not None:
+        _create_issue(
+            hass,
+            entry_id,
+            create,
+            issue_id=issue_id(create),
+            request=None
+            if create == ISSUE_CLIENT_CERT
+            else {"item_id": item_id, "field_id": field_id},
+        )
 
 
 def _create_issue(

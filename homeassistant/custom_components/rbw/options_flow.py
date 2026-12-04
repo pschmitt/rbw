@@ -15,7 +15,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.loader import async_get_integrations
 
-from .access import configured_items, request_issue_id, with_items
+from .access import configured_items, get_runtime, request_issue_id, with_items
 from .api import RbwApiError
 from .const import CONF_ACCESS, DOMAIN
 
@@ -46,7 +46,7 @@ class RbwOptionsFlow(OptionsFlow):
 
     async def _granted_items(self) -> dict[str, str]:
         """Item IDs and readable labels of what the rbw API grants this client."""
-        runtime = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        runtime = get_runtime(self.hass, self.config_entry.entry_id)
         try:
             items = await runtime.client.async_list_items()
         except (AttributeError, RbwApiError):

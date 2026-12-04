@@ -65,6 +65,18 @@ The main sections are:
   a pending clear. OSC 52 can't be cleared: the terminal never says what its
   clipboard holds, so the value stays until you copy something else.
   `rbw config set clipboardClearAfter 60` changes it.
+* `passkeyCounter`: `false` by default. When `true`, `rbw passkey` starts
+  tracking a signature counter on passkeys that have none (counter 0). Off,
+  counter 0 stays 0, as in Bitwarden's own clients, so every client can still
+  sign in; passkeys that already carry a counter keep advancing it either way.
+  See [Passkeys](passkeys.md#signature-counter-and-authenticator-id).
+* `browser`: native messaging access and passkey behavior of the browser
+  extension. `clients` is the allowlist of browsers (see
+  [Browser extension](browser.md)); `passkeyAaguid` is the authenticator ID
+  reported when the extension registers a passkey (a UUID; see
+  [Passkeys](passkeys.md#signature-counter-and-authenticator-id));
+  `passkeyAssumeVerified` and `fingerprintAutoStart` are described in
+  [Browser extension](browser.md).
 * `aliases`: a list of shortcut names for `rbw get`. Each entry has an
   `alias` (a single name, or a list of names sharing the same target), an
   `item` (name or UUID, matched the same way as `rbw get NAME`), and

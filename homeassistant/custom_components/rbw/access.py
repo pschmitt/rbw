@@ -56,3 +56,11 @@ def configured_items(entries: Iterable[Any], entry_id: str) -> dict[str, list[st
 def request_issue_id(entry_id: str, domain: str, item_id: str) -> str:
     key = hashlib.sha256(f"{domain}\0{item_id}".encode()).hexdigest()[:12]
     return f"{ISSUE_ACCESS_REQUEST}_{entry_id}_{key}"
+
+
+def get_runtime(hass: Any, entry_id: str | None) -> Any:
+    """The runtime data of a loaded rbw config entry, else ``None``."""
+    if not entry_id:
+        return None
+    entry = hass.config_entries.async_get_entry(entry_id)
+    return getattr(entry, "runtime_data", None)

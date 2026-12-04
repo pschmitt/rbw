@@ -47,7 +47,7 @@ jobs:
           - target: aarch64-linux-android
             os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.TAG }}
       - name: Read the declared Rust toolchain
@@ -60,25 +60,27 @@ jobs:
       - name: Install musl build dependencies
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: sudo apt-get update && sudo apt-get install -y clang-18
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ steps.rust.outputs.version }}
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
       # cross-rs's aarch64-linux-android image bundles a pre-r18 standalone
       # NDK toolchain with no libunwind, which current rustc requires at
       # link time (`ld: cannot find -lunwind`) - build against a real NDK
       # via cargo-ndk instead.
-      - uses: nttld/setup-ndk@v1
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         if: matrix.target == 'aarch64-linux-android'
         id: setup-ndk
         with:
           ndk-version: r27c
       - name: Install cargo-ndk
         if: matrix.target == 'aarch64-linux-android'
-        run: cargo install --locked --force --version 4.1.2 cargo-ndk
+        uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3
+        with:
+          tool: cargo-ndk@4.1.2
       - name: Build (musl)
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: TARGET_CC=clang-18 TARGET_AR=llvm-ar-18 cargo build --locked --release --target x86_64-unknown-linux-musl
@@ -99,7 +101,7 @@ jobs:
       - name: Restore Android bionic runtime cache
         if: matrix.target == 'aarch64-linux-android'
         id: android-bionic-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: android-bionic-sysroot
           key: android-bionic-sysroot-api24-arm64-v1
@@ -124,7 +126,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y qemu-user
       - name: Package
         run: tools/package-release.sh "${{ matrix.target }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: tarball-${{ matrix.target }}
           path: rbw-*.tar.gz
@@ -155,15 +157,15 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: tarball-*
           merge-multiple: true
           path: dist
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: ${{ !inputs.signed-run-id }}
         with:
           name: browser-extensions
@@ -181,7 +183,7 @@ jobs:
               .head_sha == $sha and .head_branch == $tag and .event == "push"
               and .path == ".github/workflows/release.yaml"
             '
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: inputs.signed-run-id
         with:
           github-token: ${{ github.token }}
@@ -196,7 +198,7 @@ jobs:
         run: |
           cd dist
           sha256sum --check SHA256SUMS
-      - uses: actions/attest@v4
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
             ${{ github.workspace }}/dist/*.tar.gz
@@ -212,7 +214,7 @@ jobs:
             found { print }
           ' CHANGELOG.md > RELEASE_NOTES.md
           test -s RELEASE_NOTES.md
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ env.TAG }}
           files: dist/*
