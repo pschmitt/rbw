@@ -227,6 +227,12 @@ pub enum TuiAction {
     StartAdd,
     // Move the selected item to another (or a new) folder.
     MoveToFolder,
+    // Choose the collections of the selected organization item.
+    EditCollections,
+    // List the selected login's passkeys, to delete one.
+    ShowPasskeys,
+    // The Sends view.
+    OpenSends,
     OpenAccounts,
     OpenSettings,
     DeleteEntry,
@@ -263,6 +269,18 @@ pub enum TuiAction {
     AccountSetCredentialSource,
     // Clear the highlighted account's `credential_source` link.
     AccountClearCredentialSource,
+    PasskeyClose,
+    PasskeyMoveDown,
+    PasskeyMoveUp,
+    PasskeyDelete,
+    SendClose,
+    SendMoveDown,
+    SendMoveUp,
+    SendNew,
+    SendNewFile,
+    SendEdit,
+    SendCopyLink,
+    SendDelete,
 }
 
 impl TuiAction {
@@ -295,6 +313,9 @@ impl TuiAction {
         Self::OpenEditor,
         Self::StartAdd,
         Self::MoveToFolder,
+        Self::EditCollections,
+        Self::ShowPasskeys,
+        Self::OpenSends,
         Self::OpenAccounts,
         Self::OpenSettings,
         Self::DeleteEntry,
@@ -320,6 +341,18 @@ impl TuiAction {
         Self::AccountAdd,
         Self::AccountSetCredentialSource,
         Self::AccountClearCredentialSource,
+        Self::PasskeyClose,
+        Self::PasskeyMoveDown,
+        Self::PasskeyMoveUp,
+        Self::PasskeyDelete,
+        Self::SendClose,
+        Self::SendMoveDown,
+        Self::SendMoveUp,
+        Self::SendNew,
+        Self::SendNewFile,
+        Self::SendEdit,
+        Self::SendCopyLink,
+        Self::SendDelete,
     ];
 
     // The actions `App::handle_accounts` understands -- pass to
@@ -350,6 +383,26 @@ impl TuiAction {
         Self::AttachmentDelete,
     ];
 
+    // The actions `App::handle_passkeys` understands (see `ACCOUNT`).
+    pub const PASSKEY: &'static [Self] = &[
+        Self::PasskeyClose,
+        Self::PasskeyMoveDown,
+        Self::PasskeyMoveUp,
+        Self::PasskeyDelete,
+    ];
+
+    // The actions `App::handle_sends` understands (see `ACCOUNT`).
+    pub const SEND: &'static [Self] = &[
+        Self::SendClose,
+        Self::SendMoveDown,
+        Self::SendMoveUp,
+        Self::SendNew,
+        Self::SendNewFile,
+        Self::SendEdit,
+        Self::SendCopyLink,
+        Self::SendDelete,
+    ];
+
     // The config.yaml key used to override this action's chords.
     fn config_key(self) -> &'static str {
         match self {
@@ -378,6 +431,9 @@ impl TuiAction {
             Self::OpenEditor => "openEditor",
             Self::StartAdd => "add",
             Self::MoveToFolder => "moveToFolder",
+            Self::EditCollections => "editCollections",
+            Self::ShowPasskeys => "showPasskeys",
+            Self::OpenSends => "openSends",
             Self::OpenAccounts => "openAccounts",
             Self::OpenSettings => "openSettings",
             Self::DeleteEntry => "delete",
@@ -405,6 +461,18 @@ impl TuiAction {
             Self::AccountClearCredentialSource => {
                 "accountClearCredentialSource"
             }
+            Self::PasskeyClose => "passkeyClose",
+            Self::PasskeyMoveDown => "passkeyMoveDown",
+            Self::PasskeyMoveUp => "passkeyMoveUp",
+            Self::PasskeyDelete => "passkeyDelete",
+            Self::SendClose => "sendClose",
+            Self::SendMoveDown => "sendMoveDown",
+            Self::SendMoveUp => "sendMoveUp",
+            Self::SendNew => "sendNew",
+            Self::SendNewFile => "sendNewFile",
+            Self::SendEdit => "sendEdit",
+            Self::SendCopyLink => "sendCopyLink",
+            Self::SendDelete => "sendDelete",
         }
     }
 
@@ -434,25 +502,39 @@ impl TuiAction {
             Self::CopyField => &["c"],
             Self::ShowHistory => &["H"],
             Self::MoveToFolder => &["m"],
+            Self::EditCollections => &["C"],
+            Self::ShowPasskeys => &["P"],
+            Self::OpenSends => &["W"],
             Self::RestoreEntry => &["R"],
             Self::CycleTrashFilter => &["T"],
-            Self::StartEdit => &["e", "enter"],
+            Self::StartEdit | Self::SendEdit => &["e", "enter"],
             Self::OpenEditor => &["E", "ctrl-e"],
             Self::StartAdd | Self::AccountAdd => &["a"],
             Self::OpenAccounts => &["A"],
             Self::OpenSettings => &["S"],
             Self::Sync => &["ctrl-s"],
             Self::Help => &["?"],
-            Self::AttachmentClose | Self::AccountClose => &["esc", "q"],
-            Self::AttachmentMoveDown | Self::AccountMoveDown => {
-                &["down", "j", "ctrl-n"]
-            }
-            Self::AttachmentMoveUp | Self::AccountMoveUp => {
-                &["up", "k", "ctrl-p"]
-            }
+            Self::AttachmentClose
+            | Self::AccountClose
+            | Self::PasskeyClose => &["esc", "q"],
+            Self::SendClose => &["esc", "q", "W"],
+            Self::AttachmentMoveDown
+            | Self::AccountMoveDown
+            | Self::PasskeyMoveDown
+            | Self::SendMoveDown => &["down", "j", "ctrl-n"],
+            Self::AttachmentMoveUp
+            | Self::AccountMoveUp
+            | Self::PasskeyMoveUp
+            | Self::SendMoveUp => &["up", "k", "ctrl-p"],
+            Self::SendNew => &["a", "n"],
+            Self::SendNewFile => &["f"],
+            Self::SendCopyLink => &["y", "c"],
             Self::AttachmentDownload => &["enter"],
             Self::AttachmentUpload => &["a", "u"],
-            Self::AttachmentDelete | Self::DeleteEntry => &["d"],
+            Self::AttachmentDelete
+            | Self::DeleteEntry
+            | Self::PasskeyDelete
+            | Self::SendDelete => &["d"],
             Self::ToggleArchived => &["x"],
             Self::CycleArchivedFilter => &["X"],
             Self::LockScreen | Self::AccountSetCredentialSource => &["l"],
@@ -745,6 +827,9 @@ mod test {
             ('c', TuiAction::CopyField),
             ('H', TuiAction::ShowHistory),
             ('m', TuiAction::MoveToFolder),
+            ('C', TuiAction::EditCollections),
+            ('P', TuiAction::ShowPasskeys),
+            ('W', TuiAction::OpenSends),
             ('R', TuiAction::RestoreEntry),
             ('T', TuiAction::CycleTrashFilter),
         ] {

@@ -1380,3 +1380,59 @@ pub fn write_new_file(
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(())
 }
+
+// The collections of organization `org_id` as (id, decrypted name), by name:
+// the candidates of the TUI's collection picker. Needs the account active
+// (the names are decrypted through the agent).
+pub fn tui_org_collections(
+    db: &rbw::db::Db,
+    org_id: &str,
+) -> Vec<(String, String)> {
+    let mut collections: Vec<(String, String)> = db
+        .collections
+        .iter()
+        .filter(|c| c.org_id == org_id)
+        .map(|c| {
+            let name =
+                crate::actions::decrypt(&c.name, None, Some(&c.org_id))
+                    .unwrap_or_else(|_| c.name.clone());
+            (c.id.clone(), name)
+        })
+        .collect();
+    collections.sort_by_key(|c| c.1.to_lowercase());
+    collections
+}
+
+// Replace the collections of an organization item: the same request
+// `rbw collection-assign` sends for an item that already belongs to an
+// organization (`PUT /ciphers/{id}/collections`), then a sync.
+pub fn tui_set_collections(
+    db: &mut rbw::db::Db,
+    entry: &rbw::db::Entry,
+    collection_ids: &[String],
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        entry.org_id.is_some(),
+        "only an organization item has collections"
+    );
+    anyhow::ensure!(
+        !collection_ids.is_empty(),
+        "an organization item needs at least one collection"
+    );
+    let access_token = db
+        .access_token
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let refresh_token = db
+        .refresh_token
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let (tokens, ()) = rbw::actions::edit_collections(
+        &access_token,
+        &refresh_token,
+        &entry.id,
+        collection_ids,
+    )?;
+    after_server_write(db, tokens)?;
+    Ok(())
+}

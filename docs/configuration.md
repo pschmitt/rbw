@@ -26,7 +26,12 @@ The main sections are:
   camelCase action names such as `forceQuit` and `copyPassword`. Newer
   actions and their default keys: `copyField` (`c`, pick any field to copy),
   `showHistory` (`H`, password history), `moveToFolder` (`m`), `restore`
-  (`R`, bring back a trashed item) and `cycleTrashFilter` (`T`).
+  (`R`, bring back a trashed item), `cycleTrashFilter` (`T`),
+  `editCollections` (`C`), `showPasskeys` (`P`) and `openSends` (`W`). The
+  passkey list and the Sends view have their own actions, active only there:
+  `passkeyClose`, `passkeyMoveDown`, `passkeyMoveUp`, `passkeyDelete`,
+  `sendClose`, `sendMoveDown`, `sendMoveUp`, `sendNew`, `sendNewFile`,
+  `sendEdit`, `sendCopyLink` and `sendDelete`.
 * `hide`: `archived` and `trashed` control default list/search visibility.
 * `termux.keyAlias`: the default Android Keystore alias; the
   `RBW_TERMUX_KEY_ALIAS` environment variable overrides it.

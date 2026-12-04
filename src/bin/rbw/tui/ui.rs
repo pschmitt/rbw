@@ -23,9 +23,10 @@ use crate::commands::{
     self, DecryptedCipher, DecryptedData, DecryptedSearchCipher,
 };
 
+use super::app::send_row;
 use super::app::{
-    AccountsView, App, AttachmentView, EditForm, Level, Mode, PickerView,
-    Prompt, SettingValue, SettingsView,
+    AccountsView, App, AttachmentView, EditForm, Level, Mode, PasskeyView,
+    PickerView, Prompt, SendsView, SettingValue, SettingsView,
 };
 use super::keymap::TuiAction;
 
@@ -164,6 +165,8 @@ pub fn render(f: &mut Frame, app: &App) {
         }
         Mode::ConfirmDelete => render_confirm(f, app, main),
         Mode::Attachments(view) => render_attachments(f, view, main),
+        Mode::Passkeys(view) => render_passkeys(f, view, main),
+        Mode::Sends(view) => render_sends(f, view, main),
         Mode::Accounts(view) => render_accounts(f, view, main),
         Mode::ConfirmClearCredentialSource(name) => {
             render_confirm_clear_credential_source(f, name, main);
@@ -1017,6 +1020,30 @@ fn status_hint(app: &App) -> String {
             km.primary_chord(TuiAction::AttachmentMoveDown),
             km.primary_chord(TuiAction::AttachmentClose),
         ),
+        Mode::Passkeys(view) if view.confirm => {
+            "y delete the passkey · any other key cancels".to_string()
+        }
+        Mode::Passkeys(_) => format!(
+            "{} delete · {}/{} select · {} close",
+            km.primary_chord(TuiAction::PasskeyDelete),
+            km.primary_chord(TuiAction::PasskeyMoveUp),
+            km.primary_chord(TuiAction::PasskeyMoveDown),
+            km.primary_chord(TuiAction::PasskeyClose),
+        ),
+        Mode::Sends(view) if view.confirm_delete => {
+            "y delete the Send · any other key cancels".to_string()
+        }
+        Mode::Sends(_) => format!(
+            "{} new text · {} new file · {} edit · {} copy link · {} delete · {}/{} select · {} close",
+            km.primary_chord(TuiAction::SendNew),
+            km.primary_chord(TuiAction::SendNewFile),
+            km.primary_chord(TuiAction::SendEdit),
+            km.primary_chord(TuiAction::SendCopyLink),
+            km.primary_chord(TuiAction::SendDelete),
+            km.primary_chord(TuiAction::SendMoveUp),
+            km.primary_chord(TuiAction::SendMoveDown),
+            km.primary_chord(TuiAction::SendClose),
+        ),
         Mode::Accounts(_) => format!(
             "{} unlock · {} sync · {} primary · {} add · {} link · {} unlink · {}/{} select · {} close",
             km.display_chords(TuiAction::AccountUnlock).join("/"),
@@ -1309,7 +1336,13 @@ fn render_prompt(f: &mut Frame, prompt: &Prompt, area: Rect) {
     for (i, field) in prompt.fields.iter().enumerate() {
         let focused = i == prompt.focus;
         let prefix = if focused { "❯ " } else { "  " };
-        let (shown, col) = field.input.view(avail);
+        let (shown, col) = if field.secret {
+            // Bullets, never the characters.
+            let n = field.input.value().chars().count();
+            ("•".repeat(n.min(avail)), n.min(avail))
+        } else {
+            field.input.view(avail)
+        };
         if focused {
             cursor_col = col;
         }
@@ -1387,9 +1420,16 @@ fn render_picker(f: &mut Frame, picker: &PickerView, area: Rect) {
             Style::default().fg(DIM),
         )));
     } else {
-        for (highlighted, item) in rows.iter().skip(scroll).take(list_height)
+        let checks = picker.row_checks();
+        for (row, (highlighted, item)) in
+            rows.iter().enumerate().skip(scroll).take(list_height)
         {
             let prefix = if *highlighted { "❯ " } else { "  " };
+            let tick = match checks.as_ref().and_then(|c| c.get(row)) {
+                Some(true) => "[x] ",
+                Some(false) => "[ ] ",
+                None => "",
+            };
             lines.push(Line::from(vec![
                 Span::styled(
                     prefix,
@@ -1400,7 +1440,7 @@ fn render_picker(f: &mut Frame, picker: &PickerView, area: Rect) {
                     }),
                 ),
                 Span::styled(
-                    (*item).to_string(),
+                    format!("{tick}{item}"),
                     Style::default().fg(if *highlighted {
                         Color::White
                     } else {
@@ -1681,6 +1721,113 @@ fn render_attachments(f: &mut Frame, view: &AttachmentView, area: Rect) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 
+// The overlay rectangle of a list of `rows` rows: as tall as it needs within
+// the area, at most `max_width` wide (less on a narrow terminal).
+fn list_rect(area: Rect, rows: usize, max_width: u16) -> Rect {
+    let max_height = area.height.saturating_sub(2);
+    let height = (rows as u16 + 4).clamp(5.min(max_height), max_height);
+    centered(max_width.min(area.width.saturating_sub(2)), height, area)
+}
+
+fn list_block(title: &str, border: Color) -> Block<'_> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border))
+        .title(Span::styled(title, Style::default().fg(border).bold()))
+}
+
+// One row of a cursor list: the highlighted one in white with a marker.
+fn cursor_line(selected: bool, text: String) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            if selected { "❯ " } else { "  " },
+            Style::default().fg(if selected { ACCENT } else { DIM }),
+        ),
+        Span::styled(
+            text,
+            Style::default().fg(if selected { Color::White } else { DIM }),
+        ),
+    ])
+}
+
+fn render_passkeys(f: &mut Frame, view: &PasskeyView, area: Rect) {
+    let rect = list_rect(area, view.items.len(), 80);
+    f.render_widget(Clear, rect);
+    let b = list_block(" passkeys ", ACCENT);
+    let inner = b.inner(rect);
+    f.render_widget(b, rect);
+
+    let width = usize::from(inner.width).saturating_sub(2);
+    // Keep the cursor in view; the last two rows are the blank and the hint.
+    let visible = usize::from(inner.height).saturating_sub(2).max(1);
+    let scroll = view.selected.saturating_sub(visible - 1);
+    let mut lines: Vec<Line> = view
+        .items
+        .iter()
+        .enumerate()
+        .skip(scroll)
+        .take(visible)
+        .map(|(i, item)| cursor_line(i == view.selected, item.line(width)))
+        .collect();
+    lines.push(Line::raw(""));
+    lines.push(if view.confirm {
+        Line::from(Span::styled(
+            "y delete this passkey · any other key cancels",
+            Style::default().fg(Color::Red).bold(),
+        ))
+    } else {
+        Line::from(Span::styled(
+            "d delete · ↑/↓ select · esc close",
+            Style::default().fg(DIM),
+        ))
+    });
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn render_sends(f: &mut Frame, view: &SendsView, area: Rect) {
+    let rect = list_rect(area, view.items.len().max(1), 100);
+    f.render_widget(Clear, rect);
+    let b = list_block(" Sends ", ACCENT);
+    let inner = b.inner(rect);
+    f.render_widget(b, rect);
+
+    let width = usize::from(inner.width).saturating_sub(2);
+    let visible = usize::from(inner.height).saturating_sub(2).max(1);
+    let scroll = view.selected.saturating_sub(visible - 1);
+    let mut lines: Vec<Line> = if view.items.is_empty() {
+        vec![Line::from(Span::styled(
+            "  (no Sends)",
+            Style::default().fg(DIM),
+        ))]
+    } else {
+        view.items
+            .iter()
+            .enumerate()
+            .skip(scroll)
+            .take(visible)
+            .map(|(i, item)| {
+                cursor_line(i == view.selected, send_row(item, width))
+            })
+            .collect()
+    };
+    lines.push(Line::raw(""));
+    lines.push(match view.items.get(view.selected) {
+        Some(item) if view.confirm_delete => Line::from(Span::styled(
+            format!(
+                "delete '{}'? y deletes · any other key cancels",
+                item.name
+            ),
+            Style::default().fg(Color::Red).bold(),
+        )),
+        _ => Line::from(Span::styled(
+            "a new · f file · e edit · y link · d delete · esc close",
+            Style::default().fg(DIM),
+        )),
+    });
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
 fn render_accounts(f: &mut Frame, view: &AccountsView, area: Rect) {
     // One extra line per account that shows a credential_source indicator.
     let linked = view
@@ -1839,6 +1986,18 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
             "add an item: login, card, identity, note, SSH key",
         ),
         (dc(TuiAction::MoveToFolder), "move item to a folder"),
+        (
+            dc(TuiAction::EditCollections),
+            "choose the collections of an organization item (⇥ ticks)",
+        ),
+        (
+            dc(TuiAction::ShowPasskeys),
+            "list the login's passkeys; delete one with a y",
+        ),
+        (
+            dc(TuiAction::OpenSends),
+            "Sends: list, create text/file, edit, copy link, delete",
+        ),
         (
             dc(TuiAction::OpenAccounts),
             "accounts: unlock / sync / set primary / link credential source",
@@ -2046,6 +2205,76 @@ mod test {
         ));
         draw(&app);
 
+        // Multi-select collection picker, passkey list (also while
+        // confirming), Sends list and the Send prompts.
+        app.mode = Mode::Picker(crate::tui::app::PickerView::multi(
+            "Collections".to_string(),
+            "type to filter · ↑/↓ move · ⇥ tick/untick · ⏎ save · esc cancel",
+            vec!["Ops".to_string(), "Finance".to_string()],
+            vec![true, false],
+            crate::tui::app::PickerKind::Collections {
+                owner: 0,
+                id: "x".to_string(),
+                ids: vec!["1".to_string(), "2".to_string()],
+            },
+        ));
+        draw(&app);
+        let row = |rp: &str| crate::tui::app::PasskeyRow {
+            credential_id: Some(rp.to_string()),
+            rp: rp.to_string(),
+            user: "octocat".to_string(),
+            created: "2026-07-18".to_string(),
+            counter: "3".to_string(),
+        };
+        for confirm in [false, true] {
+            app.mode = Mode::Passkeys(crate::tui::app::PasskeyView {
+                items: vec![row("github.com"), row("example.org")],
+                selected: 1,
+                confirm,
+            });
+            draw(&app);
+        }
+        let item = |name: &str| crate::sends::SendInfo {
+            id: name.to_string(),
+            access_id: "a".to_string(),
+            name: name.to_string(),
+            send_type: crate::sends::SendType::Text,
+            disabled: false,
+            has_password: true,
+            hide_email: true,
+            deletion_date: "2030-01-31T10:00:00Z".to_string(),
+            expiration_date: None,
+            access_count: 1,
+            max_access_count: None,
+            file_name: None,
+            file_size: None,
+            notes: None,
+            text: Some("t".to_string()),
+            hidden: false,
+            url: "https://example.com/#/send/a/b".to_string(),
+        };
+        app.mode =
+            Mode::Sends(crate::tui::app::SendsView::new(Vec::new(), 0));
+        draw(&app);
+        app.mode = Mode::Sends(crate::tui::app::SendsView::new(
+            (0..40).map(|i| item(&format!("send number {i}"))).collect(),
+            0,
+        ));
+        draw(&app);
+        press(&mut app, KeyCode::Char('d')); // confirm line
+        draw(&app);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('a')); // new text Send prompt
+        draw(&app);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Char('s')); // masked password field
+        draw(&app);
+        press(&mut app, KeyCode::Esc); // back to the list
+        press(&mut app, KeyCode::Char('f')); // new file Send prompt
+        draw(&app);
+
         // Agent lock-detection modal.
         app.mode = Mode::LockedPrompt("personal".to_string());
         draw(&app);
@@ -2057,6 +2286,68 @@ mod test {
         // Expired-session modal.
         app.mode = Mode::SessionExpiredPrompt("personal".to_string());
         draw(&app);
+    }
+
+    // The Send password field shows bullets, and the Sends list fits a
+    // narrow terminal (no row wider than the screen).
+    #[test]
+    fn send_prompt_masks_the_password_and_the_list_fits_narrow_screens() {
+        use crate::tui::app::Mode;
+        let mut app = App::new(
+            crate::commands::TuiOpen {
+                vaults: vec![crate::commands::TuiVault {
+                    account: "default".to_string(),
+                    db: rbw::db::Db::new(),
+                    search: Vec::new(),
+                }],
+                locked: Vec::new(),
+                multi: false,
+            },
+            None,
+            None,
+        );
+        let text_of = |app: &App, w: u16, h: u16| {
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            let done = terminal.draw(|f| render(f, app)).unwrap();
+            done.buffer
+                .content()
+                .iter()
+                .map(|c| c.symbol().to_string())
+                .collect::<String>()
+        };
+        app.mode = Mode::Sends(crate::tui::app::SendsView::new(
+            vec![crate::sends::SendInfo {
+                id: "id".to_string(),
+                access_id: "a".to_string(),
+                name: "a rather long Send name to cut".to_string(),
+                send_type: crate::sends::SendType::File,
+                disabled: false,
+                has_password: false,
+                hide_email: true,
+                deletion_date: "2030-01-31T10:00:00Z".to_string(),
+                expiration_date: None,
+                access_count: 1,
+                max_access_count: Some(3),
+                file_name: None,
+                file_size: None,
+                notes: None,
+                text: None,
+                hidden: false,
+                url: String::new(),
+            }],
+            0,
+        ));
+        assert!(text_of(&app, 40, 12).contains("a rather"));
+        press(&mut app, KeyCode::Char('a'));
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Tab);
+        }
+        for c in "s3cret".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let screen = text_of(&app, 80, 24);
+        assert!(screen.contains("••••••"));
+        assert!(!screen.contains("s3cret"));
     }
 
     #[test]

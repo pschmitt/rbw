@@ -80,6 +80,19 @@ TUI keys for items (all rebindable under `tui.keys`, see
   (a picker when there are several); `H` shows the password history and
   copies an old password.
 * `m` moves the item to another or a new folder.
+* `C` sets the collections of an organization item: a multi-select picker
+  with its current collections ticked (Tab ticks or unticks the highlighted
+  one, Enter saves; an item needs at least one). It sends what `rbw
+  collection-assign` does.
+* `P` lists the selected login's passkeys (site, user, creation date,
+  counter; never key material). `d` deletes the highlighted one after an
+  explicit `y`; anything else cancels. Passkeys cannot be created here.
+* `W` opens the Sends view: name, type, deletion date and access count of
+  every Send of the account. `a` creates a text Send (name, text, optional
+  expiry in days and password, hide text), `f` a file Send (path prompt), `e`
+  edits the name, text and expiry (a Send's password is left alone), `y`
+  copies the link and `d` deletes after an explicit `y`. It uses the same code
+  as `rbw send`.
 * `d` deletes after an explicit `y` (anything else cancels). `T` cycles the
   list between hiding, showing only and including trashed items, and `R`
   restores the selected trashed item.

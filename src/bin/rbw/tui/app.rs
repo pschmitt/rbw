@@ -18,6 +18,12 @@ use crate::commands::{
 use super::input::Input;
 use super::keymap::{Keymap, TuiAction};
 
+// Collections, passkeys and Sends: see the module.
+mod extras;
+#[cfg(test)]
+pub use extras::PasskeyRow;
+pub use extras::{send_row, PasskeyView, SendsView};
+
 // What the event loop should do after a keypress. Everything except spawning
 // an external editor is handled inline (agent round-trips are synchronous and
 // safe while the alternate screen is active); `$EDITOR` needs the real terminal
@@ -63,6 +69,10 @@ pub enum Mode {
     ConfirmDiscard(Box<EditForm>),
     ConfirmDelete,
     Attachments(AttachmentView),
+    // The selected login's passkeys, with delete (after a `y`).
+    Passkeys(PasskeyView),
+    // The Sends view: list, create, edit, copy link, delete.
+    Sends(SendsView),
     Accounts(AccountsView),
     // Confirm clearing the named account's `credential_source` link, from
     // the accounts panel. Carries the account name since this mode replaces
@@ -102,14 +112,31 @@ pub struct AccountsView {
 pub enum PromptKind {
     // Upload the entered file path as an attachment on the entry with `id` in
     // the vault `owner`.
-    AttachmentUpload { owner: usize, id: String },
+    AttachmentUpload {
+        owner: usize,
+        id: String,
+    },
     // Add a new account from the entered name / email / server-url fields.
     AddAccount,
+    // Create a text (or, with `file`, a file) Send; the Sends view is
+    // carried along to go back to.
+    SendCreate {
+        view: Box<SendsView>,
+        file: bool,
+    },
+    // Edit a Send's name, text (`text`) and expiry.
+    SendEdit {
+        view: Box<SendsView>,
+        id: String,
+        text: bool,
+    },
 }
 
 pub struct PromptField {
     pub label: &'static str,
     pub input: Input,
+    // Shown as bullets (a Send's password).
+    pub secret: bool,
 }
 
 // Which step of a multi-step `Mode::Picker` flow is showing, and what to do
@@ -142,6 +169,13 @@ pub enum PickerKind {
     // Choose the folder to move the selected item to; a typed name that
     // matches no existing folder creates it.
     MoveFolder,
+    // Choose the collections of an organization item (multi-select): `ids`
+    // are the collection ids, parallel to the picker's items.
+    Collections {
+        owner: usize,
+        id: String,
+        ids: Vec<String>,
+    },
 }
 
 const CREDENTIAL_SOURCE_AUTO_ITEM: &str = "(auto by URI)";
@@ -161,6 +195,8 @@ pub struct PickerView {
     filtered: Vec<usize>,
     pub selected: usize,
     kind: PickerKind,
+    // `Some` for a multi-select picker: whether each of `items` is ticked.
+    checked: Option<Vec<bool>>,
 }
 
 impl PickerView {
@@ -179,9 +215,46 @@ impl PickerView {
             filtered: Vec::new(),
             selected: 0,
             kind,
+            checked: None,
         };
         view.recompute_filter();
         view
+    }
+
+    // A multi-select picker: `checked[i]` is whether `items[i]` starts
+    // ticked; Tab toggles the highlighted row.
+    pub fn multi(
+        title: String,
+        hint: &'static str,
+        items: Vec<String>,
+        checked: Vec<bool>,
+        kind: PickerKind,
+    ) -> Self {
+        let mut view = Self::new(title, hint, items, None, kind);
+        view.checked = Some(checked);
+        view
+    }
+
+    fn toggle_highlighted(&mut self) {
+        let Some(i) = self.highlighted_index() else {
+            return;
+        };
+        if let Some(slot) =
+            self.checked.as_mut().and_then(|checked| checked.get_mut(i))
+        {
+            *slot = !*slot;
+        }
+    }
+
+    // For a multi-select picker, the ticks of the rows `rows` yields.
+    pub fn row_checks(&self) -> Option<Vec<bool>> {
+        let checked = self.checked.as_ref()?;
+        Some(
+            self.filtered
+                .iter()
+                .map(|&i| checked.get(i).copied().unwrap_or(false))
+                .collect(),
+        )
     }
 
     fn recompute_filter(&mut self) {
@@ -266,6 +339,7 @@ impl Prompt {
             fields: vec![PromptField {
                 label: "File path",
                 input: Input::default(),
+                secret: false,
             }],
             focus: 0,
             kind: PromptKind::AttachmentUpload { owner, id },
@@ -281,14 +355,17 @@ impl Prompt {
                 PromptField {
                     label: "Name",
                     input: Input::default(),
+                    secret: false,
                 },
                 PromptField {
                     label: "Email",
                     input: Input::default(),
+                    secret: false,
                 },
                 PromptField {
                     label: "Server",
                     input: Input::default(),
+                    secret: false,
                 },
             ],
             focus: 0,
@@ -328,6 +405,15 @@ enum PromptSubmit {
         name: String,
         email: Option<String>,
         base_url: Option<String>,
+    },
+    SendCreate {
+        file: bool,
+        values: Vec<String>,
+    },
+    SendEdit {
+        id: String,
+        text: bool,
+        values: Vec<String>,
     },
 }
 
@@ -2695,6 +2781,9 @@ impl App {
             KeyCode::Enter => self.submit_picker(),
             KeyCode::Up => view.move_selected(-1),
             KeyCode::Down => view.move_selected(1),
+            KeyCode::Tab if view.checked.is_some() => {
+                view.toggle_highlighted();
+            }
             _ => {
                 if view.filter.handle_key(key) {
                     view.recompute_filter();
@@ -2793,6 +2882,18 @@ impl App {
                 let folder = view.current_value();
                 self.move_to_folder(&folder);
             }
+            PickerKind::Collections { owner, id, ids } => {
+                let chosen: Vec<String> = view
+                    .checked
+                    .iter()
+                    .flatten()
+                    .zip(ids)
+                    .filter(|(checked, _)| **checked)
+                    .map(|(_, id)| id.clone())
+                    .collect();
+                let (owner, id) = (*owner, id.clone());
+                self.set_item_collections(owner, &id, &chosen);
+            }
         }
     }
 
@@ -2819,11 +2920,11 @@ impl App {
             return Action::None;
         };
         if is_ctrl_c(key) {
-            self.mode = Mode::Normal;
+            self.cancel_prompt();
             return Action::None;
         }
         match key.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Esc => self.cancel_prompt(),
             KeyCode::Enter => self.submit_prompt(),
             KeyCode::Tab | KeyCode::Down => prompt.focus_next(),
             KeyCode::BackTab | KeyCode::Up => prompt.focus_prev(),
@@ -2856,9 +2957,32 @@ impl App {
                     email: non_empty(p.value(1).trim().to_string()),
                     base_url: non_empty(p.value(2).trim().to_string()),
                 },
+                PromptKind::SendCreate { file, .. } => {
+                    PromptSubmit::SendCreate {
+                        file: *file,
+                        values: (0..p.fields.len())
+                            .map(|i| p.value(i))
+                            .collect(),
+                    }
+                }
+                PromptKind::SendEdit { id, text, .. } => {
+                    PromptSubmit::SendEdit {
+                        id: id.clone(),
+                        text: *text,
+                        values: (0..p.fields.len())
+                            .map(|i| p.value(i))
+                            .collect(),
+                    }
+                }
             }
         };
         match submit {
+            PromptSubmit::SendCreate { file, values } => {
+                self.submit_send_create(file, &values);
+            }
+            PromptSubmit::SendEdit { id, text, values } => {
+                self.submit_send_edit(&id, text, &values);
+            }
             PromptSubmit::Upload { owner, id, path } => {
                 if path.trim().is_empty() {
                     self.set_status(Level::Warn, "no file path given");
@@ -3072,6 +3196,14 @@ impl App {
                 self.handle_attachments(key);
                 Action::None
             }
+            Mode::Passkeys(_) => {
+                self.handle_passkeys(key);
+                Action::None
+            }
+            Mode::Sends(_) => {
+                self.handle_sends(key);
+                Action::None
+            }
             Mode::Accounts(_) => self.handle_accounts(key),
             Mode::ConfirmClearCredentialSource(_) => {
                 self.handle_confirm_clear_credential_source(key);
@@ -3244,6 +3376,9 @@ impl App {
             Some(TuiAction::CopyField) => self.open_copy_picker(),
             Some(TuiAction::ShowHistory) => self.open_history(),
             Some(TuiAction::MoveToFolder) => self.start_move_folder(),
+            Some(TuiAction::EditCollections) => self.start_collections(),
+            Some(TuiAction::ShowPasskeys) => self.open_passkeys(),
+            Some(TuiAction::OpenSends) => self.open_sends(),
             Some(TuiAction::RestoreEntry) => self.restore_entry(),
             Some(TuiAction::CycleTrashFilter) => self.cycle_trash_filter(),
             Some(TuiAction::StartAdd) => self.start_add(),
