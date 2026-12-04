@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.50.0] - 2026-12-04
+
 ### Security
 
 * The remote API's `/v1/unlock` (and the paired-browser unlock) now limits
