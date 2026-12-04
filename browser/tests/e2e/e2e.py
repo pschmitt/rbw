@@ -174,7 +174,7 @@ class ChromiumPage:
             assert "mutate:login-1" in operations and "mutate:login-3" in operations
             assert "mutate:login-2" not in operations
             popup.locator("#message-action").click()
-            popup.get_by_text("Restored 1 item from trash." if failed else "Restored 2 items from trash.").wait_for(timeout=15000)
+            popup.locator("#message-text").get_by_text("Restored 1 item from trash." if failed else "Restored 2 items from trash.").wait_for(timeout=15000)
             with open(os.environ["RBW_E2E_LOG"]) as log:
                 operations = log.read().split()
             assert "mutation:restore:login-1" in operations

@@ -17,7 +17,7 @@ function harness() {
   const context = vm.createContext({
     $: id => elements[id] ??= element(), icon: () => ({}), bannerAnimated: () => false,
     hideNotification() {}, setTimeout, clearTimeout, notificationTimer: 0, notificationLeaving: 0,
-    show() {}, clearVault() {}, unlocked: true, showDiagnostic() {},
+    show() {}, clearVault() {}, unlocked: true, showDiagnostic() {}, announce() {},
   });
   vm.runInContext(`${messageSource}\n${attemptSource}`, context);
   return {elements, context};
