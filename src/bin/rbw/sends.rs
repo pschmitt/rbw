@@ -47,6 +47,21 @@ pub struct SendInfo {
 }
 
 impl SendInfo {
+    // The Send with its secrets masked: text and notes, and the key in the
+    // access URL (the Send ID stays, so it is still identifiable).
+    pub fn redacted(&self) -> Self {
+        let mask = |value: &Option<String>| {
+            value
+                .as_ref()
+                .map(|_| crate::commands::MASKED_SECRET.to_string())
+        };
+        let mut item = self.clone();
+        item.text = mask(&self.text);
+        item.notes = mask(&self.notes);
+        item.url = redact_send_url(&self.url);
+        item
+    }
+
     pub fn is_expired(&self) -> bool {
         if let Some(exp) = &self.expiration_date {
             if let Ok(t) = humantime::parse_rfc3339(exp) {
@@ -841,6 +856,16 @@ fn save(
     Ok(json!(true))
 }
 
+// Keeps everything up to the key: `https://host/#/send/ACCESS/KEY`.
+pub fn redact_send_url(url: &str) -> String {
+    match url.rsplit_once('/') {
+        Some((base, key)) if !key.is_empty() => {
+            format!("{base}/{}", crate::commands::MASKED_SECRET)
+        }
+        _ => url.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -948,5 +973,32 @@ mod test {
         info.expiration_date = Some("2099-01-01T00:00:00Z".to_string());
         assert!(!info.is_expired());
         assert_eq!(info.status_label(), "Active");
+    }
+
+    #[test]
+    fn redacted_send_hides_text_notes_and_url_key() {
+        let item = SendInfo {
+            id: "id".into(),
+            access_id: "acc".into(),
+            name: "n".into(),
+            send_type: SendType::Text,
+            disabled: false,
+            has_password: false,
+            hide_email: true,
+            deletion_date: String::new(),
+            expiration_date: None,
+            access_count: 0,
+            max_access_count: None,
+            file_name: None,
+            file_size: None,
+            notes: Some("secret notes".into()),
+            text: Some("secret text".into()),
+            hidden: false,
+            url: "https://v.example/#/send/acc/SEKRET".into(),
+        };
+        let redacted = serde_json::to_string(&item.redacted()).unwrap();
+        assert!(!redacted.contains("secret"), "{redacted}");
+        assert!(!redacted.contains("SEKRET"), "{redacted}");
+        assert!(redacted.contains("https://v.example/#/send/acc/"));
     }
 }

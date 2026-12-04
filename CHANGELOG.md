@@ -17,6 +17,24 @@
   extension.
 * `rbw audit` flags `http://` login URIs.
 
+### Security
+
+* MCP: the `rbw` tool now runs only an allowlist of commands (resolved with
+  rbw's own argument parser, so `-a NAME` can no longer hide the command):
+  read-only ones, `send list/remove`, `collection list/create`, `org list`,
+  `attachment list`, `config show/get`. Configuration changes, file sends,
+  API exposure, agent control and anything reading local files are refused.
+* `--redact` (and MCP) now masks Send text, notes and the key of the access
+  URL in `send list`, `send create/edit`; `send link` refuses.
+* MCP `secret_to_file` and `generate` create their file new (never following
+  a symlink or overwriting an existing file).
+
+### Fixed
+
+* MCP: `search` by `url` honors `limit`/`full`; oversized JSON output is no
+  longer cut off mid-structure; `get --field password` without `reveal`
+  points to `secret_to_file`.
+
 ### Changed
 
 * The password strength estimate (`rbw audit`, vault health) recognises

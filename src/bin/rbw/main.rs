@@ -4567,6 +4567,9 @@ fn redact_guard(opt: &Opt) -> anyhow::Result<()> {
         Opt::Send {
             send: SendCmd::View { .. },
         } => Some("send view"),
+        Opt::Send {
+            send: SendCmd::Link { .. },
+        } => Some("send link"),
         _ => None,
     };
     denied.map_or(Ok(()), |what| {

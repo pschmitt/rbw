@@ -1,7 +1,7 @@
 use super::*;
 
 // What `rbw show --mask` prints instead of a secret value.
-pub(super) const MASKED_SECRET: &str = "••••••••";
+pub const MASKED_SECRET: &str = "••••••••";
 
 // serde's `skip_serializing_if` requires a `fn(&T) -> bool`.
 #[allow(clippy::trivially_copy_pass_by_ref)]

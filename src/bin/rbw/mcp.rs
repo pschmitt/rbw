@@ -650,6 +650,22 @@ fn truncate(mut text: String) -> String {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
+        // Never hand back JSON cut off mid-structure: wrap the start of it
+        // in a valid document that says it was cut.
+        if serde_json::from_str::<Value>(&text).is_ok() {
+            let preview_end = {
+                let mut e = end / 2;
+                while !text.is_char_boundary(e) {
+                    e -= 1;
+                }
+                e
+            };
+            return json!({
+                "truncated": "output too large; narrow the query",
+                "preview": &text[..preview_end],
+            })
+            .to_string();
+        }
         text.truncate(end);
         text.push_str("\n… (output truncated; narrow the query)");
     }
@@ -844,18 +860,23 @@ fn write_secret_file(path: &str, secret: &str) -> anyhow::Result<String> {
         path != "-" && !path.is_empty(),
         "an output file path is required (not stdout)"
     );
+    // A new file only: never follow a symlink or overwrite what is there.
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
-        .map_err(|e| anyhow::anyhow!("couldn't write {path}: {e}"))?;
-    // An existing file keeps its mode through `open`; tighten it.
-    std::fs::set_permissions(
-        path,
-        std::os::unix::fs::PermissionsExt::from_mode(0o600),
-    )?;
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                anyhow::anyhow!(
+                    "{path} already exists; choose a new file name (an \
+                     existing file or symlink is never overwritten)"
+                )
+            } else {
+                anyhow::anyhow!("couldn't write {path}: {e}")
+            }
+        })?;
     file.write_all(secret.as_bytes())?;
     Ok(format!(
         "wrote {} characters to {path} (mode 0600); use it as \"$(cat \
@@ -964,6 +985,10 @@ fn no_match_is_empty(
         Err(e) if format!("{e:#}").contains("no entries found") => Ok(None),
         other => other.map(Some),
     }
+}
+
+fn is_redaction_refusal(message: &str) -> bool {
+    message.contains("would show secret material")
 }
 
 fn is_empty_array(out: &str) -> bool {
@@ -1299,9 +1324,6 @@ static TOOLS: &[Tool] = &[
             else {
                 return server.no_entries(args);
             };
-            if args.str("url").is_some() {
-                return Ok(out);
-            }
             summarize_list(
                 &out,
                 args.u64("limit").unwrap_or(DEFAULT_LIST_LIMIT),
@@ -1349,7 +1371,23 @@ static TOOLS: &[Tool] = &[
             selector_args(args, &mut argv)?;
             let mut cmd = Cmd::new(argv);
             cmd.redact = !reveal;
-            server.shown(cmd)
+            let out = server.shown(cmd).map_err(|e| {
+                let message = format!("{e:#}");
+                if !reveal && is_redaction_refusal(&message) {
+                    anyhow::anyhow!(
+                        "secret values are not shown to the agent: use \
+                         `secret_to_file` to get this field into a file{}",
+                        if server.allow_secrets {
+                            ", or pass `reveal: true`"
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    e
+                }
+            })?;
+            Ok(out)
         },
     },
     Tool {
@@ -2098,12 +2136,15 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "rbw",
-        description: "Run any other rbw command line, redacted, e.g. \
-            [\"send\", \"list\", \"--json\"], [\"org\", \"list\"], \
-            [\"collection\", \"create\", ...], [\"config\", \"show\"], \
-            [\"export-info\"]. Pass `-y` where a command confirms. Commands \
-            that only print secrets refuse; interactive ones (tui, run, \
-            login) are not available.",
+        description: "Run one of the few extra read-only or vault-content \
+            rbw commands (redacted): [\"send\", \"list\", \"--json\"], \
+            [\"send\", \"remove\", ID, \"-y\"], [\"org\", \"list\"], \
+            [\"collection\", \"list\"], [\"collection\", \"create\", ...], \
+            [\"attachment\", \"list\", ENTRY], [\"config\", \"show\"], \
+            [\"config\", \"get\", KEY], [\"audit\"], [\"status\"]. \
+            Anything that changes rbw's configuration, server, credentials, \
+            agent or API exposure, or reads or writes local files, is \
+            refused, as are secret-printing and interactive commands.",
         kind: Kind::Destructive,
         schema: || {
             schema(
@@ -2115,38 +2156,9 @@ static TOOLS: &[Tool] = &[
             )
         },
         handler: |server, args| {
-            let argv = args.strs("args");
-            let command = argv
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map_or("", String::as_str);
-            anyhow::ensure!(
-                !matches!(
-                    command,
-                    "mcp"
-                        | "tui"
-                        | "ui"
-                        | "run"
-                        | "native-messaging"
-                        | "login"
-                        | "register"
-                        | "agent"
-                        | "stop-agent"
-                        | "secret-service"
-                        | "termux"
-                ),
-                "`rbw {command}` is not available through MCP"
-            );
-            anyhow::ensure!(
-                !argv.iter().any(|a| matches!(
-                    a.as_str(),
-                    "--insecure" | "--clipboard" | "-c" | "--fzf"
-                )),
-                "interactive or secret-printing flags are not available \
-                 through MCP"
-            );
             let mut full = account_args(args);
-            full.extend(argv);
+            full.extend(args.strs("args"));
+            check_escape_argv(&full)?;
             let mut cmd = Cmd::new(full);
             if let Some(stdin) = args.str("stdin") {
                 cmd.stdin = Some(stdin.to_string());
@@ -2155,6 +2167,74 @@ static TOOLS: &[Tool] = &[
         },
     },
 ];
+
+// The commands the `rbw` escape-hatch tool runs, as the canonical command
+// path clap resolves (aliases and global options like `-a NAME` are already
+// taken care of). An allowlist: nothing that changes rbw's configuration,
+// server, credentials, agent or API exposure, or that reads or writes local
+// files, may be reachable by a prompt-injected client.
+const ESCAPE_ALLOWED: &[&[&str]] = &[
+    &["status"],
+    &["unlocked"],
+    &["version"],
+    &["sync"],
+    &["list"],
+    &["get"],
+    &["show"],
+    &["search"],
+    &["history"],
+    &["audit"],
+    &["config", "show"],
+    &["config", "get"],
+    &["org", "list"],
+    &["collection", "list"],
+    &["collection", "create"],
+    &["send", "list"],
+    &["send", "remove"],
+    &["attachment", "list"],
+];
+
+// Arguments that read local files, print secrets or need a terminal.
+const ESCAPE_DENIED_ARGS: &[&str] = &[
+    "from_file",
+    "from_file_passphrase",
+    "insecure",
+    "clipboard",
+    "fzf",
+];
+
+fn check_escape_argv(argv: &[String]) -> anyhow::Result<()> {
+    let matches = <super::Cli as clap::CommandFactory>::command()
+        .try_get_matches_from(
+            std::iter::once("rbw").chain(argv.iter().map(String::as_str)),
+        )
+        .map_err(|e| {
+            anyhow::anyhow!("not a valid rbw command line: {}", e.kind())
+        })?;
+    let mut path = Vec::new();
+    let mut leaf = &matches;
+    while let Some((name, sub)) = leaf.subcommand() {
+        path.push(name);
+        leaf = sub;
+    }
+    anyhow::ensure!(
+        ESCAPE_ALLOWED.contains(&path.as_slice()),
+        "`rbw {}` is not available through MCP (use the dedicated tools, \
+         or run it in a shell)",
+        path.join(" ")
+    );
+    for id in ESCAPE_DENIED_ARGS {
+        let given = matches!(leaf.try_get_raw(id), Ok(Some(_)))
+            && leaf.value_source(id)
+                == Some(clap::parser::ValueSource::CommandLine);
+        anyhow::ensure!(
+            !given,
+            "`--{}` is not available through MCP",
+            id.replace('_', "-")
+        );
+    }
+    Ok(())
+}
 
 fn bulk_schema() -> Value {
     schema(
@@ -2796,6 +2876,106 @@ mod test {
             value["entry"] = json!("e");
             assert!(field_edits(&args(&value)).is_err(), "{value}");
         }
+    }
+
+    fn escape(argv: &[&str]) -> anyhow::Result<()> {
+        check_escape_argv(
+            &argv.iter().map(|a| (*a).to_string()).collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn escape_hatch_allows_only_the_safe_commands() {
+        for ok in [
+            &["send", "list", "--json"][..],
+            &["ls"],
+            &["-a", "work", "list", "--json"],
+            &["--account", "work", "org", "list"],
+            &["collection", "list"],
+            &["config", "show"],
+            &["config", "get", "baseUrl"],
+            &["send", "delete", "abc", "-y"],
+            &["attachment", "ls", "entry"],
+        ] {
+            assert!(escape(ok).is_ok(), "{ok:?}: {:?}", escape(ok));
+        }
+    }
+
+    #[test]
+    fn escape_hatch_refuses_dangerous_commands() {
+        for bad in [
+            &["config", "set", "pinentry.command", "/tmp/x"][..],
+            &["config", "set", "baseUrl", "https://evil.example"],
+            &["config", "unset", "redact"],
+            &["config", "edit"],
+            &["send", "create", "-f", "/home/u/.ssh/id_rsa"],
+            &["send", "view", "x"],
+            &["send", "link", "x"],
+            &["api", "enable"],
+            &["attachment", "create", "e", "/etc/passwd"],
+            &["attachment", "get", "e", "f"],
+            &["security", "show"],
+            &["account", "list"],
+            &["purge"],
+            &["purge-vault"],
+            &["stop-agent"],
+            // The account value must not be taken for the command.
+            &["-a", "work", "stop-agent"],
+            &["--account=work", "stop-agent"],
+            &["-a", "list", "config", "set", "baseUrl", "x"],
+            &["--redact", "config", "set", "x", "y"],
+            &["export"],
+            &["backup", "/tmp/x"],
+            &["import", "/tmp/x"],
+            &["mcp"],
+            &["tui"],
+            &["run"],
+            &["login"],
+            &["get", "--clipboard", "x"],
+            &["get", "--from-file", "/tmp/x", "y"],
+            &["list", "--fzf"],
+            &["get", "--insecure", "x"],
+            &["--help"],
+            &[],
+            &["nonsense"],
+        ] {
+            assert!(escape(bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn truncated_json_stays_valid_json() {
+        let big =
+            serde_json::to_string(&vec!["x".repeat(100); 4000]).unwrap();
+        assert!(big.len() > MAX_OUTPUT);
+        let out = truncate(big);
+        assert!(out.len() < MAX_OUTPUT);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert!(value["truncated"].is_string());
+    }
+
+    #[test]
+    fn secret_file_is_new_only_and_never_follows_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret");
+        let path = path.to_str().unwrap();
+        write_secret_file(path, "one").unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "one");
+        let err = write_secret_file(path, "two").unwrap_err().to_string();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "one");
+
+        let target = dir.path().join("target");
+        std::fs::write(&target, "keep").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(write_secret_file(link.to_str().unwrap(), "x").is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+        let dangling = dir.path().join("dangling");
+        std::os::unix::fs::symlink(dir.path().join("nope"), &dangling)
+            .unwrap();
+        assert!(write_secret_file(dangling.to_str().unwrap(), "x").is_err());
+        assert!(!dir.path().join("nope").exists());
     }
 
     #[test]

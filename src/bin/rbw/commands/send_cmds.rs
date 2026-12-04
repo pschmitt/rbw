@@ -3,7 +3,10 @@ use super::*;
 pub fn send_list(output: OutputMode) -> anyhow::Result<()> {
     unlock(None, None)?;
     let mut db = load_db()?;
-    let items = crate::sends::list_sends(&mut db)?;
+    let mut items = crate::sends::list_sends(&mut db)?;
+    if redact_enabled() {
+        items = items.iter().map(crate::sends::SendInfo::redacted).collect();
+    }
 
     if output_is_structured(output) {
         return write_serialized_pretty(
@@ -270,7 +273,7 @@ pub fn send_create(
         style::name(&item.name, c),
         style::uid(&item.id, c)
     );
-    println!("{}", item.url);
+    println!("{}", shown_send_url(&item.url));
 
     if copy {
         crate::actions::system_clipboard_store(&item.url)?;
@@ -349,7 +352,7 @@ pub fn send_edit(
         style::name(&updated.name, c),
         style::uid(&updated.id, c)
     );
-    println!("{}", updated.url);
+    println!("{}", shown_send_url(&updated.url));
 
     Ok(())
 }
@@ -397,4 +400,13 @@ pub fn send_link(needle: &str, copy: bool) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+// With redaction on, the key of a Send's link is masked.
+fn shown_send_url(url: &str) -> String {
+    if redact_enabled() {
+        crate::sends::redact_send_url(url)
+    } else {
+        url.to_string()
+    }
 }
