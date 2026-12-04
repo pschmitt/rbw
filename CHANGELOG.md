@@ -20,13 +20,21 @@
   CAs and client certificates keep working and are not replaced.
 * Remote API requests have a 150-second time limit and `/v1/unlock` a 16 KiB
   body limit.
+* MCP: the `rbw` tool now runs only an allowlist of commands (resolved with
+  rbw's own argument parser, so `-a NAME` can no longer hide the command):
+  read-only ones, `send list/remove`, `collection list/create`, `org list`,
+  `attachment list`, `config show/get`. Configuration changes, file sends,
+  API exposure, agent control and anything reading local files are refused.
+* `--redact` (and MCP) now masks Send text, notes and the key of the access
+  URL in `send list`, `send create/edit`; `send link` refuses.
+* MCP `secret_to_file` and `generate` create their file new (never following
+  a symlink or overwriting an existing file).
 
 ### Added
 
 * `rbw api client reissue ID` issues a new certificate for an existing remote
   API client, keeping its grants. `rbw api status` and `rbw api client list`
   show certificate expiry dates.
-
 * `rbw folder list|create|rename|delete`, with the same operations as MCP
   tools (`folders`, `folder_create`, `folder_rename`, `folder_delete`).
   Deleting a folder moves its items to "No folder".
@@ -67,29 +75,19 @@
   state in the config entry's `runtime_data`, closes its repair issues when it
   unloads or is removed and carries rbw's version.
 * Documented `passkeyCounter` and `browser.passkeyAaguid`.
-
-### Security
-
-* MCP: the `rbw` tool now runs only an allowlist of commands (resolved with
-  rbw's own argument parser, so `-a NAME` can no longer hide the command):
-  read-only ones, `send list/remove`, `collection list/create`, `org list`,
-  `attachment list`, `config show/get`. Configuration changes, file sends,
-  API exposure, agent control and anything reading local files are refused.
-* `--redact` (and MCP) now masks Send text, notes and the key of the access
-  URL in `send list`, `send create/edit`; `send link` refuses.
-* MCP `secret_to_file` and `generate` create their file new (never following
-  a symlink or overwriting an existing file).
-
-### Fixed
-
-* MCP: `search` by `url` honors `limit`/`full`; oversized JSON output is no
-  longer cut off mid-structure; `get --field password` without `reveal`
-  points to `secret_to_file`.
-* `clipboardClearAfter` (also `rbw config set` and a Home Manager option,
-  default 30 seconds, `0` never): `rbw-agent` clears what it copied to the
-  system clipboard after that time, and when it locks, if the clipboard still
-  holds that value. Until now nothing ever cleared it, although the browser
-  documentation said so. OSC 52 copies can't be cleared.
+* The TUI gained add forms for every item type (card, identity, note, SSH
+  key), a copy picker for any field (`c`), password generation in forms
+  (Ctrl-G), a password history viewer (`H`), moving to a folder (`m`) or
+  to collections (`C`), restoring trashed items (`R`), a passkey list with
+  delete (`P`) and a Sends view (`W`).
+* The password generator offers Bitwarden's options everywhere (`rbw gen`,
+  `passwordGen` config, the TUI and the browser extension): character sets,
+  minimum numbers and special characters, avoiding ambiguous characters, and
+  passphrase separator, capitalization and an included number.
+* The browser extension is available in German; it follows the browser's
+  language.
+* Identity items have a `company` field (CLI, TUI, extension, MCP, import
+  and export).
 
 ### Changed
 
@@ -120,6 +118,14 @@
 
 ### Fixed
 
+* MCP: `search` by `url` honors `limit`/`full`; oversized JSON output is no
+  longer cut off mid-structure; `get --field password` without `reveal`
+  points to `secret_to_file`.
+* `clipboardClearAfter` (also `rbw config set` and a Home Manager option,
+  default 30 seconds, `0` never): `rbw-agent` clears what it copied to the
+  system clipboard after that time, and when it locks, if the clipboard still
+  holds that value. Until now nothing ever cleared it, although the browser
+  documentation said so. OSC 52 copies can't be cleared.
 * Editing an item from an older browser extension no longer turns off
   master password reprompt, clears an identity's company or breaks linked
   custom fields: what the request does not send keeps its stored value.
@@ -133,9 +139,6 @@
   changes or the findings differ, instead of staying on screen.
 * The browser extension's save offer needs a visible password field inside
   the form or container of the click or Enter, never anywhere on the page.
-
-### Fixed
-
 * The agent no longer stalls while a master password reprompt is open: the
   prompt used to hold the global state lock, which froze lock, status, the
   remote API, the ssh agent and new connections for up to 15 minutes.
@@ -160,6 +163,29 @@
 * The agent's request buffer and `BW_ACCOUNT_PASSWORD` copy are wiped after
   use, and `Debug` output of protocol requests and responses redacts
   passwords, decrypted values and clipboard text.
+* Editing an item no longer drops data the server holds but rbw did not
+  model: identity company, a login's password revision date and autofill
+  setting, URI checksums, linked custom fields, password history entries
+  without a password and URIs without an address. Unknown enum values from
+  the server no longer fail a sync, and item types rbw does not know are
+  listed read-only instead of disappearing.
+* Editing a password-protected Send no longer replaces its password with a
+  hash of the stored hash.
+* Browser extension: the filter count and "Clear filters" work again, the
+  popup redraws when rbw-agent locks the vault (also for one of several
+  accounts), the SSH private key is masked in the editor, a half-failed save
+  no longer leaves the editor on a stale revision, Back reacts at once,
+  linked custom fields are shown read-only, and the save offer also works for
+  single-page and multi-step sign-ins. Keyboard and screen reader support is
+  better throughout.
+* The extension replaces a running native host that is older than itself,
+  patch releases included, instead of only a whole minor version behind.
+* TUI: search highlighting no longer panics on characters whose lowercase
+  form has a different length or duplicates overlapping matches, the help
+  lists every key and scrolls, long fields scroll, an attachment read from an
+  export can no longer be written outside the chosen directory, unsaved
+  forms ask before being discarded and survive a lock, and deleting needs an
+  explicit `y`.
 
 ## [2.49.3] - 2026-12-04
 
