@@ -382,19 +382,20 @@ pub fn kill() -> anyhow::Result<()> {
 
 // Whether `pid` is a running `rbw-agent` of ours (`None`: no such process).
 // Where /proc can't tell (not Linux), it is assumed to be.
+//
+// The agent makes itself non-dumpable (`debugger::disable_tracing`), so the
+// kernel shows its /proc directory as root's and hides its `exe` link; its
+// `status` stays readable and tells the real uid and the program name.
 fn pid_is_own_agent(pid: rustix::process::Pid) -> Option<bool> {
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::MetadataExt as _;
-
         let raw = pid.as_raw_nonzero();
-        let proc = std::path::PathBuf::from(format!("/proc/{raw}"));
-        let owner = std::fs::metadata(&proc).ok()?.uid();
-        let exe = std::fs::read_link(proc.join("exe")).ok();
-        Some(
-            owner == rustix::process::getuid().as_raw()
-                && exe.is_some_and(|exe| is_agent_exe(&exe)),
-        )
+        let status =
+            std::fs::read_to_string(format!("/proc/{raw}/status")).ok()?;
+        Some(status_is_own_agent(
+            &status,
+            rustix::process::getuid().as_raw(),
+        ))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -403,15 +404,24 @@ fn pid_is_own_agent(pid: rustix::process::Pid) -> Option<bool> {
     }
 }
 
-// The binary of an agent, also after it was replaced on disk (the kernel
-// then reports "/path/rbw-agent (deleted)").
+// Whether a /proc/PID/status names an rbw-agent whose real uid is `uid`.
+// `Name:` is the program's file name (cut to 15 bytes), so a wrapped one
+// such as Nix's ".rbw-agent-wrapped" counts too.
 #[cfg(any(target_os = "linux", test))]
-fn is_agent_exe(exe: &std::path::Path) -> bool {
-    let name = exe.to_string_lossy();
-    let name = name.strip_suffix(" (deleted)").unwrap_or(&name);
-    std::path::Path::new(name)
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().contains("rbw-agent"))
+fn status_is_own_agent(status: &str, uid: u32) -> bool {
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .map(str::trim)
+    };
+    let name_ok =
+        field("Name:").is_some_and(|name| name.contains("rbw-agent"));
+    let uid_ok = field("Uid:")
+        .and_then(|uids| uids.split_whitespace().next())
+        .and_then(|real| real.parse::<u32>().ok())
+        == Some(uid);
+    name_ok && uid_ok
 }
 
 // Plaintexts fetched ahead of time by `prefetch_decrypts`, keyed by account,
@@ -845,18 +855,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_agent_binaries_are_killed() {
-        let agent = std::path::Path::new("/nix/store/h-rbw/bin/rbw-agent");
-        assert!(is_agent_exe(agent));
-        assert!(is_agent_exe(std::path::Path::new(
-            "/home/u/rbw-agent (deleted)"
-        )));
-        assert!(!is_agent_exe(std::path::Path::new("/usr/bin/sleep")));
-        assert!(!is_agent_exe(std::path::Path::new(
-            "/nix/store/h-rbw/bin/rbw"
-        )));
-        // A directory called rbw-agent doesn't make its content an agent.
-        assert!(!is_agent_exe(std::path::Path::new("/opt/rbw-agent/bash")));
+    fn only_agents_of_this_user_are_killed() {
+        let status = |name: &str, uid: u32| {
+            format!(
+                "Name:\t{name}\nUmask:\t0077\nState:\tS (sleeping)\n\
+                 Uid:\t{uid}\t{uid}\t{uid}\t{uid}\n"
+            )
+        };
+        assert!(status_is_own_agent(&status("rbw-agent", 1000), 1000));
+        // Nix's wrapper, as the kernel cuts it to 15 bytes.
+        assert!(status_is_own_agent(&status(".rbw-agent-wrap", 1000), 1000));
+        assert!(!status_is_own_agent(&status("rbw-agent", 0), 1000));
+        assert!(!status_is_own_agent(&status("sleep", 1000), 1000));
+        assert!(!status_is_own_agent(&status("rbw", 1000), 1000));
+        assert!(!status_is_own_agent("", 1000));
     }
 
     #[cfg(target_os = "linux")]
