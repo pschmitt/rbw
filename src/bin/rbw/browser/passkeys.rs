@@ -185,8 +185,9 @@ pub fn candidates(origin: &str, options: &Value) -> anyhow::Result<Value> {
 ///   and guarded by the entry's revision, so a stale local vault is refused
 ///   instead of signing with an old counter; only then is the vault synced
 ///   and the sign-in tried once more.
-/// * Afterwards (once the response is out) it syncs and checks the new
-///   counter is in the synchronized vault. A failure is reported through the
+/// * Afterwards (once the response is out, on a thread of its own so the
+///   host keeps answering) it syncs and checks the new counter is in the
+///   synchronized vault. A failure is reported through the
 ///   status until a sync succeeds.
 pub fn authenticate_synced(
     item: &str,
@@ -215,8 +216,10 @@ pub fn authenticate_synced(
         (item.to_owned(), origin.to_owned(), options.clone());
     let account = actions::current_account();
     crate::browser::after_response(move || {
-        let confirmed = actions::set_active_account(account)
-            .and_then(|()| actions::sync())
+        // A thread of its own: target the sign-in's account without moving
+        // the process-wide one the host's next requests use.
+        actions::bind_thread_account(account);
+        let confirmed = actions::sync()
             .and_then(|()| confirm_counter(&item, &origin, &options, counter))
             .is_ok();
         crate::browser::set_passkey_sync_failure(

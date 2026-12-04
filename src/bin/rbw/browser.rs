@@ -354,21 +354,23 @@ fn fingerprint_unlock(
 }
 
 // Work to do once the response to the current request is on the wire, so a
-// sign-in isn't held up by the vault synchronization that follows it. The
-// host handles one request at a time, so this runs before the next one.
+// sign-in isn't held up by the vault synchronization that follows it. It
+// runs on its own thread: the host handles one request at a time, and the
+// next one (the autofill of the password step after a passkey) must not
+// wait for that synchronization either.
 thread_local! {
-    static AFTER_RESPONSE: std::cell::RefCell<Vec<Box<dyn FnOnce()>>> =
+    static AFTER_RESPONSE: std::cell::RefCell<Vec<Box<dyn FnOnce() + Send>>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub fn after_response(work: impl FnOnce() + 'static) {
+pub fn after_response(work: impl FnOnce() + Send + 'static) {
     AFTER_RESPONSE.with(|queue| queue.borrow_mut().push(Box::new(work)));
 }
 
 fn run_after_response() {
     let work = AFTER_RESPONSE.with(std::cell::RefCell::take);
     for work in work {
-        work();
+        std::thread::spawn(work);
     }
 }
 

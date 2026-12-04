@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+* The browser extension fills the next step of a sign-in right after a
+  passkey (Authelia's password page) instead of waiting seconds: the native
+  host now checks the passkey's new counter in the synchronized vault on a
+  thread of its own, so it keeps answering requests during that sync.
+
 ## [2.49.2] - 2026-12-03
 
 ### Added
