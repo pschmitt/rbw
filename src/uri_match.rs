@@ -75,6 +75,9 @@ pub fn matches_url(
     given_url: &url::Url,
     default: crate::config::UriMatchDefault,
 ) -> bool {
+    // a match type from the future matches like none set
+    let match_type = match_type
+        .filter(|m| !matches!(m, crate::api::UriMatchType::Unknown(_)));
     let Some(match_type) = match_type.or_else(|| default.match_type()) else {
         return matches_host_or_subdomain(url, given_url);
     };
@@ -128,6 +131,9 @@ pub fn matches_url(
             rx.is_match(given_url.as_ref())
         }
         crate::api::UriMatchType::Never => false,
+        crate::api::UriMatchType::Unknown(_) => {
+            matches_host_or_subdomain(url, given_url)
+        }
     }
 }
 

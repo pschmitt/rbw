@@ -93,11 +93,23 @@ pub(super) fn edit_structured(
                 .map_err(|e| anyhow::anyhow!("failed to parse YAML: {e}"))?
         };
 
-        let (data, fields, notes) = editable_to_encrypted(
+        let (mut data, fields, notes) = editable_to_encrypted(
             &updated,
             entry.key.as_deref(),
             entry.org_id.as_deref(),
         )?;
+        if let DecryptedData::Login { password, uris, .. } = &decrypted.data {
+            let old_uris: Vec<String> =
+                uris.iter().flatten().map(|u| u.uri.clone()).collect();
+            carry_login_extras(
+                &mut data,
+                &entry.data,
+                password.as_deref(),
+                &old_uris,
+                &updated.data,
+                true,
+            );
+        }
 
         let encrypted_name = crate::actions::encrypt(
             &updated.name,
@@ -1164,6 +1176,7 @@ pub(super) fn apply_entry_update(
             uris: entry_uris,
             totp: entry_totp,
             fido2_credentials: entry_fido2_credentials,
+            extras: entry_extras,
         } => {
             let enc_user = if new_username.is_some() {
                 new_username
@@ -1202,6 +1215,7 @@ pub(super) fn apply_entry_update(
                                 u, entry_key, org_id,
                             )?,
                             match_type: None,
+                            checksum: None,
                         })
                     })
                     .collect::<anyhow::Result<_>>()?
@@ -1225,6 +1239,14 @@ pub(super) fn apply_entry_update(
                 // request would (Vaultwarden stores the whole `login`
                 // object wholesale, no per-field merge).
                 fido2_credentials: entry_fido2_credentials.clone(),
+                extras: rbw::db::LoginExtras {
+                    password_revision_date: if new_password.is_some() {
+                        Some(now_rfc3339())
+                    } else {
+                        entry_extras.password_revision_date.clone()
+                    },
+                    ..entry_extras.clone()
+                },
             }
         }
         other => other.clone(),

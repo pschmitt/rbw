@@ -204,7 +204,8 @@ impl State {
                     insert(ssn.as_deref());
                     insert(passport_number.as_deref());
                 }
-                rbw::db::EntryData::SecureNote => {}
+                rbw::db::EntryData::SecureNote
+                | rbw::db::EntryData::Unknown { .. } => {}
                 rbw::db::EntryData::SshKey { private_key, .. } => {
                     insert(private_key.as_deref());
                 }
@@ -212,7 +213,7 @@ impl State {
 
             insert(entry.notes.as_deref());
             for history in &entry.history {
-                insert(Some(&history.password));
+                insert(history.has_password().then_some(&*history.password));
             }
             for field in &entry.fields {
                 if field.ty == Some(rbw::api::FieldType::Hidden) {

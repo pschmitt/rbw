@@ -2667,10 +2667,12 @@ fn make_entry(
                     .map(|(_, match_type)| rbw::db::Uri {
                         uri: "this is the encrypted uri".to_string(),
                         match_type: *match_type,
+                        checksum: None,
                     })
                     .collect(),
                 totp: None,
                 fido2_credentials: Vec::new(),
+                extras: rbw::db::LoginExtras::default(),
             },
             fields: vec![],
             notes: None,
@@ -5113,4 +5115,229 @@ fn test_file_unlock_reads_and_trims_credentials_directory_files() {
         )),
         std::path::PathBuf::from("/etc/pw")
     );
+}
+
+#[test]
+fn linked_custom_fields_keep_their_target_through_an_edit() {
+    let decrypted = |data, linked_id| DecryptedCipher {
+        id: "id".to_string(),
+        folder: None,
+        name: "n".to_string(),
+        data,
+        fields: vec![DecryptedField {
+            name: Some("link".to_string()),
+            value: None,
+            ty: Some(rbw::api::FieldType::Linked),
+            linked_id,
+        }],
+        notes: None,
+        history: vec![],
+        attachments: vec![],
+        attachment_metadata: AttachmentMetadata {
+            attachment_count: 0,
+        },
+        archived: false,
+        deleted: false,
+        account: None,
+        revision_date: None,
+    };
+    let login = DecryptedData::Login {
+        username: None,
+        password: None,
+        totp: None,
+        uris: None,
+        fido2_credentials: vec![],
+    };
+    let editable = decrypted_to_editable(&decrypted(
+        login,
+        Some(rbw::api::LinkedIdType::LoginPassword),
+    ));
+    assert_eq!(editable.fields[0].linked.as_deref(), Some("password"));
+    let json = serde_json::to_value(&editable).unwrap();
+    assert_eq!(json["fields"][0]["linked"], "password");
+    let parsed: EditableCipher = serde_json::from_value(json).unwrap();
+    let (_, fields, _) = editable_to_decrypted(&parsed);
+    assert_eq!(
+        fields[0].linked_id,
+        Some(rbw::api::LinkedIdType::LoginPassword)
+    );
+    assert_eq!(fields[0].ty, Some(rbw::api::FieldType::Linked));
+
+    // an identity's "username" is not a login's, and a number works too
+    let identity = DecryptedData::Identity {
+        title: None,
+        first_name: None,
+        middle_name: None,
+        last_name: None,
+        address1: None,
+        address2: None,
+        address3: None,
+        city: None,
+        state: None,
+        postal_code: None,
+        country: None,
+        phone: None,
+        email: None,
+        ssn: None,
+        license_number: None,
+        passport_number: None,
+        username: None,
+        company: Some("Acme".to_string()),
+    };
+    let mut editable = decrypted_to_editable(&decrypted(
+        identity,
+        Some(rbw::api::LinkedIdType::IdentityUsername),
+    ));
+    let EditableData::Identity { company, .. } = &editable.data else {
+        panic!("not an identity");
+    };
+    assert_eq!(company.as_deref(), Some("Acme"));
+    assert_eq!(editable.fields[0].linked.as_deref(), Some("username"));
+    let (_, fields, _) = editable_to_decrypted(&editable);
+    assert_eq!(
+        fields[0].linked_id,
+        Some(rbw::api::LinkedIdType::IdentityUsername)
+    );
+    editable.fields[0].linked = Some("409".to_string());
+    let (_, fields, _) = editable_to_decrypted(&editable);
+    assert_eq!(
+        fields[0].linked_id,
+        Some(rbw::api::LinkedIdType::IdentityCompany)
+    );
+}
+
+#[test]
+fn an_unknown_cipher_type_cannot_be_turned_back_into_data_to_write() {
+    let editable = decrypted_to_editable(&DecryptedCipher {
+        id: "id".to_string(),
+        folder: None,
+        name: "n".to_string(),
+        data: DecryptedData::Unknown { cipher_type: 7 },
+        fields: vec![],
+        notes: None,
+        history: vec![],
+        attachments: vec![],
+        attachment_metadata: AttachmentMetadata {
+            attachment_count: 0,
+        },
+        archived: false,
+        deleted: false,
+        account: None,
+        revision_date: None,
+    });
+    assert!(matches!(
+        editable.data,
+        EditableData::Unknown { cipher_type: 7 }
+    ));
+    let err = editable_to_encrypted(&editable, None, None).unwrap_err();
+    assert!(err.to_string().contains("cipher type 7"), "{err}");
+}
+
+#[test]
+fn carry_login_extras_keeps_what_an_edit_cannot_see() {
+    let uri = |s: &str, checksum: Option<&str>| rbw::db::Uri {
+        uri: s.to_string(),
+        match_type: None,
+        checksum: checksum.map(str::to_string),
+    };
+    let login = |uris: Vec<rbw::db::Uri>, extras| rbw::db::EntryData::Login {
+        username: None,
+        password: None,
+        totp: None,
+        uris,
+        fido2_credentials: vec![],
+        extras,
+    };
+    let old = login(
+        vec![uri("enc-a", Some("sum-a")), uri("enc-b", Some("sum-b"))],
+        rbw::db::LoginExtras {
+            password_revision_date: Some("2026-01-01T00:00:00Z".to_string()),
+            autofill_on_page_load: Some(true),
+            empty_uris: vec![rbw::db::EmptyUri {
+                match_type: Some(rbw::api::UriMatchType::Never),
+                checksum: None,
+            }],
+        },
+    );
+    let old_uris = vec!["https://a".to_string(), "https://b".to_string()];
+    let edited = |password: &str, uris: &[&str]| EditableData::Login {
+        username: None,
+        password: Some(password.to_string()),
+        uris: uris
+            .iter()
+            .map(|u| EditableUri {
+                uri: (*u).to_string(),
+                match_type: None,
+            })
+            .collect(),
+        totp: None,
+        fido2_credentials: vec![],
+    };
+    // as `editable_to_encrypted` hands them over: re-encrypted, no extras
+    let fresh = |uris: &[&str]| {
+        login(
+            uris.iter()
+                .map(|u| uri(&format!("new-{u}"), None))
+                .collect(),
+            rbw::db::LoginExtras::default(),
+        )
+    };
+    let extras_of = |data: &rbw::db::EntryData| match data {
+        rbw::db::EntryData::Login { extras, .. } => extras.clone(),
+        _ => panic!("not a login"),
+    };
+    let checksums_of = |data: &rbw::db::EntryData| match data {
+        rbw::db::EntryData::Login { uris, .. } => uris
+            .iter()
+            .map(|u| u.checksum.clone().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        _ => panic!("not a login"),
+    };
+
+    // password unchanged, one uri changed, one moved
+    let mut new = fresh(&["https://b2", "https://a"]);
+    carry_login_extras(
+        &mut new,
+        &old,
+        Some("pw"),
+        &old_uris,
+        &edited("pw", &["https://b2", "https://a"]),
+        true,
+    );
+    let extras = extras_of(&new);
+    assert_eq!(
+        extras.password_revision_date.as_deref(),
+        Some("2026-01-01T00:00:00Z")
+    );
+    assert_eq!(extras.autofill_on_page_load, Some(true));
+    assert_eq!(extras.empty_uris.len(), 1);
+    // only the unchanged uri keeps its checksum
+    assert_eq!(checksums_of(&new), ["", "sum-a"]);
+
+    // a changed password gets a new revision date
+    let mut new = fresh(&["https://a"]);
+    carry_login_extras(
+        &mut new,
+        &old,
+        Some("pw"),
+        &old_uris,
+        &edited("other", &["https://a"]),
+        true,
+    );
+    let date = extras_of(&new).password_revision_date.unwrap();
+    assert_ne!(date, "2026-01-01T00:00:00Z");
+    assert!(date.starts_with("20") && date.ends_with('Z'), "{date}");
+
+    // under another key (moving to personal), no checksum carries over
+    let mut new = fresh(&["https://a"]);
+    carry_login_extras(
+        &mut new,
+        &old,
+        Some("pw"),
+        &old_uris,
+        &edited("pw", &["https://a"]),
+        false,
+    );
+    assert_eq!(checksums_of(&new), [""]);
+    assert_eq!(extras_of(&new).autofill_on_page_load, Some(true));
 }

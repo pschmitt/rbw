@@ -1463,7 +1463,8 @@ static TOOLS: &[Tool] = &[
                             identity {title, first_name, middle_name, \
                             last_name, address1..3, city, state, \
                             postal_code, country, phone, email, ssn, \
-                            license_number, passport_number, username}, \
+                            license_number, passport_number, username, \
+                            company}, \
                             ssh_key {private_key, public_key, fingerprint}, \
                             login uris as [{uri, match_type}]",
                     }),
@@ -2334,9 +2335,13 @@ fn rewrite_fields(
             );
             ty.clone_from(t);
         }
+        // A linked field stands for an item field, by the number
+        // `rbw get --json` gives it, which `rbw edit --patch` takes back as
+        // `linked`.
+        let linked = field.get("linked_id").filter(|v| v.is_number());
         anyhow::ensure!(
-            ty != "linked",
-            "the entry has a linked field, which an edit can't keep"
+            ty != "linked" || linked.is_some(),
+            "the entry has a linked field rbw can't keep"
         );
         let mut f = Map::new();
         if let Some(name) = name {
@@ -2346,6 +2351,9 @@ fn rewrite_fields(
             f.insert("value".to_string(), value.clone());
         }
         f.insert("type".to_string(), json!(ty));
+        if let Some(linked) = linked {
+            f.insert("linked".to_string(), json!(linked.to_string()));
+        }
         out.push(Value::Object(f));
     }
     Ok(out)
@@ -2731,7 +2739,22 @@ mod test {
         assert!(
             rewrite_fields(&linked, &["x".to_string()], &[], &[]).is_err()
         );
+        // without its target, it can't be kept
         assert!(rewrite_fields(&linked, &[], &[], &[]).is_err());
+        // with it, it goes through an edit unchanged
+        let linked =
+            vec![json!({ "name": "l", "type": "linked", "linked_id": 101 })];
+        assert_eq!(
+            rewrite_fields(&linked, &[], &[], &[]).unwrap(),
+            vec![json!({ "name": "l", "type": "linked", "linked": "101" })]
+        );
+        assert!(rewrite_fields(
+            &linked,
+            &[],
+            &[("l".to_string(), "text".to_string())],
+            &[]
+        )
+        .is_err());
     }
 
     #[test]

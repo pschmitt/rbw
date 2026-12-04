@@ -122,7 +122,7 @@ impl DecryptedCipher {
                 mask(passport_number);
             }
             DecryptedData::SshKey { private_key, .. } => mask(private_key),
-            DecryptedData::SecureNote => {}
+            DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
         }
         cipher
     }

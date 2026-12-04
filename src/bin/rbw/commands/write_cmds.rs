@@ -304,6 +304,7 @@ pub fn generate(
                 Ok(rbw::db::Uri {
                     uri: crate::actions::encrypt(&uri.0, None, None)?,
                     match_type: uri.1,
+                    checksum: None,
                 })
             })
             .collect::<anyhow::Result<_>>()?;
@@ -364,6 +365,7 @@ pub fn generate(
                 uris,
                 totp: None,
                 fido2_credentials: Vec::new(),
+                extras: rbw::db::LoginExtras::default(),
             },
             &[],
             None,

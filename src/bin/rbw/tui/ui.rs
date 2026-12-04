@@ -756,6 +756,7 @@ fn detail_lines_with_scope(
             phone,
             email,
             username,
+            company,
             ..
         } => {
             let name: Vec<&str> = [title, first_name, middle_name, last_name]
@@ -774,6 +775,7 @@ fn detail_lines_with_scope(
                     "u",
                 ));
             }
+            opt_row(&mut lines, "company", company);
             opt_row(&mut lines, "email", email);
             opt_row(&mut lines, "phone", phone);
             opt_row(&mut lines, "address", address1);
@@ -783,6 +785,12 @@ fn detail_lines_with_scope(
             opt_row(&mut lines, "country", country);
         }
         DecryptedData::SecureNote => {}
+        DecryptedData::Unknown { cipher_type } => {
+            lines.push(row(
+                "unsupported",
+                format!("item type {cipher_type} (read-only in rbw)"),
+            ));
+        }
         DecryptedData::SshKey {
             public_key,
             fingerprint,
@@ -910,6 +918,7 @@ fn type_name(data: &DecryptedData) -> &'static str {
         DecryptedData::Identity { .. } => "Identity",
         DecryptedData::SecureNote => "Secure note",
         DecryptedData::SshKey { .. } => "SSH key",
+        DecryptedData::Unknown { .. } => "Unsupported",
     }
 }
 

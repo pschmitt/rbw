@@ -254,6 +254,8 @@ pub struct BwIdentity {
     pub passport_number: Option<String>,
     #[serde(default)]
     pub username: Option<String>,
+    #[serde(default)]
+    pub company: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -274,6 +276,12 @@ pub struct BwField {
     pub value: Option<String>,
     #[serde(rename = "type", default)]
     pub ty: Option<rbw::api::FieldType>,
+    #[serde(
+        rename = "linkedId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub linked_id: Option<rbw::api::LinkedIdType>,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -1058,6 +1066,7 @@ mod test {
                         name: Some("custom".to_string()),
                         value: Some("val".to_string()),
                         ty: Some(rbw::api::FieldType::Text),
+                        linked_id: None,
                     }],
                     password_history: vec![],
                     collection_ids: vec![],

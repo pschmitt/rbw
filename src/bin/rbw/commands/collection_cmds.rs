@@ -1065,7 +1065,21 @@ pub(super) fn move_entry_to_personal(
 ) -> anyhow::Result<()> {
     let editable = decrypted_to_editable(decrypted);
 
-    let (data, fields, notes) = editable_to_encrypted(&editable, None, None)?;
+    let (mut data, fields, notes) =
+        editable_to_encrypted(&editable, None, None)?;
+    // The uri checksums are encrypted under the old key, so they're dropped
+    // rather than carried over.
+    carry_login_extras(
+        &mut data,
+        &entry.data,
+        match &decrypted.data {
+            DecryptedData::Login { password, .. } => password.as_deref(),
+            _ => None,
+        },
+        &[],
+        &editable.data,
+        false,
+    );
     let encrypted_name = crate::actions::encrypt(&editable.name, None, None)?;
     let encrypted_notes = notes
         .as_deref()
@@ -1091,8 +1105,8 @@ pub(super) fn move_entry_to_personal(
         save_db(db)?;
     }
 
-    if !decrypted.history.is_empty() {
-        let history = decrypted
+    if !entry.history.is_empty() {
+        let mut history = decrypted
             .history
             .iter()
             .map(|h| {
@@ -1106,6 +1120,10 @@ pub(super) fn move_entry_to_personal(
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
+        // entries without a password have nothing to decrypt: as they are
+        history.extend(
+            entry.history.iter().filter(|h| !h.has_password()).cloned(),
+        );
 
         if let (Some(tokens), ()) = rbw::actions::edit(
             access_token,
@@ -1221,15 +1239,20 @@ fn test_map_cipherstrings_keeps_structure_and_plaintext() {
         uris: vec![rbw::db::Uri {
             uri: cs(3),
             match_type: Some(rbw::api::UriMatchType::Domain),
+            checksum: Some(cs(5)),
         }],
         fido2_credentials: vec![rbw::db::Fido2Credential {
             credential_id: Some(cs(4)),
             creation_date: Some("2026-12-01T00:00:00Z".to_owned()),
             ..Default::default()
         }],
+        extras: rbw::db::LoginExtras {
+            password_revision_date: Some("2026-12-02T00:00:00Z".to_owned()),
+            ..Default::default()
+        },
     };
     let mapped = map_cipherstrings(&data, |cipherstrings| {
-        assert_eq!(cipherstrings.len(), 4);
+        assert_eq!(cipherstrings.len(), 5);
         Ok(cipherstrings.iter().map(|c| format!("{c}x")).collect())
     })
     .unwrap();
@@ -1244,6 +1267,7 @@ fn test_map_cipherstrings_keeps_structure_and_plaintext() {
     };
     assert_eq!(username, Some(format!("{}x", cs(1))));
     assert_eq!(uris[0].uri, format!("{}x", cs(3)));
+    assert_eq!(uris[0].checksum, Some(format!("{}x", cs(5))));
     assert_eq!(uris[0].match_type, Some(rbw::api::UriMatchType::Domain));
     assert_eq!(
         fido2_credentials[0].creation_date.as_deref(),

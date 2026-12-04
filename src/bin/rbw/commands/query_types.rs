@@ -69,6 +69,7 @@ pub(super) enum Field {
     FirstName,
     MiddleName,
     LastName,
+    Company,
 }
 
 impl std::str::FromStr for Field {
@@ -111,6 +112,7 @@ impl std::str::FromStr for Field {
             "first_name" => Self::FirstName,
             "middle_name" => Self::MiddleName,
             "last_name" => Self::LastName,
+            "company" => Self::Company,
             _ => anyhow::bail!("unknown field {s}"),
         })
     }
@@ -154,6 +156,7 @@ impl Field {
             Self::FirstName => "first_name",
             Self::MiddleName => "middle_name",
             Self::LastName => "last_name",
+            Self::Company => "company",
         }
     }
 }

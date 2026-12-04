@@ -26,7 +26,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.replaceChildren(ic
 const schema = {
   login: ["username", "password", "totp"],
   card: cardFieldOrder,
-  identity: ["title", "first_name", "middle_name", "last_name", "address1", "address2", "address3", "city", "state", "postal_code", "country", "phone", "email", "username", "ssn", "license_number", "passport_number"],
+  identity: ["title", "first_name", "middle_name", "last_name", "address1", "address2", "address3", "city", "state", "postal_code", "country", "phone", "email", "username", "ssn", "license_number", "passport_number", "company"],
   secure_note: [], ssh_key: ["public_key", "fingerprint", "private_key"],
 };
 const secret = name => ["password", "totp", "code", "number", "ssn", "license_number", "passport_number", "private_key"].includes(name);

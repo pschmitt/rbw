@@ -1,13 +1,20 @@
 use super::*;
 
-pub(super) fn uri_match_type_str(mt: rbw::api::UriMatchType) -> &'static str {
+// A match type this rbw doesn't know goes through as its number, so that
+// editing the item doesn't change it.
+pub(super) fn uri_match_type_str(
+    mt: rbw::api::UriMatchType,
+) -> std::borrow::Cow<'static, str> {
     match mt {
-        rbw::api::UriMatchType::Domain => "domain",
-        rbw::api::UriMatchType::Host => "host",
-        rbw::api::UriMatchType::StartsWith => "starts_with",
-        rbw::api::UriMatchType::Exact => "exact",
-        rbw::api::UriMatchType::RegularExpression => "regular_expression",
-        rbw::api::UriMatchType::Never => "never",
+        rbw::api::UriMatchType::Domain => "domain".into(),
+        rbw::api::UriMatchType::Host => "host".into(),
+        rbw::api::UriMatchType::StartsWith => "starts_with".into(),
+        rbw::api::UriMatchType::Exact => "exact".into(),
+        rbw::api::UriMatchType::RegularExpression => {
+            "regular_expression".into()
+        }
+        rbw::api::UriMatchType::Never => "never".into(),
+        rbw::api::UriMatchType::Unknown(number) => number.to_string().into(),
     }
 }
 
@@ -21,7 +28,12 @@ pub(super) fn parse_uri_match_type(
         "exact" => Ok(rbw::api::UriMatchType::Exact),
         "regular_expression" => Ok(rbw::api::UriMatchType::RegularExpression),
         "never" => Ok(rbw::api::UriMatchType::Never),
-        other => Err(anyhow::anyhow!("unknown uri match type: '{other}'")),
+        other => other
+            .parse::<u16>()
+            .map(rbw::api::UriMatchType::from_number)
+            .map_err(|_| {
+                anyhow::anyhow!("unknown uri match type: '{other}'")
+            }),
     }
 }
 
@@ -82,12 +94,15 @@ pub(super) fn parse_clipboard_mechanism(
     }
 }
 
-pub(super) fn field_type_str(ft: rbw::api::FieldType) -> &'static str {
+pub(super) fn field_type_str(
+    ft: rbw::api::FieldType,
+) -> std::borrow::Cow<'static, str> {
     match ft {
-        rbw::api::FieldType::Text => "text",
-        rbw::api::FieldType::Hidden => "hidden",
-        rbw::api::FieldType::Boolean => "boolean",
-        rbw::api::FieldType::Linked => "linked",
+        rbw::api::FieldType::Text => "text".into(),
+        rbw::api::FieldType::Hidden => "hidden".into(),
+        rbw::api::FieldType::Boolean => "boolean".into(),
+        rbw::api::FieldType::Linked => "linked".into(),
+        rbw::api::FieldType::Unknown(number) => number.to_string().into(),
     }
 }
 
@@ -99,8 +114,96 @@ pub(super) fn parse_field_type(
         "hidden" => Ok(rbw::api::FieldType::Hidden),
         "boolean" => Ok(rbw::api::FieldType::Boolean),
         "linked" => Ok(rbw::api::FieldType::Linked),
-        other => Err(anyhow::anyhow!("unknown field type: '{other}'")),
+        other => other
+            .parse::<u16>()
+            .map(rbw::api::FieldType::from_number)
+            .map_err(|_| anyhow::anyhow!("unknown field type: '{other}'")),
     }
+}
+
+// The type and link target of a custom field from its editable form. A
+// `linked` name makes the field a linked one even if the type was left out.
+fn parse_linked(
+    field: &EditableCustomField,
+    ty: Option<rbw::api::FieldType>,
+    identity: bool,
+) -> anyhow::Result<(
+    Option<rbw::api::FieldType>,
+    Option<rbw::api::LinkedIdType>,
+)> {
+    let Some(name) = field.linked.as_deref().filter(|n| !n.is_empty()) else {
+        return Ok((ty, None));
+    };
+    let linked_id = rbw::api::LinkedIdType::from_name(name, identity)
+        .ok_or_else(|| anyhow::anyhow!("unknown linked field: '{name}'"))?;
+    Ok((ty.or(Some(rbw::api::FieldType::Linked)), Some(linked_id)))
+}
+
+// What an edit through the editable form can't carry for a login, put back
+// from the item as it was: the password's revision date (stamped now if the
+// edit changed the password, like the official clients do), the autofill
+// setting and the uris without an address; and, if the new encrypted data
+// uses the same key as the old (`keep_checksums`), the checksum of every uri
+// the edit left as it was. A changed uri gets none, as a stale one is worse
+// than a missing one.
+//
+// `old_password` and `old_uris` are the plaintext of the old item's password
+// and uris (the latter in the order of its `uris`).
+pub(super) fn carry_login_extras(
+    new: &mut rbw::db::EntryData,
+    old: &rbw::db::EntryData,
+    old_password: Option<&str>,
+    old_uris: &[String],
+    updated: &EditableData,
+    keep_checksums: bool,
+) {
+    let (
+        rbw::db::EntryData::Login {
+            uris: new_uris,
+            extras: new_extras,
+            ..
+        },
+        rbw::db::EntryData::Login {
+            uris: old_entry_uris,
+            extras: old_extras,
+            ..
+        },
+        EditableData::Login {
+            password,
+            uris: edited_uris,
+            ..
+        },
+    ) = (new, old, updated)
+    else {
+        return;
+    };
+
+    new_extras.clone_from(old_extras);
+    let new_password = password.as_deref().filter(|p| !p.is_empty());
+    if new_password.is_some()
+        && new_password != old_password.filter(|p| !p.is_empty())
+    {
+        new_extras.password_revision_date = Some(now_rfc3339());
+    }
+
+    if keep_checksums && old_uris.len() == old_entry_uris.len() {
+        let mut used = vec![false; old_uris.len()];
+        let edited = edited_uris.iter().filter(|u| !u.uri.is_empty());
+        for (new_uri, edited) in new_uris.iter_mut().zip(edited) {
+            let found = old_uris
+                .iter()
+                .enumerate()
+                .position(|(i, old_uri)| !used[i] && *old_uri == edited.uri);
+            if let Some(i) = found {
+                used[i] = true;
+                new_uri.checksum.clone_from(&old_entry_uris[i].checksum);
+            }
+        }
+    }
+}
+
+pub(super) fn now_rfc3339() -> String {
+    humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string()
 }
 
 pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
@@ -180,6 +283,7 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
             license_number,
             passport_number,
             username,
+            company,
         } => EditableData::Identity {
             title: title.clone(),
             first_name: first_name.clone(),
@@ -198,6 +302,7 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
             license_number: license_number.clone(),
             passport_number: passport_number.clone(),
             username: username.clone(),
+            company: company.clone(),
         },
         DecryptedData::SecureNote => EditableData::SecureNote,
         DecryptedData::SshKey {
@@ -209,6 +314,9 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
             public_key: public_key.clone(),
             fingerprint: fingerprint.clone(),
         },
+        DecryptedData::Unknown { cipher_type } => EditableData::Unknown {
+            cipher_type: *cipher_type,
+        },
     };
 
     let fields = decrypted
@@ -217,7 +325,8 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
         .map(|f| EditableCustomField {
             name: f.name.clone(),
             value: f.value.clone(),
-            ty: f.ty.map(|t| field_type_str(t).to_string()),
+            ty: f.ty.map(|t| field_type_str(t).into_owned()),
+            linked: f.linked_id.map(rbw::api::LinkedIdType::name),
         })
         .collect();
 
@@ -266,6 +375,8 @@ pub(super) fn editable_to_encrypted(
                             &u.uri, entry_key, org_id,
                         )?,
                         match_type,
+                        // see `carry_login_extras`
+                        checksum: None,
                     })
                 })
                 .collect::<anyhow::Result<_>>()?;
@@ -297,6 +408,8 @@ pub(super) fn editable_to_encrypted(
                 uris,
                 totp,
                 fido2_credentials,
+                // see `carry_login_extras`
+                extras: rbw::db::LoginExtras::default(),
             }
         }
         EditableData::Card {
@@ -340,6 +453,7 @@ pub(super) fn editable_to_encrypted(
             license_number,
             passport_number,
             username,
+            company,
         } => {
             let enc = |s: &Option<String>| {
                 s.as_deref()
@@ -365,6 +479,7 @@ pub(super) fn editable_to_encrypted(
                 license_number: enc(license_number)?,
                 passport_number: enc(passport_number)?,
                 username: enc(username)?,
+                company: enc(company)?,
             }
         }
         EditableData::SecureNote => rbw::db::EntryData::SecureNote,
@@ -385,13 +500,21 @@ pub(super) fn editable_to_encrypted(
                 fingerprint: enc(fingerprint)?,
             }
         }
+        EditableData::Unknown { cipher_type } => {
+            return Err(rbw::error::Error::UnsupportedCipherType {
+                ty: *cipher_type,
+            }
+            .into());
+        }
     };
 
+    let identity = matches!(editable.data, EditableData::Identity { .. });
     let fields = editable
         .fields
         .iter()
         .map(|f| {
             let ty = f.ty.as_deref().map(parse_field_type).transpose()?;
+            let (ty, linked_id) = parse_linked(f, ty, identity)?;
             let name = f
                 .name
                 .as_deref()
@@ -408,7 +531,7 @@ pub(super) fn editable_to_encrypted(
                 ty,
                 name,
                 value,
-                linked_id: None,
+                linked_id,
             })
         })
         .collect::<anyhow::Result<_>>()?;
@@ -507,6 +630,7 @@ pub(super) fn editable_to_decrypted(
             license_number,
             passport_number,
             username,
+            company,
         } => DecryptedData::Identity {
             title: unset_if_empty(title),
             first_name: unset_if_empty(first_name),
@@ -525,6 +649,7 @@ pub(super) fn editable_to_decrypted(
             license_number: unset_if_empty(license_number),
             passport_number: unset_if_empty(passport_number),
             username: unset_if_empty(username),
+            company: unset_if_empty(company),
         },
         EditableData::SecureNote => DecryptedData::SecureNote,
         EditableData::SshKey {
@@ -536,16 +661,25 @@ pub(super) fn editable_to_decrypted(
             public_key: unset_if_empty(public_key),
             fingerprint: unset_if_empty(fingerprint),
         },
+        EditableData::Unknown { cipher_type } => DecryptedData::Unknown {
+            cipher_type: *cipher_type,
+        },
     };
 
+    let identity = matches!(editable.data, EditableData::Identity { .. });
     let fields = editable
         .fields
         .iter()
-        .map(|f| DecryptedField {
-            name: unset_if_empty(&f.name),
-            value: unset_if_empty(&f.value),
-            ty: f.ty.as_deref().and_then(|ty| parse_field_type(ty).ok()),
-            linked_id: None,
+        .map(|f| {
+            let ty = f.ty.as_deref().and_then(|ty| parse_field_type(ty).ok());
+            let (ty, linked_id) =
+                parse_linked(f, ty, identity).unwrap_or((ty, None));
+            DecryptedField {
+                name: unset_if_empty(&f.name),
+                value: unset_if_empty(&f.value),
+                ty,
+                linked_id,
+            }
         })
         .collect();
 

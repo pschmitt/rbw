@@ -106,6 +106,7 @@ fn entry_type_name(data: &rbw::db::EntryData) -> &'static str {
         rbw::db::EntryData::Identity { .. } => "identity",
         rbw::db::EntryData::SecureNote => "note",
         rbw::db::EntryData::SshKey { .. } => "ssh-key",
+        rbw::db::EntryData::Unknown { .. } => "unsupported",
     }
 }
 

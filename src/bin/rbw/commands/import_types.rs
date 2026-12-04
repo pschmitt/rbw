@@ -55,6 +55,8 @@ pub(super) struct ImportedField {
     pub(super) value: Option<String>,
     #[serde(rename = "type", default)]
     pub(super) ty: Option<String>,
+    #[serde(default)]
+    pub(super) linked: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -129,6 +131,8 @@ pub(super) enum ImportedData {
         passport_number: Option<String>,
         #[serde(default)]
         username: Option<String>,
+        #[serde(default)]
+        company: Option<String>,
     },
     SecureNote,
     SshKey {
@@ -272,7 +276,8 @@ pub(super) fn bw_vault_to_imported(
                 .map(|f| ImportedField {
                     name: f.name.clone(),
                     value: f.value.clone(),
-                    ty: f.ty.map(|ty| field_type_str(ty).to_string()),
+                    ty: f.ty.map(|ty| field_type_str(ty).into_owned()),
+                    linked: f.linked_id.map(rbw::api::LinkedIdType::name),
                 })
                 .collect();
 
@@ -405,6 +410,7 @@ pub(super) fn bw_item_data(
                 passport_number: identity
                     .and_then(|i| i.passport_number.clone()),
                 username: identity.and_then(|i| i.username.clone()),
+                company: identity.and_then(|i| i.company.clone()),
             })
         }
         5 => {
@@ -492,6 +498,17 @@ pub(super) fn exported_vault_to_bw(
     let items = vault
         .entries
         .iter()
+        .filter(|entry| {
+            let supported =
+                !matches!(entry.data, DecryptedData::Unknown { .. });
+            if !supported {
+                eprintln!(
+                    "skipped '{}' (item type rbw doesn't support)",
+                    entry.name
+                );
+            }
+            supported
+        })
         .map(|entry| {
             for attachment in &entry.attachments {
                 if let Ok(data) = rbw::base64::decode(&attachment.data_base64)
@@ -536,6 +553,7 @@ pub(super) fn exported_vault_to_bw(
                         name: f.name.clone(),
                         value: f.value.clone(),
                         ty: f.ty,
+                        linked_id: f.linked_id,
                     })
                     .collect(),
                 password_history: entry
@@ -656,6 +674,7 @@ pub(super) fn bw_data_from_decrypted(
             license_number,
             passport_number,
             username,
+            company,
         } => (
             4,
             None,
@@ -678,10 +697,13 @@ pub(super) fn bw_data_from_decrypted(
                 license_number: license_number.clone(),
                 passport_number: passport_number.clone(),
                 username: username.clone(),
+                company: company.clone(),
             }),
             None,
         ),
         DecryptedData::SecureNote => (2, None, None, None, None),
+        // never exported (see the filter in `exported_vault_to_bw`)
+        DecryptedData::Unknown { .. } => (0, None, None, None, None),
         DecryptedData::SshKey {
             public_key,
             fingerprint,
@@ -777,6 +799,7 @@ pub(super) fn imported_data_to_editable(data: &ImportedData) -> EditableData {
             license_number,
             passport_number,
             username,
+            company,
         } => EditableData::Identity {
             title: title.clone(),
             first_name: first_name.clone(),
@@ -795,6 +818,7 @@ pub(super) fn imported_data_to_editable(data: &ImportedData) -> EditableData {
             license_number: license_number.clone(),
             passport_number: passport_number.clone(),
             username: username.clone(),
+            company: company.clone(),
         },
         ImportedData::SecureNote => EditableData::SecureNote,
         ImportedData::SshKey {
@@ -824,6 +848,7 @@ pub(super) fn imported_to_editable(
                 name: f.name.clone(),
                 value: f.value.clone(),
                 ty: f.ty.clone(),
+                linked: f.linked.clone(),
             })
             .collect(),
     }
@@ -908,6 +933,7 @@ pub(super) fn imported_data_to_decrypted(
             license_number,
             passport_number,
             username,
+            company,
         } => DecryptedData::Identity {
             title: title.clone(),
             first_name: first_name.clone(),
@@ -926,6 +952,7 @@ pub(super) fn imported_data_to_decrypted(
             license_number: license_number.clone(),
             passport_number: passport_number.clone(),
             username: username.clone(),
+            company: company.clone(),
         },
         ImportedData::SecureNote => DecryptedData::SecureNote,
         ImportedData::SshKey {

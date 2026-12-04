@@ -1251,6 +1251,16 @@ impl App {
             return;
         };
         let base = commands::decrypted_to_editable(detail);
+        if let EditableData::Unknown { cipher_type } = base.data {
+            self.set_status(
+                Level::Warn,
+                format!(
+                    "item type {cipher_type} is read-only in rbw; edit it \
+                     in the Bitwarden app"
+                ),
+            );
+            return;
+        }
         let title = format!("Edit · {}", base.name);
         self.mode = Mode::Edit(EditForm::new(
             title,
@@ -3050,7 +3060,9 @@ fn build_fields(base: &EditableCipher) -> Vec<FormField> {
             f.push(FormField::text("Email", FieldKind::Email, opt(email)));
             f.push(FormField::text("Phone", FieldKind::Phone, opt(phone)));
         }
-        EditableData::SecureNote | EditableData::SshKey { .. } => {}
+        EditableData::SecureNote
+        | EditableData::SshKey { .. }
+        | EditableData::Unknown { .. } => {}
     }
     f.push(FormField::text(
         "Folder",
@@ -3476,6 +3488,7 @@ mod test {
                     totp: None,
                     uris: vec![],
                     fido2_credentials: vec![],
+                    extras: rbw::db::LoginExtras::default(),
                 },
                 fields: vec![],
                 notes: None,

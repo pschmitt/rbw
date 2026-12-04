@@ -109,6 +109,37 @@ impl Entry {
 pub struct Uri {
     pub uri: String,
     pub match_type: Option<crate::api::UriMatchType>,
+    // The (encrypted) integrity checksum of `uri`, which only official
+    // clients compute: carried through unchanged so a full replace doesn't
+    // drop it, and dropped (not recomputed) when the uri itself changes.
+    #[serde(default)]
+    pub checksum: Option<String>,
+}
+
+// A uri entry the server holds without any address (a match type left
+// behind by an emptied field, say). Kept so a full replace doesn't delete it.
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq,
+)]
+pub struct EmptyUri {
+    pub match_type: Option<crate::api::UriMatchType>,
+    #[serde(default)]
+    pub checksum: Option<String>,
+}
+
+// What a login carries besides what rbw lets you edit. None of it is shown,
+// but all of it must survive the full replace every write is.
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Default, Eq, PartialEq,
+)]
+pub struct LoginExtras {
+    // When the password last changed (plaintext RFC 3339, like the server's).
+    #[serde(default)]
+    pub password_revision_date: Option<String>,
+    #[serde(default)]
+    pub autofill_on_page_load: Option<bool>,
+    #[serde(default)]
+    pub empty_uris: Vec<EmptyUri>,
 }
 
 // backwards compatibility
@@ -138,6 +169,7 @@ impl<'de> serde::Deserialize<'de> for Uri {
                 Ok(Uri {
                     uri: value.to_string(),
                     match_type: None,
+                    checksum: None,
                 })
             }
 
@@ -150,8 +182,9 @@ impl<'de> serde::Deserialize<'de> for Uri {
             {
                 let mut uri = None;
                 let mut match_type = None;
-                while let Some(key) = map.next_key()? {
-                    match key {
+                let mut checksum = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
                         "uri" => {
                             if uri.is_some() {
                                 return Err(
@@ -170,10 +203,13 @@ impl<'de> serde::Deserialize<'de> for Uri {
                             }
                             match_type = map.next_value()?;
                         }
+                        "checksum" => {
+                            checksum = map.next_value()?;
+                        }
                         _ => {
                             return Err(serde::de::Error::unknown_field(
-                                key,
-                                &["uri", "match_type"],
+                                &key,
+                                &["uri", "match_type", "checksum"],
                             ))
                         }
                     }
@@ -181,7 +217,13 @@ impl<'de> serde::Deserialize<'de> for Uri {
 
                 uri.map_or_else(
                     || Err(serde::de::Error::missing_field("uri")),
-                    |uri| Ok(Self::Value { uri, match_type }),
+                    |uri| {
+                        Ok(Self::Value {
+                            uri,
+                            match_type,
+                            checksum,
+                        })
+                    },
                 )
             }
         }
@@ -224,6 +266,8 @@ pub enum EntryData {
         uris: Vec<Uri>,
         #[serde(default)]
         fido2_credentials: Vec<Fido2Credential>,
+        #[serde(default)]
+        extras: LoginExtras,
     },
     Card {
         cardholder_name: Option<String>,
@@ -251,12 +295,20 @@ pub enum EntryData {
         license_number: Option<String>,
         passport_number: Option<String>,
         username: Option<String>,
+        #[serde(default)]
+        company: Option<String>,
     },
     SecureNote,
     SshKey {
         private_key: Option<String>,
         public_key: Option<String>,
         fingerprint: Option<String>,
+    },
+    // A cipher type newer than this rbw (bank account, passport, ...): it
+    // shows up in lists by name and is read-only, because rewriting it
+    // from what rbw understands of it would destroy the rest.
+    Unknown {
+        cipher_type: u32,
     },
 }
 
@@ -275,7 +327,16 @@ pub struct Field {
 )]
 pub struct HistoryEntry {
     pub last_used_date: String,
+    // The encrypted password. Empty for an entry the server holds without
+    // one (it only has a date): kept so a full replace doesn't delete it,
+    // but nothing to decrypt or show; see `has_password`.
     pub password: String,
+}
+
+impl HistoryEntry {
+    pub fn has_password(&self) -> bool {
+        !self.password.is_empty()
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default, Debug)]

@@ -2263,6 +2263,7 @@ fn identity_value<'a>(
         license_number,
         passport_number,
         username,
+        company,
     } = data
     else {
         return None;
@@ -2285,6 +2286,7 @@ fn identity_value<'a>(
         "license_number" => license_number.as_deref(),
         "passport_number" => passport_number.as_deref(),
         "username" => username.as_deref(),
+        "company" => company.as_deref(),
         _ => None,
     }
 }

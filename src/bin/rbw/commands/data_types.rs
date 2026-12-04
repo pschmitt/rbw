@@ -36,12 +36,18 @@ pub enum DecryptedData {
         license_number: Option<String>,
         passport_number: Option<String>,
         username: Option<String>,
+        company: Option<String>,
     },
     SecureNote,
     SshKey {
         public_key: Option<String>,
         fingerprint: Option<String>,
         private_key: Option<String>,
+    },
+    /// A cipher type newer than rbw (bank account, passport, ...): listed by
+    /// name, nothing more.
+    Unknown {
+        cipher_type: u32,
     },
 }
 
@@ -73,6 +79,7 @@ where
                 rbw::api::FieldType::Hidden => "hidden",
                 rbw::api::FieldType::Boolean => "boolean",
                 rbw::api::FieldType::Linked => "linked",
+                rbw::api::FieldType::Unknown(_) => "unknown",
             };
             serializer.serialize_some(&Some(s))
         }
@@ -196,6 +203,8 @@ pub enum EditableData {
         passport_number: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        company: Option<String>,
     },
     SecureNote,
     SshKey {
@@ -205,6 +214,11 @@ pub enum EditableData {
         public_key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fingerprint: Option<String>,
+    },
+    // Never editable: it only stands in for a cipher type rbw doesn't know,
+    // so that listing, showing and a refused edit can say so.
+    Unknown {
+        cipher_type: u32,
     },
 }
 
@@ -257,6 +271,12 @@ pub struct EditableCustomField {
         skip_serializing_if = "Option::is_none"
     )]
     pub ty: Option<String>,
+    /// For a `linked` field: the item field it stands for (`username`,
+    /// `password`, `cardholder_name`, `company`, ...), or the number the
+    /// server uses for one rbw doesn't know. Carried through an edit
+    /// unchanged; losing it turns the field into a plain empty one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<String>,
 }
 
 // The configured `defaultUriMatch`, read once per process (the CLI is

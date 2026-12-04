@@ -5,6 +5,12 @@ pub enum Error {
     #[error("cipher changed on the server; run rbw sync and retry the edit")]
     CipherRevisionConflict,
 
+    #[error(
+        "this item is of a type rbw can't edit (cipher type {ty}); \
+         edit it in the Bitwarden web vault or app instead"
+    )]
+    UnsupportedCipherType { ty: u32 },
+
     #[error("email address not set")]
     ConfigMissingEmail,
 

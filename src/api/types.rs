@@ -2,23 +2,80 @@
 
 use crate::prelude::*;
 
-#[derive(
-    serde_repr::Serialize_repr,
-    serde_repr::Deserialize_repr,
-    Debug,
-    Copy,
-    Clone,
-    PartialEq,
-    Eq,
-)]
-#[repr(u8)]
-pub enum UriMatchType {
-    Domain = 0,
-    Host = 1,
-    StartsWith = 2,
-    Exact = 3,
-    RegularExpression = 4,
-    Never = 5,
+// An integer-coded enum that survives values it doesn't know: the server
+// can add a variant any time (and one unknown value must not fail a whole
+// sync), and an item that carries one has to round-trip through an edit
+// unchanged, so the raw number is kept in `Unknown`.
+macro_rules! lenient_repr_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $($(#[$vmeta:meta])* $variant:ident = $number:literal,)+
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+        $vis enum $name {
+            $($(#[$vmeta])* $variant,)+
+            /// A value this version of rbw doesn't know.
+            Unknown(u16),
+        }
+
+        impl $name {
+            /// The number the server uses for it.
+            #[must_use]
+            pub fn number(self) -> u16 {
+                match self {
+                    $(Self::$variant => $number,)+
+                    Self::Unknown(number) => number,
+                }
+            }
+
+            #[must_use]
+            pub fn from_number(number: u16) -> Self {
+                match number {
+                    $($number => Self::$variant,)+
+                    other => Self::Unknown(other),
+                }
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S>(
+                &self,
+                serializer: S,
+            ) -> std::result::Result<S::Ok, S::Error>
+            where
+                S: serde::Serializer,
+            {
+                serializer.serialize_u16(self.number())
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(
+                deserializer: D,
+            ) -> std::result::Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                <u16 as serde::Deserialize>::deserialize(deserializer)
+                    .map(Self::from_number)
+            }
+        }
+    };
+}
+pub(crate) use lenient_repr_enum;
+
+lenient_repr_enum! {
+    pub enum UriMatchType {
+        Domain = 0,
+        Host = 1,
+        StartsWith = 2,
+        Exact = 3,
+        RegularExpression = 4,
+        Never = 5,
+    }
 }
 
 impl std::fmt::Display for UriMatchType {
@@ -32,6 +89,7 @@ impl std::fmt::Display for UriMatchType {
             Exact => "exact",
             RegularExpression => "regular_expression",
             Never => "never",
+            Unknown(number) => return write!(f, "unknown_{number}"),
         };
         write!(f, "{s}")
     }
@@ -253,17 +311,9 @@ impl serde::Serialize for KdfType {
     }
 }
 
-#[derive(
-    serde_repr::Serialize_repr,
-    serde_repr::Deserialize_repr,
-    Debug,
-    Copy,
-    Clone,
-    PartialEq,
-    Eq,
-)]
-#[repr(u8)]
-pub enum CipherRepromptType {
-    None = 0,
-    Password = 1,
+lenient_repr_enum! {
+    pub enum CipherRepromptType {
+        None = 0,
+        Password = 1,
+    }
 }

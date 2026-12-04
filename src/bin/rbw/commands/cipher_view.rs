@@ -169,6 +169,13 @@ impl DecryptedCipher {
                     |public_key| val_display_or_store(clipboard, public_key),
                 )
             }
+            DecryptedData::Unknown { cipher_type } => {
+                eprintln!(
+                    "entry for '{desc}' is of a type rbw doesn't support \
+                     (cipher type {cipher_type})"
+                );
+                false
+            }
         }
     }
 
@@ -310,10 +317,16 @@ impl DecryptedCipher {
                 license_number,
                 passport_number,
                 username,
+                company,
                 ..
             } => match field.parse() {
                 Ok(Field::Name) => {
                     self.display_short(desc, clipboard);
+                }
+                Ok(Field::Company) => {
+                    if let Some(company) = company {
+                        val_display_or_store(clipboard, company);
+                    }
                 }
                 Ok(Field::Email) => {
                     if let Some(email) = email {
@@ -454,6 +467,9 @@ impl DecryptedCipher {
                     }
                 }
             },
+            DecryptedData::Unknown { .. } => {
+                self.display_short(desc, clipboard);
+            }
         }
     }
 
@@ -527,8 +543,11 @@ impl DecryptedCipher {
                 first_name,
                 middle_name,
                 last_name,
-                ..
+                company,
             } => {
+                if company.is_some() {
+                    println!("{}", Field::Company);
+                }
                 if [title, first_name, middle_name, last_name]
                     .iter()
                     .any(|f| f.is_some())
@@ -573,7 +592,7 @@ impl DecryptedCipher {
                 }
             }
 
-            DecryptedData::SecureNote => (), // handled at the end
+            DecryptedData::SecureNote | DecryptedData::Unknown { .. } => (), // handled at the end
             DecryptedData::SshKey {
                 fingerprint,
                 public_key,
@@ -636,6 +655,7 @@ impl DecryptedCipher {
             DecryptedData::Identity { .. } => "identity",
             DecryptedData::SecureNote => "secure_note",
             DecryptedData::SshKey { .. } => "ssh_key",
+            DecryptedData::Unknown { .. } => "unsupported",
         };
         println!("{} {}", lbl("Type"), style::entry_type(type_name, c));
         if let Some(folder) = &self.folder {
@@ -736,7 +756,11 @@ impl DecryptedCipher {
                 license_number,
                 passport_number,
                 username,
+                company,
             } => {
+                if let Some(v) = company {
+                    println!("{} {v}", lbl("Company"));
+                }
                 let full_name = [
                     title.as_deref(),
                     first_name.as_deref(),
@@ -802,6 +826,18 @@ impl DecryptedCipher {
                     println!("{} {}", lbl("Private key"), secret(pk));
                 }
             }
+            DecryptedData::Unknown { cipher_type } => {
+                println!(
+                    "{}",
+                    style::dim(
+                        &format!(
+                            "unsupported item type {cipher_type}: \
+                             read-only, edit it in the Bitwarden app"
+                        ),
+                        c
+                    )
+                );
+            }
         }
 
         // Custom fields
@@ -812,7 +848,11 @@ impl DecryptedCipher {
                 let value = field.value.as_deref().unwrap_or("");
                 let is_hidden =
                     matches!(field.ty, Some(rbw::api::FieldType::Hidden));
-                if is_hidden {
+                if let (true, Some(linked)) =
+                    (value.is_empty(), field.linked_id)
+                {
+                    println!("{} (linked to {})", lbl(name), linked.name());
+                } else if is_hidden {
                     println!("{} {}", lbl(name), secret(value));
                 } else {
                     println!("{} {value}", lbl(name));

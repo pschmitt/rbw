@@ -479,12 +479,32 @@ pub fn create_send(
     }
 }
 
+// Newer servers also have a Send's access control (`authType`, and the
+// `emails` that may open it): carried over as they are, since an update
+// without them can reset it.
+fn carry_access_control(body: &mut Value, existing: &Value) {
+    for key in ["authType", "emails"] {
+        if !existing[key].is_null() {
+            body[key] = existing[key].clone();
+        }
+    }
+}
+
 pub fn update_send(
     db: &mut rbw::db::Db,
     mut existing: Value,
     params: UpdateParams,
 ) -> anyhow::Result<SendInfo> {
     let send_id = id(&existing)?;
+    // A type rbw can't round-trip (text and file are the ones it knows)
+    // would be rewritten into something else: refuse instead.
+    let send_type = existing["type"].as_u64();
+    ensure!(
+        matches!(send_type, Some(0 | 1)),
+        "this Send is of a type rbw can't edit (type {}); edit it in the \
+         Bitwarden web vault or app instead",
+        send_type.map_or_else(|| "unknown".to_string(), |t| t.to_string())
+    );
     let material = seed(&existing)?;
     let keys = derive(&material)?;
 
@@ -525,10 +545,13 @@ pub fn update_send(
         )
         .map_err(|_| anyhow::anyhow!("Send password derivation failed"))?;
         Some(rbw::base64::encode(hash.as_ref()))
-    } else if params.remove_password {
-        None
     } else {
-        existing["password"].as_str().map(str::to_string)
+        // `existing["password"]` is the server's hash of the password, not
+        // something to send back (the server would hash it again and the
+        // Send could no longer be opened). The server keeps the stored
+        // password of an update that carries none, and the password
+        // removal went through its own endpoint above.
+        None
     };
 
     let deletion = if let Some(d) = params.deletion_date {
@@ -564,7 +587,7 @@ pub fn update_send(
     let hide_email = params
         .hide_email
         .unwrap_or_else(|| existing["hideEmail"].as_bool().unwrap_or(true));
-    let send_type = existing["type"].as_u64().unwrap_or(0);
+    let send_type = send_type.unwrap_or(0);
 
     let mut body = json!({
         "type": send_type,
@@ -578,6 +601,7 @@ pub fn update_send(
         "disabled": disabled,
         "hideEmail": hide_email,
     });
+    carry_access_control(&mut body, &existing);
 
     if send_type == 1 {
         body["file"] = existing["file"].clone();
@@ -820,6 +844,43 @@ fn save(
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn update_keeps_access_control_and_never_sends_the_stored_hash() {
+        let existing = json!({
+            "password": "server-side-hash",
+            "authType": 1,
+            "emails": "a@example.com,b@example.com",
+        });
+        let mut body = json!({ "password": null });
+        carry_access_control(&mut body, &existing);
+        assert_eq!(body["authType"], 1);
+        assert_eq!(body["emails"], "a@example.com,b@example.com");
+        // the hash is nowhere in it: a Send's password is only ever sent
+        // when the user sets a new one
+        assert!(body["password"].is_null());
+        assert!(!body.to_string().contains("server-side-hash"));
+
+        let mut body = json!({});
+        carry_access_control(&mut body, &json!({ "authType": null }));
+        assert!(body.get("authType").is_none());
+    }
+
+    #[test]
+    fn update_refuses_a_send_type_it_cannot_round_trip() {
+        let existing = json!({
+            "id": "6d2b1a5e-0a5c-4a53-8f55-3d3c6f0b7f10",
+            "type": 2,
+        });
+        let err = update_send(
+            &mut rbw::db::Db::new(),
+            existing,
+            UpdateParams::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("can't edit"), "{err}");
+    }
 
     #[test]
     fn test_send_type_display() {

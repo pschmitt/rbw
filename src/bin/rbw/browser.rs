@@ -1119,6 +1119,9 @@ fn dispatch(
                             rbw::db::EntryData::Identity { .. } => "identity",
                             rbw::db::EntryData::SecureNote => "secure_note",
                             rbw::db::EntryData::SshKey { .. } => "ssh_key",
+                            rbw::db::EntryData::Unknown { .. } => {
+                                "unsupported"
+                            }
                         };
                         if kind.as_ref().is_some_and(|k| k != ty && !(k == "passkey" && matches!(&entry.data, rbw::db::EntryData::Login { fido2_credentials, .. } if !fido2_credentials.is_empty()))) { continue; }
                         let name = decrypt(entry, &entry.name)?;
@@ -1438,6 +1441,7 @@ fn dispatch(
                                 "ssn",
                                 "license_number",
                                 "passport_number",
+                                "company",
                                 "public_key",
                                 "fingerprint",
                                 "private_key"
@@ -2061,6 +2065,7 @@ fn search_metadata(
             rbw::db::EntryData::Identity { .. } => "identity",
             rbw::db::EntryData::SecureNote => "secure_note",
             rbw::db::EntryData::SshKey { .. } => "ssh_key",
+            rbw::db::EntryData::Unknown { .. } => "unsupported",
         };
         if kind.is_some_and(|k| k != ty && !(k == "passkey" && matches!(&entry.data, rbw::db::EntryData::Login { fido2_credentials, .. } if !fido2_credentials.is_empty()))) { continue; }
         let key = entry.key.as_deref();

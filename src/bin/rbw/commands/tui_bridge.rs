@@ -380,6 +380,7 @@ pub(super) fn placeholder_entry(id: String) -> rbw::db::Entry {
             totp: None,
             uris: Vec::new(),
             fido2_credentials: Vec::new(),
+            extras: rbw::db::LoginExtras::default(),
         },
         fields: Vec::new(),
         notes: None,
@@ -992,11 +993,35 @@ pub fn tui_save_edit(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
 
-    let (data, fields, notes) = editable_to_encrypted(
+    let (mut data, fields, notes) = editable_to_encrypted(
         updated,
         entry.key.as_deref(),
         entry.org_id.as_deref(),
     )?;
+    if let rbw::db::EntryData::Login { password, uris, .. } = &entry.data {
+        let decrypt = |value: &str| {
+            crate::actions::decrypt(
+                value,
+                entry.key.as_deref(),
+                entry.org_id.as_deref(),
+            )
+        };
+        let old_password = password.as_deref().map(decrypt).transpose()?;
+        // if one fails to decrypt, no checksum is carried over
+        let old_uris = uris
+            .iter()
+            .map(|u| decrypt(&u.uri))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap_or_default();
+        carry_login_extras(
+            &mut data,
+            &entry.data,
+            old_password.as_deref(),
+            &old_uris,
+            &updated.data,
+            true,
+        );
+    }
     let encrypted_name = crate::actions::encrypt(
         &updated.name,
         entry.key.as_deref(),

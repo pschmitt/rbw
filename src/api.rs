@@ -185,6 +185,10 @@ struct SyncResCollection {
 struct SyncResCipher {
     #[serde(rename = "Id", alias = "id")]
     id: String,
+    // The cipher type number. Only read to recognise a type newer than
+    // this rbw (the type-specific object says which one the others are).
+    #[serde(rename = "Type", alias = "type", default)]
+    ty: Option<u32>,
     #[serde(rename = "FolderId", alias = "folderId")]
     folder_id: Option<String>,
     #[serde(rename = "OrganizationId", alias = "organizationId")]
@@ -252,17 +256,15 @@ impl SyncResCipher {
                 .map_or_else(Vec::new, |history| {
                     history
                         .iter()
-                        .filter_map(|entry| {
-                            // Gets rid of entries with a non-existent
-                            // password
-                            entry.password.clone().map(|p| {
-                                crate::db::HistoryEntry {
-                                    last_used_date: entry
-                                        .last_used_date
-                                        .clone(),
-                                    password: p,
-                                }
-                            })
+                        .map(|entry| crate::db::HistoryEntry {
+                            last_used_date: entry.last_used_date.clone(),
+                            // an entry with no password stays (as an empty
+                            // one): dropping it here would delete it from the
+                            // server with the next full replace
+                            password: entry
+                                .password
+                                .clone()
+                                .unwrap_or_default(),
                         })
                         .collect()
                 });
@@ -277,24 +279,37 @@ impl SyncResCipher {
                 }
                 (folder_name, Some(folder_id))
             });
-        let data = if let Some(login) = &self.login {
+        let data = if let Some(n) = self.ty.filter(|n| !(1..=5).contains(n)) {
+            crate::db::EntryData::Unknown { cipher_type: n }
+        } else if let Some(login) = &self.login {
+            let mut uris = Vec::new();
+            let mut empty_uris = Vec::new();
+            for uri in login.uris.iter().flatten() {
+                if let Some(s) = &uri.uri {
+                    uris.push(crate::db::Uri {
+                        uri: s.clone(),
+                        match_type: uri.match_type,
+                        checksum: uri.checksum.clone(),
+                    });
+                } else {
+                    empty_uris.push(crate::db::EmptyUri {
+                        match_type: uri.match_type,
+                        checksum: uri.checksum.clone(),
+                    });
+                }
+            }
             crate::db::EntryData::Login {
                 username: login.username.clone(),
                 password: login.password.clone(),
                 totp: login.totp.clone(),
-                uris: login.uris.as_ref().map_or_else(
-                    std::vec::Vec::new,
-                    |uris| {
-                        uris.iter()
-                            .filter_map(|uri| {
-                                uri.uri.clone().map(|s| crate::db::Uri {
-                                    uri: s,
-                                    match_type: uri.match_type,
-                                })
-                            })
-                            .collect()
-                    },
-                ),
+                uris,
+                extras: crate::db::LoginExtras {
+                    password_revision_date: login
+                        .password_revision_date
+                        .clone(),
+                    autofill_on_page_load: login.autofill_on_page_load,
+                    empty_uris,
+                },
                 fido2_credentials: login
                     .fido2_credentials
                     .as_ref()
@@ -349,6 +364,7 @@ impl SyncResCipher {
                 license_number: identity.license_number.clone(),
                 passport_number: identity.passport_number.clone(),
                 username: identity.username.clone(),
+                company: identity.company.clone(),
             }
         } else if let Some(_secure_note) = &self.secure_note {
             crate::db::EntryData::SecureNote
@@ -536,6 +552,225 @@ mod tests {
         assert!(old.archived_date.is_none());
     }
 
+    fn put_req_json(entry: &crate::db::Entry) -> serde_json::Value {
+        // through the on-disk cache, as every real edit is
+        let entry: crate::db::Entry =
+            serde_json::from_value(serde_json::to_value(entry).unwrap())
+                .unwrap();
+        serde_json::to_value(
+            cipher_put_req(
+                "",
+                entry.org_id.as_deref(),
+                entry.key.as_deref(),
+                &entry.name,
+                &entry.data,
+                &entry.fields,
+                entry.notes.as_deref(),
+                entry.folder_id.as_deref(),
+                &entry.history,
+                &entry.cipher_write_meta(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn login_round_trips_everything_the_server_sent() {
+        let cipher: SyncResCipher = serde_json::from_value(serde_json::json!({
+            "id": "id", "type": 1, "name": "2.name", "reprompt": 7,
+            "login": {
+                "username": "2.user", "password": "2.pass", "totp": null,
+                "passwordRevisionDate": "2026-01-02T03:04:05.000Z",
+                "autofillOnPageLoad": true,
+                "uris": [
+                    {"uri": "2.uri", "match": 99, "uriChecksum": "2.sum"},
+                    {"uri": null, "match": 1, "uriChecksum": "2.sum2"},
+                    {"uri": "2.other", "match": null, "uriChecksum": null}
+                ]
+            },
+            "fields": [
+                {"name": "2.f", "value": null, "type": 3, "linkedId": 101},
+                {"name": "2.g", "value": "2.v", "type": 42, "linkedId": 4242}
+            ],
+            "passwordHistory": [
+                {"lastUsedDate": "2025-01-01T00:00:00Z", "password": null},
+                {"lastUsedDate": "2025-02-01T00:00:00Z", "password": "2.old"}
+            ]
+        }))
+        .unwrap();
+        let entry = cipher.to_entry(&[]).unwrap();
+        let put = put_req_json(&entry);
+
+        assert_eq!(put["type"], 1);
+        assert_eq!(put["reprompt"], 7);
+        let login = &put["login"];
+        assert_eq!(login["PasswordRevisionDate"], "2026-01-02T03:04:05.000Z");
+        assert_eq!(login["AutofillOnPageLoad"], true);
+        let uris = login["Uris"].as_array().unwrap();
+        assert_eq!(uris.len(), 3);
+        // unknown match type, checksum, an address-less uri: all there
+        assert_eq!(uris[0]["Uri"], "2.uri");
+        assert_eq!(uris[0]["Match"], 99);
+        assert_eq!(uris[0]["UriChecksum"], "2.sum");
+        assert!(uris.iter().any(|u| u["Uri"].is_null()
+            && u["Match"] == 1
+            && u["UriChecksum"] == "2.sum2"));
+        assert!(uris.iter().any(|u| u["Uri"] == "2.other"));
+        // a linked field keeps what it links to; an unknown one its numbers
+        assert_eq!(put["fields"][0]["Type"], 3);
+        assert_eq!(put["fields"][0]["LinkedId"], 101);
+        assert_eq!(put["fields"][1]["Type"], 42);
+        assert_eq!(put["fields"][1]["LinkedId"], 4242);
+        // the history entry without a password isn't dropped
+        let history = put["passwordHistory"].as_array().unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(history[0]["Password"].is_null());
+        assert_eq!(history[0]["LastUsedDate"], "2025-01-01T00:00:00Z");
+        assert_eq!(history[1]["Password"], "2.old");
+    }
+
+    #[test]
+    fn identity_company_round_trips_and_old_caches_load() {
+        let cipher: SyncResCipher =
+            serde_json::from_value(serde_json::json!({
+                "id": "id", "type": 4, "name": "2.name", "reprompt": 0,
+                "identity": {"firstName": "2.first", "company": "2.acme"}
+            }))
+            .unwrap();
+        let entry = cipher.to_entry(&[]).unwrap();
+        let put = put_req_json(&entry);
+        assert_eq!(put["identity"]["Company"], "2.acme");
+        assert_eq!(put["identity"]["FirstName"], "2.first");
+
+        // a cache from before `company` existed
+        let mut cached = serde_json::to_value(&entry).unwrap();
+        let identity = &mut cached["data"]["Identity"];
+        identity.as_object_mut().unwrap().remove("company");
+        let old: crate::db::Entry = serde_json::from_value(cached).unwrap();
+        assert!(matches!(
+            old.data,
+            crate::db::EntryData::Identity { company: None, .. }
+        ));
+    }
+
+    #[test]
+    fn old_login_caches_load() {
+        let old: crate::db::Entry =
+            serde_json::from_value(serde_json::json!({
+                "id": "i", "org_id": null, "folder": null, "folder_id": null,
+                "name": "n", "fields": [], "notes": null, "history": [],
+                "key": null, "master_password_reprompt": 0,
+                "data": {"Login": {
+                    "username": null, "password": null, "totp": null,
+                    "uris": ["plain", {"uri": "x", "match_type": 3}]
+                }}
+            }))
+            .unwrap();
+        let crate::db::EntryData::Login { uris, extras, .. } = old.data
+        else {
+            panic!("not a login");
+        };
+        assert_eq!(uris[0].checksum, None);
+        assert_eq!(uris[1].match_type, Some(UriMatchType::Exact));
+        assert_eq!(extras, crate::db::LoginExtras::default());
+    }
+
+    #[test]
+    fn unknown_enum_values_survive() {
+        for n in [0u16, 5, 6, 200, 65535] {
+            let v = UriMatchType::from_number(n);
+            assert_eq!(serde_json::to_value(v).unwrap(), n);
+            assert_eq!(
+                serde_json::from_value::<UriMatchType>(n.into()).unwrap(),
+                v
+            );
+        }
+        assert_eq!(UriMatchType::from_number(3), UriMatchType::Exact);
+        assert_eq!(
+            serde_json::from_str::<CipherRepromptType>("9").unwrap(),
+            CipherRepromptType::Unknown(9)
+        );
+        assert_eq!(
+            serde_json::from_str::<FieldType>("3").unwrap(),
+            FieldType::Linked
+        );
+        assert_eq!(
+            serde_json::from_str::<LinkedIdType>("999").unwrap(),
+            LinkedIdType::Unknown(999)
+        );
+    }
+
+    #[test]
+    fn linked_names_round_trip() {
+        for (number, name) in LINKED_ID_NAMES {
+            let id = LinkedIdType::from_number(*number);
+            assert_eq!(id.name(), *name);
+            let identity = *number / 100 == 4;
+            assert_eq!(LinkedIdType::from_name(name, identity), Some(id));
+        }
+        // a login's and an identity's username are told apart by the item
+        assert_eq!(
+            LinkedIdType::from_name("username", false),
+            Some(LinkedIdType::LoginUsername)
+        );
+        assert_eq!(
+            LinkedIdType::from_name("username", true),
+            Some(LinkedIdType::IdentityUsername)
+        );
+        assert_eq!(
+            LinkedIdType::from_name("company", true),
+            Some(LinkedIdType::IdentityCompany)
+        );
+        assert_eq!(LinkedIdType::Unknown(777).name(), "777");
+        assert_eq!(
+            LinkedIdType::from_name("777", false),
+            Some(LinkedIdType::Unknown(777))
+        );
+        assert_eq!(LinkedIdType::from_name("nope", false), None);
+    }
+
+    #[test]
+    fn unknown_cipher_types_are_listed_but_not_writable() {
+        let cipher: SyncResCipher =
+            serde_json::from_value(serde_json::json!({
+                "id": "id", "type": 9, "name": "2.name", "reprompt": 0,
+                "bankAccount": {"anything": "2.x"}
+            }))
+            .unwrap();
+        let entry = cipher.to_entry(&[]).unwrap();
+        assert_eq!(entry.name, "2.name");
+        assert_eq!(
+            entry.data,
+            crate::db::EntryData::Unknown { cipher_type: 9 }
+        );
+        let err = cipher_put_req(
+            "",
+            None,
+            None,
+            &entry.name,
+            &entry.data,
+            &[],
+            None,
+            None,
+            &[],
+            &entry.cipher_write_meta(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::UnsupportedCipherType { ty: 9 }));
+    }
+
+    #[test]
+    fn known_types_with_null_data_are_still_skipped() {
+        let cipher: SyncResCipher =
+            serde_json::from_value(serde_json::json!({
+                "id": "id", "type": 5, "name": "2.name", "reprompt": 0,
+                "sshKey": null
+            }))
+            .unwrap();
+        assert!(cipher.to_entry(&[]).is_none());
+    }
+
     #[test]
     fn sync_cipher_treats_null_attachments_as_empty() {
         let cipher: SyncResCipher =
@@ -649,7 +884,8 @@ mod tests {
             Some("folder"),
             &[],
             &meta,
-        );
+        )
+        .unwrap();
         cipher.attachments2 = Some(
             [(
                 "att".to_string(),
@@ -689,7 +925,8 @@ mod tests {
             None,
             &[],
             &meta,
-        );
+        )
+        .unwrap();
         assert!(serde_json::to_value(cipher)
             .unwrap()
             .get("attachments2")
@@ -848,6 +1085,20 @@ struct CipherLogin {
     uris: Option<Vec<CipherLoginUri>>,
     #[serde(rename = "Fido2Credentials", alias = "fido2Credentials")]
     fido2_credentials: Option<Vec<CipherFido2Credential>>,
+    #[serde(
+        rename = "PasswordRevisionDate",
+        alias = "passwordRevisionDate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    password_revision_date: Option<String>,
+    #[serde(
+        rename = "AutofillOnPageLoad",
+        alias = "autofillOnPageLoad",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    autofill_on_page_load: Option<bool>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -856,6 +1107,13 @@ struct CipherLoginUri {
     uri: Option<String>,
     #[serde(rename = "Match", alias = "match")]
     match_type: Option<UriMatchType>,
+    #[serde(
+        rename = "UriChecksum",
+        alias = "uriChecksum",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    checksum: Option<String>,
 }
 
 // A synced passkey. Every field except `creation_date` is an individually
@@ -944,6 +1202,13 @@ struct CipherIdentity {
     passport_number: Option<String>,
     #[serde(rename = "Username", alias = "username")]
     username: Option<String>,
+    #[serde(
+        rename = "Company",
+        alias = "company",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    company: Option<String>,
 }
 
 // Unlike the other Cipher* structs, this one serializes to camelCase:
@@ -969,61 +1234,116 @@ struct CipherSshKey {
     fingerprint: Option<String>,
 }
 
-#[derive(
-    serde_repr::Serialize_repr,
-    serde_repr::Deserialize_repr,
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-)]
-#[repr(u16)]
-pub enum FieldType {
-    Text = 0,
-    Hidden = 1,
-    Boolean = 2,
-    Linked = 3,
+types::lenient_repr_enum! {
+    pub enum FieldType {
+        Text = 0,
+        Hidden = 1,
+        Boolean = 2,
+        Linked = 3,
+    }
 }
 
-#[derive(
-    serde_repr::Serialize_repr,
-    serde_repr::Deserialize_repr,
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-)]
-#[repr(u16)]
-pub enum LinkedIdType {
-    LoginUsername = 100,
-    LoginPassword = 101,
-    CardCardholderName = 300,
-    CardExpMonth = 301,
-    CardExpYear = 302,
-    CardCode = 303,
-    CardBrand = 304,
-    CardNumber = 305,
-    IdentityTitle = 400,
-    IdentityMiddleName = 401,
-    IdentityAddress1 = 402,
-    IdentityAddress2 = 403,
-    IdentityAddress3 = 404,
-    IdentityCity = 405,
-    IdentityState = 406,
-    IdentityPostalCode = 407,
-    IdentityCountry = 408,
-    IdentityCompany = 409,
-    IdentityEmail = 410,
-    IdentityPhone = 411,
-    IdentitySsn = 412,
-    IdentityUsername = 413,
-    IdentityPassportNumber = 414,
-    IdentityLicenseNumber = 415,
-    IdentityFirstName = 416,
-    IdentityLastName = 417,
-    IdentityFullName = 418,
+types::lenient_repr_enum! {
+    pub enum LinkedIdType {
+        LoginUsername = 100,
+        LoginPassword = 101,
+        CardCardholderName = 300,
+        CardExpMonth = 301,
+        CardExpYear = 302,
+        CardCode = 303,
+        CardBrand = 304,
+        CardNumber = 305,
+        IdentityTitle = 400,
+        IdentityMiddleName = 401,
+        IdentityAddress1 = 402,
+        IdentityAddress2 = 403,
+        IdentityAddress3 = 404,
+        IdentityCity = 405,
+        IdentityState = 406,
+        IdentityPostalCode = 407,
+        IdentityCountry = 408,
+        IdentityCompany = 409,
+        IdentityEmail = 410,
+        IdentityPhone = 411,
+        IdentitySsn = 412,
+        IdentityUsername = 413,
+        IdentityPassportNumber = 414,
+        IdentityLicenseNumber = 415,
+        IdentityFirstName = 416,
+        IdentityLastName = 417,
+        IdentityFullName = 418,
+    }
+}
+
+// The names a linked custom field's target goes by outside the wire format
+// (`rbw edit`, the browser extension): the item field it stands for. A login
+// and an identity both have a "username", so telling those apart takes the
+// item's type.
+const LINKED_ID_NAMES: &[(u16, &str)] = &[
+    (100, "username"),
+    (101, "password"),
+    (300, "cardholder_name"),
+    (301, "exp_month"),
+    (302, "exp_year"),
+    (303, "code"),
+    (304, "brand"),
+    (305, "number"),
+    (400, "title"),
+    (401, "middle_name"),
+    (402, "address1"),
+    (403, "address2"),
+    (404, "address3"),
+    (405, "city"),
+    (406, "state"),
+    (407, "postal_code"),
+    (408, "country"),
+    (409, "company"),
+    (410, "email"),
+    (411, "phone"),
+    (412, "ssn"),
+    (413, "username"),
+    (414, "passport_number"),
+    (415, "license_number"),
+    (416, "first_name"),
+    (417, "last_name"),
+    (418, "full_name"),
+];
+
+impl LinkedIdType {
+    /// The `snake_case` name of the item field this links to (`username`,
+    /// `cardholder_name`, `company`, ...), or the bare number for one this
+    /// rbw doesn't know.
+    #[must_use]
+    pub fn name(self) -> String {
+        let number = self.number();
+        LINKED_ID_NAMES
+            .iter()
+            .find(|(n, _)| *n == number)
+            .map_or_else(
+                || number.to_string(),
+                |(_, name)| (*name).to_string(),
+            )
+    }
+
+    /// The inverse of [`LinkedIdType::name`]. `identity` says whether the
+    /// item is an identity, for the names a login shares with it. A bare
+    /// number is taken as the number the server uses.
+    #[must_use]
+    pub fn from_name(name: &str, identity: bool) -> Option<Self> {
+        let name = name.trim();
+        if let Ok(number) = name.parse::<u16>() {
+            return Some(Self::from_number(number));
+        }
+        let mut candidates = LINKED_ID_NAMES
+            .iter()
+            .filter(|(_, candidate)| *candidate == name);
+        let first = candidates.next()?;
+        let pick = std::iter::once(first)
+            .chain(candidates)
+            .find(|(n, _)| (*n / 100 == 4) == identity)
+            .unwrap_or(first);
+        Some(Self::from_number(pick.0))
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -1058,20 +1378,23 @@ struct SyncResPasswordHistory {
 #[allow(clippy::type_complexity)]
 fn cipher_type_and_fields(
     data: &crate::db::EntryData,
-) -> (
+) -> Result<(
     u32,
     Option<CipherLogin>,
     Option<CipherCard>,
     Option<CipherIdentity>,
     Option<CipherSecureNote>,
     Option<CipherSshKey>,
-) {
+)> {
     let ty = match data {
         crate::db::EntryData::Login { .. } => 1,
         crate::db::EntryData::SecureNote => 2,
         crate::db::EntryData::Card { .. } => 3,
         crate::db::EntryData::Identity { .. } => 4,
         crate::db::EntryData::SshKey { .. } => 5,
+        crate::db::EntryData::Unknown { cipher_type } => {
+            return Err(Error::UnsupportedCipherType { ty: *cipher_type });
+        }
     };
     let mut login = None;
     let mut card = None;
@@ -1085,19 +1408,22 @@ fn cipher_type_and_fields(
             totp,
             uris,
             fido2_credentials,
+            extras,
         } => {
-            let uris = if uris.is_empty() {
-                None
-            } else {
-                Some(
-                    uris.iter()
-                        .map(|s| CipherLoginUri {
-                            uri: Some(s.uri.clone()),
-                            match_type: s.match_type,
-                        })
-                        .collect(),
-                )
-            };
+            let uris: Vec<_> = uris
+                .iter()
+                .map(|s| CipherLoginUri {
+                    uri: Some(s.uri.clone()),
+                    match_type: s.match_type,
+                    checksum: s.checksum.clone(),
+                })
+                .chain(extras.empty_uris.iter().map(|s| CipherLoginUri {
+                    uri: None,
+                    match_type: s.match_type,
+                    checksum: s.checksum.clone(),
+                }))
+                .collect();
+            let uris = (!uris.is_empty()).then_some(uris);
             let fido2_credentials = if fido2_credentials.is_empty() {
                 None
             } else {
@@ -1128,6 +1454,8 @@ fn cipher_type_and_fields(
                 totp: totp.clone(),
                 uris,
                 fido2_credentials,
+                password_revision_date: extras.password_revision_date.clone(),
+                autofill_on_page_load: extras.autofill_on_page_load,
             });
         }
         crate::db::EntryData::Card {
@@ -1165,6 +1493,7 @@ fn cipher_type_and_fields(
             license_number,
             passport_number,
             username,
+            company,
         } => {
             identity = Some(CipherIdentity {
                 title: title.clone(),
@@ -1184,6 +1513,7 @@ fn cipher_type_and_fields(
                 license_number: license_number.clone(),
                 passport_number: passport_number.clone(),
                 username: username.clone(),
+                company: company.clone(),
             });
         }
         crate::db::EntryData::SecureNote => {
@@ -1200,8 +1530,9 @@ fn cipher_type_and_fields(
                 fingerprint: fingerprint.clone(),
             });
         }
+        crate::db::EntryData::Unknown { .. } => {}
     }
-    (ty, login, card, identity, secure_note, ssh_key)
+    Ok((ty, login, card, identity, secure_note, ssh_key))
 }
 
 // The user id is the `sub` claim of the (JWT) access token, so it doesn't
@@ -1303,7 +1634,16 @@ struct CiphersPutReqHistory {
     #[serde(rename = "LastUsedDate")]
     last_used_date: String,
     #[serde(rename = "Password")]
-    password: String,
+    password: Option<String>,
+}
+
+impl CiphersPutReqHistory {
+    fn new(entry: &crate::db::HistoryEntry) -> Self {
+        Self {
+            last_used_date: entry.last_used_date.clone(),
+            password: entry.has_password().then(|| entry.password.clone()),
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1318,25 +1658,21 @@ fn cipher_put_req(
     folder_uuid: Option<&str>,
     history: &[crate::db::HistoryEntry],
     meta: &crate::db::CipherWriteMeta<'_>,
-) -> CiphersPutReq {
-    let mut req = CiphersPutReq {
-        ty: match data {
-            crate::db::EntryData::Login { .. } => 1,
-            crate::db::EntryData::SecureNote => 2,
-            crate::db::EntryData::Card { .. } => 3,
-            crate::db::EntryData::Identity { .. } => 4,
-            crate::db::EntryData::SshKey { .. } => 5,
-        },
+) -> Result<CiphersPutReq> {
+    let (ty, login, card, identity, secure_note, ssh_key) =
+        cipher_type_and_fields(data)?;
+    Ok(CiphersPutReq {
+        ty,
         folder_id: folder_uuid.map(std::string::ToString::to_string),
         organization_id: org_id.map(std::string::ToString::to_string),
         key: key.map(std::string::ToString::to_string),
         name: name.to_string(),
         notes: notes.map(std::string::ToString::to_string),
-        login: None,
-        card: None,
-        identity: None,
-        secure_note: None,
-        ssh_key: None,
+        login,
+        card,
+        identity,
+        secure_note,
+        ssh_key,
         fields: fields
             .iter()
             .map(|field| CipherField {
@@ -1348,10 +1684,7 @@ fn cipher_put_req(
             .collect(),
         password_history: history
             .iter()
-            .map(|entry| CiphersPutReqHistory {
-                last_used_date: entry.last_used_date.clone(),
-                password: entry.password.clone(),
-            })
+            .map(CiphersPutReqHistory::new)
             .collect(),
         last_known_revision_date: meta
             .last_known_revision_date
@@ -1361,131 +1694,7 @@ fn cipher_put_req(
         archived_date: meta.archived_date.map(str::to_owned),
         encrypted_for: user_id_from_access_token(access_token),
         attachments2: None,
-    };
-    match data {
-        crate::db::EntryData::Login {
-            username,
-            password,
-            totp,
-            uris,
-            fido2_credentials,
-        } => {
-            let uris = if uris.is_empty() {
-                None
-            } else {
-                Some(
-                    uris.iter()
-                        .map(|s| CipherLoginUri {
-                            uri: Some(s.uri.clone()),
-                            match_type: s.match_type,
-                        })
-                        .collect(),
-                )
-            };
-            let fido2_credentials = if fido2_credentials.is_empty() {
-                None
-            } else {
-                Some(
-                    fido2_credentials
-                        .iter()
-                        .map(|c| CipherFido2Credential {
-                            credential_id: c.credential_id.clone(),
-                            key_type: c.key_type.clone(),
-                            key_algorithm: c.key_algorithm.clone(),
-                            key_curve: c.key_curve.clone(),
-                            key_value: c.key_value.clone(),
-                            rp_id: c.rp_id.clone(),
-                            user_handle: c.user_handle.clone(),
-                            user_name: c.user_name.clone(),
-                            counter: c.counter.clone(),
-                            rp_name: c.rp_name.clone(),
-                            user_display_name: c.user_display_name.clone(),
-                            discoverable: c.discoverable.clone(),
-                            creation_date: c.creation_date.clone(),
-                        })
-                        .collect(),
-                )
-            };
-            req.login = Some(CipherLogin {
-                username: username.clone(),
-                password: password.clone(),
-                totp: totp.clone(),
-                uris,
-                fido2_credentials,
-            });
-        }
-        crate::db::EntryData::Card {
-            cardholder_name,
-            number,
-            brand,
-            exp_month,
-            exp_year,
-            code,
-        } => {
-            req.card = Some(CipherCard {
-                cardholder_name: cardholder_name.clone(),
-                number: number.clone(),
-                brand: brand.clone(),
-                exp_month: exp_month.clone(),
-                exp_year: exp_year.clone(),
-                code: code.clone(),
-            });
-        }
-        crate::db::EntryData::Identity {
-            title,
-            first_name,
-            middle_name,
-            last_name,
-            address1,
-            address2,
-            address3,
-            city,
-            state,
-            postal_code,
-            country,
-            phone,
-            email,
-            ssn,
-            license_number,
-            passport_number,
-            username,
-        } => {
-            req.identity = Some(CipherIdentity {
-                title: title.clone(),
-                first_name: first_name.clone(),
-                middle_name: middle_name.clone(),
-                last_name: last_name.clone(),
-                address1: address1.clone(),
-                address2: address2.clone(),
-                address3: address3.clone(),
-                city: city.clone(),
-                state: state.clone(),
-                postal_code: postal_code.clone(),
-                country: country.clone(),
-                phone: phone.clone(),
-                email: email.clone(),
-                ssn: ssn.clone(),
-                license_number: license_number.clone(),
-                passport_number: passport_number.clone(),
-                username: username.clone(),
-            });
-        }
-        crate::db::EntryData::SecureNote => {
-            req.secure_note = Some(CipherSecureNote {});
-        }
-        crate::db::EntryData::SshKey {
-            private_key,
-            public_key,
-            fingerprint,
-        } => {
-            req.ssh_key = Some(CipherSshKey {
-                private_key: private_key.clone(),
-                public_key: public_key.clone(),
-                fingerprint: fingerprint.clone(),
-            });
-        }
-    }
-    req
+    })
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -2487,7 +2696,7 @@ impl Client {
         folder_id: Option<&str>,
     ) -> Result<String> {
         let (ty, login, card, identity, secure_note, ssh_key) =
-            cipher_type_and_fields(data);
+            cipher_type_and_fields(data)?;
         let req = CiphersPostReq {
             ty,
             folder_id: folder_id.map(std::string::ToString::to_string),
@@ -2545,10 +2754,10 @@ impl Client {
         organization_id: Option<String>,
         folder_id: Option<String>,
         encrypted_for: Option<String>,
-    ) -> ImportCipherReq {
+    ) -> Result<ImportCipherReq> {
         let (ty, login, card, identity, secure_note, ssh_key) =
-            cipher_type_and_fields(&entry.data);
-        ImportCipherReq {
+            cipher_type_and_fields(&entry.data)?;
+        Ok(ImportCipherReq {
             ty,
             folder_id,
             organization_id,
@@ -2572,13 +2781,10 @@ impl Client {
             password_history: entry
                 .history
                 .iter()
-                .map(|h| CiphersPutReqHistory {
-                    last_used_date: h.last_used_date.clone(),
-                    password: h.password.clone(),
-                })
+                .map(CiphersPutReqHistory::new)
                 .collect(),
             encrypted_for,
-        }
+        })
     }
 
     // Bulk-creates every entry in the account's personal vault in a single
@@ -2622,7 +2828,7 @@ impl Client {
                         user_id_from_access_token(access_token),
                     )
                 })
-                .collect(),
+                .collect::<Result<_>>()?,
             folders: folder_ids
                 .into_iter()
                 .map(|id| ImportFolderReq {
@@ -2679,7 +2885,7 @@ impl Client {
                         user_id_from_access_token(access_token),
                     )
                 })
-                .collect(),
+                .collect::<Result<_>>()?,
             collections: collection_ids
                 .into_iter()
                 .map(|id| ImportCollectionReq {
@@ -2756,7 +2962,7 @@ impl Client {
             folder_uuid,
             history,
             meta,
-        );
+        )?;
         self.put_cipher(access_token, &format!("/ciphers/{id}"), &req)
     }
 
@@ -2793,7 +2999,7 @@ impl Client {
             folder_uuid,
             history,
             meta,
-        );
+        )?;
         cipher.attachments2 = Some(
             attachments
                 .iter()

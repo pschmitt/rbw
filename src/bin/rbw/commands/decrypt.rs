@@ -44,6 +44,7 @@ pub(super) fn entry_type_name(data: &rbw::db::EntryData) -> &'static str {
         rbw::db::EntryData::SshKey { .. } => "SSH Key",
         rbw::db::EntryData::SecureNote => "Note",
         rbw::db::EntryData::Card { .. } => "Card",
+        rbw::db::EntryData::Unknown { .. } => "Unsupported",
     }
 }
 
@@ -59,6 +60,7 @@ pub(super) fn decrypted_entry_type_name(
         DecryptedData::SshKey { .. } => "SSH Key",
         DecryptedData::SecureNote => "Note",
         DecryptedData::Card { .. } => "Card",
+        DecryptedData::Unknown { .. } => "Unsupported",
     }
 }
 
@@ -391,7 +393,8 @@ impl SearchCipherPlan {
                 sensitive_fields
                     .extend(push_opt(private_key.as_ref(), requests));
             }
-            rbw::db::EntryData::SecureNote => {}
+            rbw::db::EntryData::SecureNote
+            | rbw::db::EntryData::Unknown { .. } => {}
         }
         for field in &entry.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -593,7 +596,8 @@ pub(super) fn decrypt_search_cipher(
             rbw::db::EntryData::SshKey { private_key, .. } => {
                 sf.extend(decrypt_opt(private_key.as_ref()));
             }
-            rbw::db::EntryData::SecureNote => {}
+            rbw::db::EntryData::SecureNote
+            | rbw::db::EntryData::Unknown { .. } => {}
         }
         for field in &entry.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -679,7 +683,7 @@ pub(super) fn decrypted_cipher_to_search(
             DecryptedData::SshKey { private_key, .. } => {
                 sf.extend(private_key.clone());
             }
-            DecryptedData::SecureNote => {}
+            DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
         }
         for field in &decrypted.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -863,6 +867,7 @@ pub fn decrypt_cipher(
     let history = entry
         .history
         .iter()
+        .filter(|history_entry| history_entry.has_password())
         .map(|history_entry| DecryptedHistoryEntry {
             last_used_date: history_entry.last_used_date.clone(),
             password: crate::actions::decrypt(
@@ -901,6 +906,7 @@ pub fn decrypt_cipher(
             totp,
             uris,
             fido2_credentials,
+            extras: _,
         } => DecryptedData::Login {
             username: decrypt_field(
                 Field::Username,
@@ -1030,6 +1036,7 @@ pub fn decrypt_cipher(
             license_number,
             passport_number,
             username,
+            company,
         } => DecryptedData::Identity {
             title: decrypt_field(
                 Field::Title,
@@ -1133,7 +1140,18 @@ pub fn decrypt_cipher(
                 entry.key.as_deref(),
                 entry.org_id.as_deref(),
             ),
+            company: decrypt_field(
+                Field::Company,
+                company.as_deref(),
+                entry.key.as_deref(),
+                entry.org_id.as_deref(),
+            ),
         },
+        rbw::db::EntryData::Unknown { cipher_type } => {
+            DecryptedData::Unknown {
+                cipher_type: *cipher_type,
+            }
+        }
         rbw::db::EntryData::SecureNote => DecryptedData::SecureNote {},
         rbw::db::EntryData::SshKey {
             public_key,
