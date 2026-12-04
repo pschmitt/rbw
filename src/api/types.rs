@@ -317,3 +317,25 @@ lenient_repr_enum! {
         Password = 1,
     }
 }
+
+impl CipherRepromptType {
+    /// Whether the master password is asked for (any value but `None`).
+    #[must_use]
+    pub fn is_set(self) -> bool {
+        self != Self::None
+    }
+
+    /// The value to store when an editor wants reprompt on or off: the
+    /// current one when it already says the same, so an unknown value
+    /// round-trips unless the user flips it.
+    #[must_use]
+    pub fn requested(wanted: bool, current: Self) -> Self {
+        if wanted == current.is_set() {
+            current
+        } else if wanted {
+            Self::Password
+        } else {
+            Self::None
+        }
+    }
+}

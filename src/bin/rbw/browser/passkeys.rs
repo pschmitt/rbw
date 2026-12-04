@@ -498,6 +498,7 @@ fn register_with(
                 totp: None,
                 fido2_credentials: vec![],
             },
+            reprompt: false,
         },
     };
     let commands::EditableData::Login {
@@ -754,6 +755,7 @@ mod tests {
                     .into_iter()
                     .collect(),
             },
+            reprompt: false,
         }
     }
 

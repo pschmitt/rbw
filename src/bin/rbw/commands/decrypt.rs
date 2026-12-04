@@ -1200,5 +1200,6 @@ pub fn decrypt_cipher(
         deleted: entry.deleted,
         account: None,
         revision_date: entry.revision_date.clone(),
+        reprompt: entry.master_password_reprompt(),
     })
 }

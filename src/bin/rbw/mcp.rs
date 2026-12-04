@@ -1431,6 +1431,10 @@ static TOOLS: &[Tool] = &[
                 ),
                 ("folder", string("Folder (created if missing)")),
                 ("notes", string("Notes")),
+                (
+                    "reprompt",
+                    boolean("Ask for the master password before the entry is used"),
+                ),
                 ("username", string("Login username")),
                 ("password", string("Login password")),
                 (
@@ -1611,8 +1615,8 @@ static TOOLS: &[Tool] = &[
         name: "edit",
         description: "Change any part of an entry with a JSON merge patch \
             (RFC 7396) against its `rbw edit --json` form {name, folder, \
-            notes, data: {type, ...}, fields: [{name, value, type}]}: \
-            objects merge, null removes a key, arrays (fields, uris) are \
+            notes, reprompt, data: {type, ...}, fields: [{name, value, \
+            type}]}: objects merge, null removes a key, arrays (fields, uris) are \
             replaced whole. Use it for card, identity and SSH key fields, \
             removing custom fields or changing the type. Pass the patch \
             inline as `patch` or from a JSON file as `patch_file` (keeps \
@@ -2144,6 +2148,9 @@ fn create(server: &Server, args: &Args) -> anyhow::Result<String> {
         entry.insert("notes".to_string(), json!(""));
     }
     entry.insert("data".to_string(), Value::Object(data));
+    if args.bool("reprompt") {
+        entry.insert("reprompt".to_string(), json!(true));
+    }
     if let Some(fields) = args.0.get("fields").and_then(Value::as_array) {
         let fields: Vec<Value> = fields
             .iter()

@@ -56,6 +56,23 @@ impl Entry {
             last_known_revision_date: self.revision_date.as_deref(),
         }
     }
+
+    /// Like `cipher_write_meta`, but with reprompt set as an editor asked
+    /// for it. A value that already agrees with the entry (on or off)
+    /// leaves the stored one alone, so a reprompt type this build doesn't
+    /// know survives an edit that doesn't touch it.
+    pub fn cipher_write_meta_with_reprompt(
+        &self,
+        reprompt: bool,
+    ) -> CipherWriteMeta<'_> {
+        CipherWriteMeta {
+            reprompt: crate::api::CipherRepromptType::requested(
+                reprompt,
+                self.master_password_reprompt,
+            ),
+            ..self.cipher_write_meta()
+        }
+    }
 }
 
 #[derive(

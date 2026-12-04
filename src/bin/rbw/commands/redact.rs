@@ -193,6 +193,7 @@ mod tests {
             deleted: false,
             revision_date: None,
             account: None,
+            reprompt: false,
         }
     }
 

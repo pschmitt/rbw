@@ -851,6 +851,7 @@ pub(super) fn imported_to_editable(
                 linked: f.linked.clone(),
             })
             .collect(),
+        reprompt: false,
     }
 }
 

@@ -3530,6 +3530,7 @@ pub enum FieldKind {
     Url,
     Folder,
     Notes,
+    Reprompt,
     Cardholder,
     CardNumber,
     Brand,
@@ -3638,6 +3639,7 @@ impl NewItemKind {
             notes: None,
             data,
             fields: Vec::new(),
+            reprompt: false,
         }
     }
 }
@@ -3953,7 +3955,22 @@ fn build_fields(base: &EditableCipher) -> Vec<FormField> {
         )
         .multiline(),
     );
+    // A yes/no text field: "yes" asks for the master password before the
+    // item is used (reprompt).
+    f.push(FormField::text(
+        "Reprompt",
+        FieldKind::Reprompt,
+        if base.reprompt { "yes" } else { "no" },
+    ));
     f
+}
+
+// What a "Reprompt" form field's text means: yes/true/on/1, any case.
+fn parse_reprompt(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes" | "true" | "on" | "1"
+    )
 }
 
 // The `Option<String>` of an identity or SSH key item that a form field of
@@ -4026,6 +4043,7 @@ fn apply_field(base: &mut EditableCipher, kind: FieldKind, v: String) {
         FieldKind::Name => base.name = v,
         FieldKind::Folder => base.folder = non_empty(v),
         FieldKind::Notes => base.notes = non_empty(v),
+        FieldKind::Reprompt => base.reprompt = parse_reprompt(&v),
         FieldKind::Username => {
             if let EditableData::Login { username, .. } = &mut base.data {
                 *username = non_empty(v);
@@ -4300,6 +4318,7 @@ fn clone_editable(base: &EditableCipher) -> EditableCipher {
             notes: base.notes.clone(),
             data: EditableData::SecureNote,
             fields: Vec::new(),
+            reprompt: base.reprompt,
         })
 }
 
@@ -4991,6 +5010,7 @@ mod test {
                 deleted: false,
                 account: None,
                 revision_date: None,
+                reprompt: false,
             },
         );
         a.reveal = true;
@@ -5556,6 +5576,7 @@ mod test {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         }
     }
 

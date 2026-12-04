@@ -292,6 +292,7 @@ pub fn tui_save_edit_to_file(
             deleted,
             account: None,
             revision_date: None,
+            reprompt: updated.reprompt,
         },
     );
 
@@ -1091,7 +1092,7 @@ pub fn tui_save_edit(
         encrypted_notes.as_deref(),
         folder_id.as_deref(),
         &history,
-        &entry.cipher_write_meta(),
+        &entry.cipher_write_meta_with_reprompt(updated.reprompt),
     )?;
 
     after_server_write(db, tokens)?;
@@ -1130,7 +1131,7 @@ pub fn tui_save_add(
             None
         };
 
-    let (tokens, _) = rbw::actions::add(
+    let (tokens, _) = rbw::actions::add_with_reprompt(
         &access_token,
         &refresh_token,
         &encrypted_name,
@@ -1138,6 +1139,7 @@ pub fn tui_save_add(
         &fields,
         encrypted_notes.as_deref(),
         folder_id.as_deref(),
+        cipher.reprompt,
     )?;
 
     after_server_write(db, tokens)?;

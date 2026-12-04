@@ -132,6 +132,9 @@ pub struct EditableCipher {
     pub data: EditableData,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<EditableCustomField>,
+    // Master password reprompt. Absent (older edit files) means off.
+    #[serde(default, skip_serializing_if = "crate::commands::is_false")]
+    pub reprompt: bool,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

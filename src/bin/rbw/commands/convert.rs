@@ -336,6 +336,7 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
         notes: decrypted.notes.clone(),
         data,
         fields,
+        reprompt: decrypted.reprompt,
     }
 }
 

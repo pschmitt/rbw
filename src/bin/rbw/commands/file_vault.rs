@@ -181,6 +181,7 @@ pub(super) fn file_vault_from_imported(
                 deleted: imported.deleted,
                 account: None,
                 revision_date: None,
+                reprompt: false,
             }
         })
         .collect();

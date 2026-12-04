@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+* Master password reprompt is editable everywhere: a `reprompt` key in
+  `rbw edit --yaml/--json` (and `--patch`, MCP `create`/`edit`),
+  `rbw add --reprompt`, `rbw edit --reprompt/--no-reprompt`, a toggle in the
+  browser extension's editor, and a Reprompt field in the TUI form. The
+  detail views (CLI, TUI, extension) show it too. A reprompt value rbw does
+  not know is kept unless you change it.
+
 ## [2.49.3] - 2026-12-04
 
 ### Fixed

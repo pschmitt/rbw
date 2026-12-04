@@ -12,6 +12,7 @@ pub fn add(
     gen_len: usize,
     gen_ty: rbw::pwgen::Type,
     secure_note: bool,
+    reprompt: bool,
     from_file: Option<&std::path::Path>,
     from_file_passphrase: Option<&str>,
 ) -> anyhow::Result<()> {
@@ -46,6 +47,7 @@ pub fn add(
             json,
             generated.as_deref(),
             secure_note,
+            reprompt,
             from_file_passphrase,
         );
     }
@@ -57,6 +59,7 @@ pub fn add(
         json,
         generated.as_deref(),
         secure_note,
+        reprompt,
     )
 }
 
@@ -70,6 +73,7 @@ pub(super) fn new_entry_template(
     folder: Option<&str>,
     generated_password: Option<&str>,
     secure_note: bool,
+    reprompt: bool,
 ) -> EditableCipher {
     let data = if secure_note {
         EditableData::SecureNote
@@ -105,6 +109,7 @@ pub(super) fn new_entry_template(
         notes: secure_note.then(String::new),
         data,
         fields: Vec::new(),
+        reprompt,
     }
 }
 
@@ -207,6 +212,7 @@ pub(super) fn add_from_file(
     json: bool,
     generated_password: Option<&str>,
     secure_note: bool,
+    reprompt: bool,
     passphrase: Option<&str>,
 ) -> anyhow::Result<()> {
     let mut vault = load_from_file(path, passphrase)?;
@@ -218,6 +224,7 @@ pub(super) fn add_from_file(
         folder,
         generated_password,
         secure_note,
+        reprompt,
     );
     let Some((cipher, editor_buffer)) =
         edit_new_entry(template, json, generated_password.is_some())?
@@ -242,6 +249,7 @@ pub(super) fn add_from_file(
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: cipher.reprompt,
         });
 
         backup_file(path)?;
@@ -390,6 +398,7 @@ pub fn edit(
     _yaml: bool,
     patch: bool,
     force_exact: bool,
+    reprompt: Option<bool>,
     from_file: Option<&std::path::Path>,
     from_file_passphrase: Option<&str>,
 ) -> anyhow::Result<()> {
@@ -415,6 +424,7 @@ pub fn edit(
         json,
         patch,
         force_exact,
+        reprompt,
     )
 }
 
@@ -706,6 +716,7 @@ pub(super) fn edit_from_file(
         new_entry.data = data;
         new_entry.fields = fields;
         new_entry.notes = notes;
+        new_entry.reprompt = updated.reprompt;
 
         if let (
             DecryptedData::Login {

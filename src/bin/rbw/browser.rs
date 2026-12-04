@@ -2285,7 +2285,7 @@ fn detail(entry: &rbw::db::Entry) -> anyhow::Result<Value> {
     }
     // TOTP seeds are only sent when explicitly editing an item, never search.
     Ok(
-        json!({"cipher": editable, "revision": entry.revision_date, "passkeys": passkeys, "favorite": entry.favorite, "archived": entry.archived, "attachments": decrypted.attachments, "history": decrypted.history}),
+        json!({"cipher": editable, "revision": entry.revision_date, "passkeys": passkeys, "favorite": entry.favorite, "protected": entry.master_password_reprompt(), "archived": entry.archived, "attachments": decrypted.attachments, "history": decrypted.history}),
     )
 }
 

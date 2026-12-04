@@ -981,6 +981,7 @@ fn test_default_secret() {
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     };
     let login = |password: Option<&str>| DecryptedData::Login {
         username: None,
@@ -1972,6 +1973,7 @@ fn login_cipher(
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     }
 }
 
@@ -2151,6 +2153,7 @@ fn test_credential_source_login_fields_rejects_non_login_entries() {
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     };
     assert!(
         credential_source_login_fields(&cipher, "entry", "account").is_err()
@@ -2494,6 +2497,7 @@ fn test_editable_to_decrypted_login() {
             fido2_credentials: Vec::new(),
         },
         fields: vec![],
+        reprompt: false,
     };
     let (data, _fields, notes) = editable_to_decrypted(&editable);
     // An empty string means "unset", same as `editable_to_encrypted`.
@@ -2531,6 +2535,7 @@ fn sample_decrypted_cipher(id: &str, name: &str) -> DecryptedCipher {
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     }
 }
 
@@ -2817,6 +2822,7 @@ mod edit_field_tests {
             deleted: false,
             revision_date: None,
             account: None,
+            reprompt: false,
         }
     }
 
@@ -3618,6 +3624,7 @@ mod inject_tests {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         };
 
         assert_eq!(resolve_inject_value(&cipher, None).unwrap(), "hunter2");
@@ -3746,6 +3753,7 @@ fn test_editable_cipher_yaml_roundtrip() {
             fido2_credentials: Vec::new(),
         },
         fields: vec![],
+        reprompt: false,
     };
 
     let yaml = serde_yaml::to_string(&cipher).unwrap();
@@ -3761,6 +3769,53 @@ fn test_editable_cipher_yaml_roundtrip() {
     } else {
         panic!("expected Login variant");
     }
+}
+
+#[test]
+fn test_editable_cipher_reprompt_round_trip() {
+    // Old edit files have no `reprompt` key: off.
+    let plain: EditableCipher =
+        serde_yaml::from_str("name: old\ndata:\n  type: secure_note\n")
+            .unwrap();
+    assert!(!plain.reprompt);
+    // Off isn't written out, on is, and it parses back.
+    assert!(!serde_yaml::to_string(&plain).unwrap().contains("reprompt"));
+    let on: EditableCipher = serde_yaml::from_str(
+        "name: new\nreprompt: true\ndata:\n  type: secure_note\n",
+    )
+    .unwrap();
+    assert!(on.reprompt);
+    let yaml = serde_yaml::to_string(&on).unwrap();
+    assert!(yaml.contains("reprompt: true"));
+    assert!(
+        serde_yaml::from_str::<EditableCipher>(&yaml)
+            .unwrap()
+            .reprompt
+    );
+    let json = serde_json::to_value(&on).unwrap();
+    assert_eq!(json["reprompt"], true);
+    assert!(serde_json::to_value(&plain)
+        .unwrap()
+        .get("reprompt")
+        .is_none());
+}
+
+#[test]
+fn test_decrypted_to_editable_carries_reprompt() {
+    let mut cipher = sample_decrypted_cipher("id", "name");
+    assert!(!decrypted_to_editable(&cipher).reprompt);
+    cipher.reprompt = true;
+    assert!(decrypted_to_editable(&cipher).reprompt);
+}
+
+#[test]
+fn test_edit_patch_can_set_reprompt() {
+    let cipher = sample_decrypted_cipher("id", "name");
+    let editable = decrypted_to_editable(&cipher);
+    let patched =
+        apply_editable_patch(&editable, r#"{"reprompt": true}"#).unwrap();
+    let parsed: EditableCipher = serde_json::from_str(&patched).unwrap();
+    assert!(parsed.reprompt);
 }
 
 fn sample_exported_entry(
@@ -5184,6 +5239,7 @@ fn linked_custom_fields_keep_their_target_through_an_edit() {
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     };
     let login = DecryptedData::Login {
         username: None,
@@ -5297,6 +5353,7 @@ fn an_unknown_cipher_type_cannot_be_turned_back_into_data_to_write() {
         deleted: false,
         account: None,
         revision_date: None,
+        reprompt: false,
     });
     assert!(matches!(
         editable.data,

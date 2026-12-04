@@ -648,6 +648,9 @@ fn detail_lines_with_scope(
             "",
         ));
     }
+    if detail.reprompt {
+        lines.push(row("reprompt", "asks for the master password"));
+    }
     if let Some(scope) = scope {
         if let Some(organization) = &scope.organization {
             lines.push(highlighted_row(
@@ -2082,6 +2085,7 @@ mod test {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         };
 
         // Masked: the password value must not appear in plain text.
@@ -2132,6 +2136,7 @@ mod test {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         };
         let scope = TuiEntryScope {
             organization: Some("Acme".to_string()),
@@ -2180,6 +2185,7 @@ mod test {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         };
 
         // A span whose content is exactly `text` and whose style carries the
@@ -2237,6 +2243,7 @@ mod test {
             deleted: false,
             account: None,
             revision_date: None,
+            reprompt: false,
         };
 
         let text_of = |lines: &[super::Line<'_>]| -> String {

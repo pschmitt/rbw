@@ -500,21 +500,41 @@ pub fn add(
     notes: Option<&str>,
     folder_id: Option<&str>,
 ) -> Result<(Option<RefreshedTokens>, String)> {
-    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
-        add_once(access_token, name, data, fields, notes, folder_id)
-    })
+    add_with_reprompt(
+        access_token,
+        refresh_token,
+        name,
+        data,
+        fields,
+        notes,
+        folder_id,
+        false,
+    )
 }
 
-fn add_once(
+// `add`, creating the item with master password reprompt on or off.
+pub fn add_with_reprompt(
     access_token: &str,
+    refresh_token: &str,
     name: &str,
     data: &crate::db::EntryData,
     fields: &[crate::db::Field],
     notes: Option<&str>,
     folder_id: Option<&str>,
-) -> Result<String> {
-    let (client, _) = api_client()?;
-    client.add(access_token, name, data, fields, notes, folder_id)
+    reprompt: bool,
+) -> Result<(Option<RefreshedTokens>, String)> {
+    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
+        let (client, _) = api_client()?;
+        client.add_with_reprompt(
+            access_token,
+            name,
+            data,
+            fields,
+            notes,
+            folder_id,
+            reprompt,
+        )
+    })
 }
 
 // One cipher to bulk-create via `import_ciphers`/`import_organization_ciphers`.

@@ -1086,6 +1086,7 @@ async function openDetail(item, trashed = false, from) {
   const data = detail.cipher.data;
   const title = element("h2", null, "detail-title");
   title.append(element("span", detail.cipher.name));
+  if (detail.protected) { const badge = element("span", null, "protected-icon"); badge.title = "Asks for the master password"; const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", ", asks for the master password", "sr-only")); title.append(badge); }
   let trashBanner = null;
   if (trashed) {
     const banner = element("div", null, "trash-banner");
@@ -1485,6 +1486,7 @@ function editItem(fresh = false, draft = null, defaults = null) {
   // Autofill exclusion is a browser preference keyed by item ID, so new items get it after saving.
   $("edit-no-autofill").checked = !!currentItem && (draft ? draft.noAutofill : Array.isArray(preference.autofillExcludedItems) && preference.autofillExcludedItems.includes(currentItem));
   $("edit-no-autofill").disabled = !currentItem;
+  $("edit-reprompt").checked = cipher.reprompt === true;
   $("edit-no-autofill-hint").textContent = currentItem ? "Inline suggestions, on-load autofill and the fill shortcut skip this item." : "Save the item first to exclude it from autofill.";
   removedPasskeys = new Set(draft?.removePasskeys || []);
   renderEditPasskeys();
@@ -1536,7 +1538,7 @@ function editorCipher() {
     const type = card.querySelector(".custom-type-select")?.value || "text";
     return { name, value: type === "boolean" ? String(card.querySelector(".custom-bool-input")?.checked === true) : card.querySelector(".custom-value-input")?.value || "", type };
   });
-  return { name: $("edit-name").value, folder: editFolder(), notes: $("edit-notes").value || null, data, fields };
+  return { name: $("edit-name").value, folder: editFolder(), notes: $("edit-notes").value || null, data, fields, ...($("edit-reprompt").checked ? { reprompt: true } : {}) };
 }
 function editorDraft() { return { account: $("edit-account-row").hidden ? null : $("edit-account").value, item: currentItem, revision: editRevision, cipher: editorCipher(), removePasskeys: [...removedPasskeys], noAutofill: $("edit-no-autofill").checked }; }
 function rememberEditDraft() {

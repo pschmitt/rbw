@@ -41,6 +41,9 @@ pub struct DecryptedCipher {
     pub attachment_metadata: AttachmentMetadata,
     pub archived: bool,
     pub deleted: bool,
+    // Master password reprompt is on (any value but "none").
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reprompt: bool,
     // Server-side last-modified timestamp (RFC 3339); `None` for entries
     // synced by an older rbw and for `--from-file` exports.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -660,6 +663,9 @@ impl DecryptedCipher {
         println!("{} {}", lbl("Type"), style::entry_type(type_name, c));
         if let Some(folder) = &self.folder {
             println!("{} {}", lbl("Folder"), style::folder(folder, c));
+        }
+        if self.reprompt {
+            println!("{} yes", lbl("Reprompt"));
         }
 
         // Type-specific fields

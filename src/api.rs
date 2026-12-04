@@ -576,6 +576,67 @@ mod tests {
     }
 
     #[test]
+    fn put_body_carries_the_requested_reprompt() {
+        let sync = |reprompt: u16| -> crate::db::Entry {
+            serde_json::from_value::<SyncResCipher>(serde_json::json!({
+                "id": "id", "type": 2, "name": "2.name", "secureNote": {},
+                "reprompt": reprompt,
+            }))
+            .unwrap()
+            .to_entry(&[])
+            .unwrap()
+        };
+        let put = |entry: &crate::db::Entry, wanted: bool| {
+            serde_json::to_value(
+                cipher_put_req(
+                    "",
+                    None,
+                    None,
+                    &entry.name,
+                    &entry.data,
+                    &entry.fields,
+                    None,
+                    None,
+                    &entry.history,
+                    &entry.cipher_write_meta_with_reprompt(wanted),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        // turning it on and off
+        assert_eq!(put(&sync(0), true)["reprompt"], 1);
+        assert_eq!(put(&sync(1), false)["reprompt"], 0);
+        // an edit that leaves it alone keeps an unknown value as it was
+        assert_eq!(put(&sync(7), true)["reprompt"], 7);
+        assert_eq!(put(&sync(7), false)["reprompt"], 0);
+        assert_eq!(put(&sync(0), false)["reprompt"], 0);
+        assert_eq!(put(&sync(1), true)["reprompt"], 1);
+    }
+
+    #[test]
+    fn post_body_sends_reprompt_only_when_asked() {
+        let req = |reprompt: bool| CiphersPostReq {
+            ty: 2,
+            folder_id: None,
+            name: "n".to_string(),
+            notes: None,
+            login: None,
+            card: None,
+            identity: None,
+            fields: Vec::new(),
+            secure_note: None,
+            ssh_key: None,
+            reprompt: reprompt.then_some(CipherRepromptType::Password),
+            encrypted_for: None,
+        };
+        let on = serde_json::to_value(req(true)).unwrap();
+        assert_eq!(on["reprompt"], 1);
+        let off = serde_json::to_value(req(false)).unwrap();
+        assert!(off.get("reprompt").is_none());
+    }
+
+    #[test]
     fn login_round_trips_everything_the_server_sent() {
         let cipher: SyncResCipher = serde_json::from_value(serde_json::json!({
             "id": "id", "type": 1, "name": "2.name", "reprompt": 7,
@@ -848,10 +909,12 @@ mod tests {
             fields: Vec::new(),
             secure_note: None,
             ssh_key: Some(test_ssh_key()),
+            reprompt: None,
             encrypted_for: None,
         };
 
         let json = serde_json::to_value(&req).unwrap();
+        assert!(json.get("reprompt").is_none());
         assert_eq!(json["type"], 5);
         assert!(json["login"].is_null());
         assert!(json["card"].is_null());
@@ -1563,6 +1626,9 @@ struct CiphersPostReq {
     secure_note: Option<CipherSecureNote>,
     #[serde(rename = "sshKey")]
     ssh_key: Option<CipherSshKey>,
+    // Only sent when the new item asks for master password reprompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reprompt: Option<CipherRepromptType>,
     // The account's user id, which Vaultwarden >= 1.37.4 (and Bitwarden,
     // since web-v2025.6.0) require on every cipher write and check against
     // the authenticated user. Omitted if it can't be determined.
@@ -2695,6 +2761,27 @@ impl Client {
         notes: Option<&str>,
         folder_id: Option<&str>,
     ) -> Result<String> {
+        self.add_with_reprompt(
+            access_token,
+            name,
+            data,
+            fields,
+            notes,
+            folder_id,
+            false,
+        )
+    }
+
+    pub fn add_with_reprompt(
+        &self,
+        access_token: &str,
+        name: &str,
+        data: &crate::db::EntryData,
+        fields: &[crate::db::Field],
+        notes: Option<&str>,
+        folder_id: Option<&str>,
+        reprompt: bool,
+    ) -> Result<String> {
         let (ty, login, card, identity, secure_note, ssh_key) =
             cipher_type_and_fields(data)?;
         let req = CiphersPostReq {
@@ -2716,6 +2803,7 @@ impl Client {
                 .collect(),
             secure_note,
             ssh_key,
+            reprompt: reprompt.then_some(CipherRepromptType::Password),
             encrypted_for: user_id_from_access_token(access_token),
         };
         let client = self.blocking_client()?;

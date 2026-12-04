@@ -10,6 +10,7 @@ pub(super) fn edit_structured(
     json: bool,
     patch: bool,
     force_exact: bool,
+    reprompt: Option<bool>,
 ) -> anyhow::Result<()> {
     unlock(None, None)?;
     crate::actions::sync()?;
@@ -62,13 +63,28 @@ pub(super) fn edit_structured(
         )
     };
 
+    // `--reprompt`/`--no-reprompt` start the editor (or the patch) from the
+    // entry with the flag already set, while `serialized` stays the
+    // baseline, so the change counts even if the buffer is left alone.
+    let mut editable = editable;
+    let start = if let Some(reprompt) = reprompt {
+        editable.reprompt = reprompt;
+        if json {
+            serde_json::to_string_pretty(&editable)?
+        } else {
+            serde_yaml::to_string(&editable)?
+        }
+    } else {
+        serialized.clone()
+    };
+
     let interactive = !patch && std::io::stdin().is_terminal();
     let contents = if patch {
         let patch = std::io::read_to_string(std::io::stdin())
             .map_err(|e| anyhow::anyhow!("failed to read stdin: {e}"))?;
         apply_editable_patch(&editable, &patch)?
     } else {
-        rbw::edit::edit(&serialized, help, ext)?
+        rbw::edit::edit(&start, help, ext)?
     };
     let result = (|| {
         let contents_trimmed = contents
@@ -182,7 +198,7 @@ pub(super) fn edit_structured(
             encrypted_notes.as_deref(),
             folder_id.as_deref(),
             &history,
-            &entry.cipher_write_meta(),
+            &entry.cipher_write_meta_with_reprompt(updated.reprompt),
         )?;
 
         after_server_write(&mut db, tokens)?;
@@ -199,6 +215,7 @@ pub(super) fn add_structured(
     json: bool,
     generated_password: Option<&str>,
     secure_note: bool,
+    reprompt: bool,
 ) -> anyhow::Result<()> {
     let template = new_entry_template(
         name,
@@ -207,6 +224,7 @@ pub(super) fn add_structured(
         folder,
         generated_password,
         secure_note,
+        reprompt,
     );
     let Some((cipher, editor_buffer)) =
         edit_new_entry(template, json, generated_password.is_some())?
@@ -242,7 +260,7 @@ pub(super) fn add_structured(
             None
         };
 
-        let (tokens, _) = rbw::actions::add(
+        let (tokens, _) = rbw::actions::add_with_reprompt(
             &access_token,
             &refresh_token,
             &encrypted_name,
@@ -250,6 +268,7 @@ pub(super) fn add_structured(
             &fields,
             encrypted_notes.as_deref(),
             folder_id.as_deref(),
+            cipher.reprompt,
         )?;
 
         after_server_write(&mut db, tokens)?;

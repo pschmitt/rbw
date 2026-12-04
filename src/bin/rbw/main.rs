@@ -1448,6 +1448,12 @@ enum Opt {
         uri: Vec<String>,
         #[arg(long, help = "Folder for the password entry")]
         folder: Option<String>,
+        #[arg(
+            long,
+            help = "Ask for the master password before the entry is used \
+                (master password reprompt)"
+        )]
+        reprompt: bool,
         #[arg(long, help = "Add via YAML editor (structured mode)")]
         yaml: bool,
         #[arg(long, help = "Add via JSON editor (structured mode)")]
@@ -1530,6 +1536,18 @@ enum Opt {
         yaml: bool,
         #[arg(long, help = "Edit as JSON (structured mode)")]
         json: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["no_reprompt", "field", "from_file"],
+            help = "Turn master password reprompt on for the entry"
+        )]
+        reprompt: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["field", "from_file"],
+            help = "Turn master password reprompt off for the entry"
+        )]
+        no_reprompt: bool,
         #[arg(
             short,
             long,
@@ -5442,6 +5460,7 @@ fn main() {
             user,
             uri,
             folder,
+            reprompt,
             json,
             yaml,
             generate,
@@ -5474,6 +5493,7 @@ fn main() {
                 len,
                 ty,
                 secure_note,
+                reprompt,
                 from_file.as_deref(),
                 from_file_passphrase.as_deref(),
             )
@@ -5531,6 +5551,8 @@ fn main() {
             find_args,
             json,
             yaml,
+            reprompt,
+            no_reprompt,
             field: None,
             patch,
             from_file,
@@ -5546,6 +5568,13 @@ fn main() {
             yaml,
             patch,
             find_args.exact,
+            if reprompt {
+                Some(true)
+            } else if no_reprompt {
+                Some(false)
+            } else {
+                None
+            },
             from_file.as_deref(),
             from_file_passphrase.as_deref(),
         ),
