@@ -287,6 +287,14 @@ div.switch-row { cursor:default; }
 .editor-secret button.icon:hover { color:var(--text); background:var(--raised); }
 .editor-secret .svg-icon { width:18px; height:18px; }
 .editor-secret:focus-within { outline:2px solid var(--accent); }
+.editor-secret textarea { min-width:0; flex:1; margin:0!important; border:0!important; outline:0!important; box-shadow:none!important; background:transparent!important; }
+/* A textarea has no password type: this hides its text until the eye is pressed. */
+textarea.is-masked { -webkit-text-security:disc; text-security:disc; }
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+.custom-linked { margin:0; padding:6px 2px; color:var(--muted); }
+.custom-bool-label { display:flex; flex-direction:column; align-items:flex-start; }
+.protected-icon { display:inline-flex; margin-left:4px; color:var(--muted); vertical-align:-2px; }
+.protected-icon .svg-icon { width:13px; height:13px; }
 .editor-secret input:focus-visible { outline:none; }
 .totp-code { flex:1; font:600 26px/1.5 ui-monospace,monospace; letter-spacing:2px; color:var(--accent); }
 .totp-progress { height:4px; margin-top:6px; overflow:hidden; border-radius:2px; background:var(--line); }

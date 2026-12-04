@@ -26,7 +26,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.replaceChildren(ic
 const schema = {
   login: ["username", "password", "totp"],
   card: cardFieldOrder,
-  identity: ["title", "first_name", "middle_name", "last_name", "address1", "address2", "address3", "city", "state", "postal_code", "country", "phone", "email", "username", "ssn", "license_number", "passport_number", "company"],
+  identity: ["title", "first_name", "middle_name", "last_name", "company", "address1", "address2", "address3", "city", "state", "postal_code", "country", "phone", "email", "username", "ssn", "license_number", "passport_number"],
   secure_note: [], ssh_key: ["public_key", "fingerprint", "private_key"],
 };
 const secret = name => ["password", "totp", "code", "number", "ssn", "license_number", "passport_number", "private_key"].includes(name);
@@ -87,6 +87,12 @@ async function request(action, values = {}) {
 // open until it is used or dismissed. The detail is the native host's sanitized
 // technical reason; it is shown behind a "Details" disclosure and only when it
 // adds something to the text.
+// The two live regions are always rendered; setting their text announces it
+// (cleared first, so the same text twice is read twice). The banner itself is silent.
+function announce(text, error) {
+  $("live-polite").textContent = ""; $("live-alert").textContent = "";
+  if (text) setTimeout(() => { $(error ? "live-alert" : "live-polite").textContent = text; }, 60);
+}
 function message(text, error = false, action = null, detail = "") {
   clearTimeout(notificationTimer);
   if (!error && /^(Working|Unlocking|Waiting for rbw|Checking vault locally|Loading Sends|Uploading)/.test(text)) return;
@@ -103,7 +109,7 @@ function message(text, error = false, action = null, detail = "") {
   $("message-action").hidden = !action; $("message-action").textContent = action?.label || "";
   $("message-action").onclick = action ? () => { message(""); attempt(action.run); } : null;
   notification.classList.toggle("is-error", error);
-  notification.setAttribute("role", error ? "alert" : "status");
+  announce(text, error);
   clearTimeout(notificationLeaving); notification.classList.remove("is-leaving");
   if (!text) { hideNotification(); return; }
   const appearing = notification.hidden;
@@ -212,7 +218,7 @@ function show(page) {
   $("back").hidden = !subpage;
   $("account-toggle").classList.toggle("is-subpage", subpage);
   $("account-toggle").setAttribute("aria-label", subpage ? "Back" : "Account menu");
-  $("account-toggle").title = `${subpage ? "Back" : "Account menu"} · Double-click to open in a window`;
+  $("account-toggle").title = subpage ? "Back" : "Account menu · Double-click to open in a window";
   $("unlock-panel").hidden = unlocked || !["locked", "approval"].includes(page);
   for (const id of ["vault", "generator", "send", "send-editor", "health", "settings", "detail", "editor", "approval", "locked", "diagnostic"]) $(id).hidden = id !== page;
   $("title").textContent = ({ vault: "Vault", generator: "Generator", health: "Vault health", settings: "Settings", send: "Send", "send-editor": "Edit Send", detail: "Item", editor: currentItem ? "Edit item" : "New item", approval: "Passkey request", locked: "Vault", diagnostic: "Connection problem" })[page];
@@ -261,7 +267,7 @@ api?.storage?.onChanged?.addListener((changes, area) => {
   applyTheme(preference.theme); applyTabs();
 });
 function clearVault() {
-  vaultListed = false; stopTotp(); sendCount = 0; document.documentElement.removeAttribute("data-send-empty"); healthState = "idle"; ++healthRun;
+  facetsGeneration++; vaultListed = false; stopTotp(); sendCount = 0; document.documentElement.removeAttribute("data-send-empty"); healthState = "idle"; ++healthRun;
   faviconObserver.disconnect();
   ++epoch; currentItem = null; currentDetail = null;
   for (const id of ["items", "suggestions", "detail-content", "edit-fields", "custom-fields", "edit-attachments", "edit-collections", "audit-results", "approval-items", "send-items"]) $(id).replaceChildren();
@@ -278,6 +284,7 @@ const filterInput = { view: "view", account: "account-filter", collection: "coll
 const filterTitle = { view: "View", account: "Account", collection: "Collection", folder: "Folder", kind: "Type" };
 const filterDefaults = { view: "home", account: "", collection: "", folder: "", kind: "" };
 let facets = { folders: [], collections: [] }; // folders: {name, accounts}; collections: {id, name, account}
+let facetsKey = "", facetsGeneration = 0; // facets are fetched again only when the account scope, type or view change, or after a sync, unlock or lock
 let openMenu = null;
 const several = () => accountNames.length > 1;
 // Entries of a chip's menu: {value, label, group, color, dots, indent}.
@@ -321,7 +328,8 @@ function syncChips() {
     const filter = chip.dataset.filter, value = $(filterInput[filter]).value, set = value !== filterDefaults[filter];
     chip.querySelector(".chip-text").textContent = filterLabel(filter);
     if (filter === "view" && chip.dataset.icon !== value) { chip.dataset.icon = value; chip.firstElementChild.replaceWith(icon(VIEW_ICONS[value] || "star")); }
-    chip.classList.toggle("is-set", filter === "view" ? value !== "vault" : set); // any view but "All items" narrows the list if (set && filter !== "view") active++;
+    chip.classList.toggle("is-set", filter === "view" ? value !== "vault" : set); // any view but "All items" narrows the list
+    if (set && filter !== "view") active++;
     const account = filter === "account" ? value : filter === "collection" ? facets.collections.find(c => c.id === value)?.account : null;
     if (set && account && several()) { chip.style.setProperty("--account-color", colorOf(account)); chip.classList.add("has-account"); }
     else { chip.style.removeProperty("--account-color"); chip.classList.remove("has-account"); }
@@ -373,7 +381,11 @@ async function loadFacets(result) {
     facets = { folders: result.folders.map(name => ({ name, accounts: [] })), collections: result.collections };
     return;
   }
-  const base = { query: $("query").value, kind: $("kind").value, view: ({ home: "vault", vault: "all" })[$("view").value] || $("view").value };
+  // The search words are left out of the key and the request: typing must not
+  // cost one search per account per keystroke, and a folder stays on offer.
+  const base = { kind: $("kind").value, view: ({ home: "vault", vault: "all" })[$("view").value] || $("view").value };
+  const key = JSON.stringify([facetsGeneration, accounts, base]);
+  if (key === facetsKey) return;
   const parts = await Promise.all(accounts.map(account => request("search", { ...base, account }).then(r => [account, r], () => null)));
   const folders = new Map(), collections = [];
   for (const part of parts) {
@@ -382,6 +394,7 @@ async function loadFacets(result) {
     for (const c of part[1].collections) collections.push({ ...c, account: part[0] });
   }
   facets = { folders: [...folders].map(([name, accounts]) => ({ name, accounts })), collections };
+  facetsKey = parts.every(Boolean) ? key : ""; // a failed account is retried
 }
 // A folder or collection the other filters leave out is dropped.
 function validFilters() {
@@ -392,7 +405,10 @@ function validFilters() {
 }
 // With several accounts the empty value means "All accounts" (the default);
 // with one, the account is always named.
+const lockSignature = states => JSON.stringify((states || []).map(state => [state.name, Boolean(state.unlocked)]));
+let accountLockSignature = "";
 function renderAccounts(accounts, primary, chosen, states = [], cliColors = {}) {
+  accountLockSignature = lockSignature(states);
   cliAccountColors = cliColors || {}; primaryAccount = primary || "";
   allAccounts = accounts.slice(); // every configured account: default colors go by this list
   // Only the accounts picked in the settings (if any) are on offer.
@@ -659,7 +675,7 @@ function renderSearch(result) {
     } else empty.append(element("p", "No items found."));
     $("items").append(empty);
   }
-  $("count").textContent = result.total > result.limit ? `${result.limit} of ${result.total} items. Narrow your search to see more.` : `${result.total} items`;
+  $("count").textContent = result.total > result.limit ? `${result.limit} of ${result.total} items. Narrow your search to see more.` : `${result.total} ${result.total === 1 ? "item" : "items"}`;
 
 }
 const faviconObserver = new IntersectionObserver(entries => {
@@ -687,7 +703,11 @@ function updateItemSelection() {
   for (const row of $("items").querySelectorAll("article[data-selection-key]")) {
     const selected = selectedItems.has(row.dataset.selectionKey);
     row.classList.toggle("is-selected", selected);
-    row.querySelector(".item-main")?.setAttribute("aria-pressed", String(selected));
+    // The row opens the item, so it is no toggle: the state is part of its name.
+    const main = row.querySelector(".item-main");
+    let state = main?.querySelector(".sr-only.item-selected-state");
+    if (main && selected && !state) { state = element("span", ", selected", "sr-only item-selected-state"); main.append(state); }
+    else if (state && !selected) state.remove();
   }
 }
 function clearItemSelection() { selectedItems.clear(); selectionAnchor = null; updateItemSelection(); }
@@ -771,6 +791,8 @@ function itemRow(item, from) {
   const title = element("div", null, "item-title");
   if (item.favorite) { const star = icon("star"); star.classList.add("favorite-icon"); title.append(star); }
   title.append(highlighted("strong", item.name, item.nameRanges));
+  // Master password re-prompt: viewing or filling this item asks for the master password.
+  if (item.protected) { const badge = element("span", null, "protected-icon"); badge.title = "Asks for the master password"; const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", ", asks for the master password", "sr-only")); title.append(badge); }
   // Archived and trashed items can show up beside live ones (search, the trash view).
   const status = item.deleted ? ["Trash", "trash"] : item.archived ? ["Archived", "archive"] : null;
   if (status) {
@@ -908,14 +930,19 @@ function uriIcon(uri, row, stillCurrent) {
     image.onload = () => placeholder.replaceWith(image); // a broken image keeps the globe
   }).catch(() => {});
 }
+let fieldLabelCount = 0;
 function detailField(label, value, item, field, hidden = false, isUrl = false) {
-  const section = element("div", null, "field"); section.append(element("span", label));
+  const section = element("div", null, "field"), labelId = `field-label-${++fieldLabelCount}`;
+  const labelText = element("span", label); labelText.id = labelId; section.append(labelText);
+  section.setAttribute("role", "group"); section.setAttribute("aria-labelledby", labelId);
   const row = element("div", null, "field-value");
   let input, textDisplay;
+  // A focusable text block is a read-only textbox named by the label (an aria-label on a plain div is ignored).
+  const textBlock = text => { const block = element("div", text, "field-text-wrapped"); block.tabIndex = 0; block.setAttribute("role", "textbox"); block.setAttribute("aria-readonly", "true"); block.setAttribute("aria-multiline", "true"); block.setAttribute("aria-labelledby", labelId); return block; };
   if (hidden) {
-    input = element("input"); input.readOnly = true; input.value = value; input.type = "password"; input.setAttribute("aria-label", label); row.append(input);
+    input = element("input"); input.readOnly = true; input.value = value; input.type = "password"; input.setAttribute("aria-labelledby", labelId); row.append(input);
   } else {
-    textDisplay = element("div", value, "field-text-wrapped"); textDisplay.setAttribute("aria-label", label); textDisplay.tabIndex = 0; row.append(textDisplay);
+    textDisplay = textBlock(value); row.append(textDisplay);
   }
   const actions = element("div", null, "field-actions");
   if (hidden) {
@@ -925,7 +952,7 @@ function detailField(label, value, item, field, hidden = false, isUrl = false) {
       if (revealed) {
         showBtn.replaceChildren(icon("eye-off")); showBtn.title = "Hide"; showBtn.setAttribute("aria-label", "Hide");
         if (input) input.hidden = true;
-        if (!textDisplay) { textDisplay = element("div", value, "field-text-wrapped"); textDisplay.tabIndex = 0; row.prepend(textDisplay); }
+        if (!textDisplay) { textDisplay = textBlock(value); row.prepend(textDisplay); }
         else textDisplay.hidden = false;
       } else {
         showBtn.replaceChildren(icon("eye")); showBtn.title = "Show"; showBtn.setAttribute("aria-label", "Show");
@@ -1003,8 +1030,8 @@ function totpField(item) {
 }
 function revealButton(input) {
   const toggle = actionButton("Show", "eye", () => {
-    const reveal = input.type === "password";
-    input.type = reveal ? "text" : "password";
+    const area = input.tagName === "TEXTAREA", reveal = area ? input.classList.contains("is-masked") : input.type === "password";
+    if (area) input.classList.toggle("is-masked", !reveal); else input.type = reveal ? "text" : "password";
     toggle.replaceChildren(icon(reveal ? "eye-off" : "eye"));
     toggle.title = reveal ? "Hide" : "Show"; toggle.setAttribute("aria-label", toggle.title); toggle.setAttribute("aria-pressed", String(reveal));
   }, "icon reveal-secret"); toggle.setAttribute("aria-controls", input.id); toggle.setAttribute("aria-pressed", "false"); return toggle;
@@ -1119,6 +1146,7 @@ async function openDetail(item, trashed = false, from) {
     : customFields;
   for (const [i, field] of orderedCustomFields.entries()) {
     const sourceIndex = data.type === "card" ? field.originalIndex : i;
+    if (field.type === "linked") { content.append(detailField(field.name || "Custom field", field.linked ? `Linked to ${pretty(field.linked)}` : "Linked to the login's username or password", item, null)); continue; }
     content.append(detailField(field.name || "Custom field", field.value || "", item, copyable(`custom/${sourceIndex}`), field.type === "hidden"));
   }
   if (detail.attachments?.length) {
@@ -1134,7 +1162,7 @@ async function openDetail(item, trashed = false, from) {
   }
   if (detail.passkeys.length) content.append(element("h3", detail.passkeys.length === 1 ? "Passkey" : `Passkeys · ${detail.passkeys.length}`));
   for (const passkey of detail.passkeys) content.append(passkeyCard(passkey, () => current === epoch && currentItem === item));
-  if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", `Password history · ${detail.history.length}`), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(entry.last_used_date, entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
+  if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", `Password history · ${detail.history.length}`), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(formatDate(entry.last_used_date), entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
   if (detail.revision) {
     const updated = element("p", null, "detail-updated"); updated.title = formatDate(detail.revision);
     updated.append(icon("clock"), element("span", `Last updated ${relativeAge(detail.revision)}`));
@@ -1230,7 +1258,8 @@ function renderEditFields(data = {}) {
     const label = element("label", type === "card" ? cardFieldLabels[name] || pretty(name) : name === "totp" ? "TOTP" : pretty(name)); const input = element(name === "private_key" || name === "public_key" ? "textarea" : "input");
     input.id = `field-${name}`; input.value = data[name] || ""; input.autocomplete = "off"; input.spellcheck = false;
     if (input.tagName === "INPUT") input.type = secret(name) ? "password" : "text";
-    if (input.type === "password") {
+    else if (secret(name)) input.classList.add("is-masked"); // a textarea has no password type: CSS hides the text
+    if (input.type === "password" || input.classList.contains("is-masked")) {
       const row = element("div", null, "editor-secret"); row.append(input);
       if (name === "password") {
         const generate = actionButton("Generate password", "generator", async () => {
@@ -1334,29 +1363,46 @@ function addCustom(field = {}) {
   header.append(nameLabel, removeBtn);
 
   const body = element("div", null, "custom-card-body");
+  // A linked field only points at the login's username or password. It is
+  // never created here, and an existing one goes back to the host untouched
+  // (`linked`); a host that omits `linked` must not get one saved as a copy.
+  if (field.type === "linked") {
+    card.dataset.linked = field.linked || "";
+    body.append(element("p", field.linked ? `Linked to ${pretty(field.linked)}` : "Linked field (this rbw host does not say to which; it cannot be saved)", "custom-linked"));
+    card.append(header, body); $("custom-fields").append(card); return;
+  }
   const valueLabel = element("label", null, "custom-value-label");
   valueLabel.append(element("span", "Value", "custom-mini-label"));
   const value = element("input", null, "custom-value-input");
   value.placeholder = "Value";
-  value.value = field.value || "";
+  value.value = field.type === "boolean" ? "" : field.value || "";
   value.type = field.type === "hidden" ? "password" : "text";
   value.setAttribute("aria-label", "Custom field value");
   value.id = `custom-secret-${crypto.randomUUID()}`;
   const valueRow = element("div", null, "editor-secret"); const reveal = revealButton(value); reveal.hidden = field.type !== "hidden";
   valueRow.append(value, reveal); valueLabel.append(valueRow);
+  // A boolean is a checkbox, stored as "true" or "false".
+  const check = element("input", null, "custom-bool-input"); check.type = "checkbox"; check.checked = field.value === "true"; check.setAttribute("aria-label", "Custom field value");
+  const checkLabel = element("label", null, "custom-value-label custom-bool-label"); checkLabel.append(element("span", "Value", "custom-mini-label"), check);
+  const showValue = kind => { valueLabel.hidden = kind === "boolean"; checkLabel.hidden = kind !== "boolean"; };
+  showValue(field.type);
 
   const typeLabel = element("label", null, "custom-type-label");
   typeLabel.append(element("span", "Type", "custom-mini-label"));
   const type = element("select", null, "custom-type-select");
-  for (const kind of ["text", "hidden", "boolean", "linked"]) {
+  for (const kind of ["text", "hidden", "boolean"]) {
     type.append(new Option(kind.charAt(0).toUpperCase() + kind.slice(1), kind));
   }
   type.value = field.type || "text";
   type.setAttribute("aria-label", "Custom field type");
-  type.onchange = () => { value.type = type.value === "hidden" ? "password" : "text"; reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = "Show"; reveal.setAttribute("aria-label", "Show"); reveal.setAttribute("aria-pressed", "false"); };
+  type.onchange = () => {
+    if (type.value === "boolean") check.checked = value.value === "true";
+    value.type = type.value === "hidden" ? "password" : "text"; reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = "Show"; reveal.setAttribute("aria-label", "Show"); reveal.setAttribute("aria-pressed", "false");
+    showValue(type.value);
+  };
   typeLabel.append(type);
 
-  body.append(valueLabel, typeLabel);
+  body.append(valueLabel, checkLabel, typeLabel);
   card.append(header, body);
   $("custom-fields").append(card);
 }
@@ -1484,11 +1530,12 @@ function editorCipher() {
   const type = $("edit-type").value; const data = { type };
   for (const name of schema[type]) data[name] = $(`field-${name}`).value || null;
   if (type === "login") data.uris = [...$("edit-uris").children].map(row => ({ uri: row.querySelector(".uri-input").value.trim(), match_type: row.querySelector(".uri-match").value || undefined })).filter(uri => uri.uri);
-  const fields = [...$("custom-fields").children].map(card => ({
-    name: card.querySelector(".custom-name-input")?.value || "",
-    value: card.querySelector(".custom-value-input")?.value || "",
-    type: card.querySelector(".custom-type-select")?.value || "text"
-  }));
+  const fields = [...$("custom-fields").children].map(card => {
+    const name = card.querySelector(".custom-name-input")?.value || "";
+    if (card.dataset.linked !== undefined) return { name, value: "", type: "linked", linked: card.dataset.linked || undefined };
+    const type = card.querySelector(".custom-type-select")?.value || "text";
+    return { name, value: type === "boolean" ? String(card.querySelector(".custom-bool-input")?.checked === true) : card.querySelector(".custom-value-input")?.value || "", type };
+  });
   return { name: $("edit-name").value, folder: editFolder(), notes: $("edit-notes").value || null, data, fields };
 }
 function editorDraft() { return { account: $("edit-account-row").hidden ? null : $("edit-account").value, item: currentItem, revision: editRevision, cipher: editorCipher(), removePasskeys: [...removedPasskeys], noAutofill: $("edit-no-autofill").checked }; }
@@ -1544,13 +1591,28 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
   setEditSaving(true);
   try {
     const cipher = editorCipher(), type = cipher.data.type;
+    // Saving would drop the link and keep a plain empty field.
+    if (cipher.fields.some(field => field.type === "linked" && !field.linked)) throw new Error("This item has a linked custom field that this rbw host cannot round-trip. Update rbw, then edit the item.");
     const collections = currentItem ? editedCollections() : null, before = currentDetail?.collection_ids || [];
     await request("save", { item: currentItem, revision: editRevision, cipher, remove_passkeys: [...removedPasskeys], ...(!currentItem && !$("edit-account-row").hidden ? { account: $("edit-account").value } : {}) });
-    if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) await request("set_collections", { item: currentItem, collections });
+    // The item itself is saved by now. If a later step fails, the item's
+    // revision has moved on: take the new one, or the next Save would claim
+    // the item changed, and say what was and was not saved.
+    const failed = [];
+    if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) {
+      try { await request("set_collections", { item: currentItem, collections }); } catch (error) { failed.push(["collections", error]); }
+    }
     if (currentItem && ["login", "card", "identity"].includes(type)) {
       const excluded = new Set(Array.isArray(preference.autofillExcludedItems) ? preference.autofillExcludedItems : []);
       if ($("edit-no-autofill").checked) excluded.add(currentItem); else excluded.delete(currentItem);
-      if (excluded.size !== (preference.autofillExcludedItems || []).length) preference = await request("set_preferences", { preferences: { autofillExcludedItems: [...excluded] } });
+      if (excluded.size !== (preference.autofillExcludedItems || []).length) {
+        try { preference = await request("set_preferences", { preferences: { autofillExcludedItems: [...excluded] } }); } catch (error) { failed.push(["the autofill exclusion", error]); }
+      }
+    }
+    if (failed.length) {
+      if (currentItem) { try { const saved = await request("detail", { item: currentItem }); currentDetail = saved; editRevision = saved.revision; } catch (_) { /* the next Save reports it */ } }
+      const [what, error] = failed[0];
+      throw new Error(`The item was saved, but ${what} could not be updated: ${error?.message || error}. Fix it and save again.`, { cause: error });
     }
     message("Saved and synchronized."); await refresh();
   } finally { setEditSaving(false); }
@@ -1744,11 +1806,14 @@ $("header-sync").onclick = () => attempt(async () => {
 let accountMenuTimer;
 $("account-toggle").onclick = event => {
   clearTimeout(accountMenuTimer);
-  const toggle = () => { if (!$("back").hidden) attempt(navigateBack); else $("account-menu").hidden = !$("account-menu").hidden; };
+  // As Back it acts at once (no wait for a double click, which then does nothing).
+  if (!$("back").hidden) { if (event.detail <= 1) attempt(navigateBack); return; }
+  const toggle = () => { $("account-menu").hidden = !$("account-menu").hidden; };
   if (event.detail === 0) toggle();
   else if (event.detail === 1) accountMenuTimer = setTimeout(toggle, 250);
 };
 $("account-toggle").ondblclick = () => {
+  if (!$("back").hidden) return;
   clearTimeout(accountMenuTimer); $("account-menu").hidden = true; remember();
   attempt(async () => {
     await api.windows.create({ url: api.runtime.getURL("popup.html?surface=window"), type: "popup", width: 460, height: 680 });
@@ -1787,7 +1852,12 @@ $("vault").addEventListener("keydown", event => {
 });
 $("query").oninput = () => { remember(); clearTimeout(timer); ++epoch; timer = setTimeout(() => attempt(search), 180); };
 for (const chip of document.querySelectorAll("#filters .chip")) chip.onclick = () => showMenu(chip);
-$("filters-clear").onclick = () => { for (const [id, value] of Object.entries({ view: "home", folder: "", collection: "", kind: "" })) $(id).value = value; syncChips(); remember(); attempt(search); };
+$("filters-clear").onclick = () => {
+  for (const [id, value] of Object.entries({ view: "home", folder: "", collection: "", kind: "" })) $(id).value = value;
+  // With several accounts "All accounts" is the default; picking it reloads the list itself.
+  if (several() && $("account-filter").value) { $("account-filter").value = ""; $("account").value = ""; syncChips(); remember(); $("account").onchange(); return; }
+  syncChips(); remember(); attempt(search);
+};
 document.addEventListener("pointerdown", event => { if (openMenu && !openMenu.menu.contains(event.target) && !openMenu.chip.contains(event.target)) closeMenu(); });
 document.addEventListener("keydown", event => {
   if (!openMenu) return;
@@ -1838,7 +1908,7 @@ async function autofillAndSave(item, knownDetail = null) {
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Open an HTTP or HTTPS page first.");
   const detail = knownDetail || await request("detail", { item });
   const data = detail.cipher.data, uris = data.uris || [];
-  const known = uris.some(entry => { try { return new URL(entry.uri).hostname === url.hostname; } catch (_) { return false; } });
+  const known = uris.some(entry => webUrl(entry.uri)?.hostname === url.hostname); // a scheme-less "example.com" counts too
   if (!known) await request("save", { item, revision: detail.revision, cipher: { ...detail.cipher, data: { ...data, uris: [...uris, { uri: `${url.origin}${url.pathname}` }] } } });
   const n = await request("fill", { item, type: data.type });
   message(known ? `Filled ${n} fields` : `Added ${url.hostname}; filled ${n} fields`);
@@ -1901,6 +1971,18 @@ for (const el of document.querySelectorAll("#title-dropdown button")) el.onclick
 $("title-summary").onclick = event => {
   if ($("title-menu").classList.contains("is-disabled")) event.preventDefault();
 };
+// Menu keys: ArrowDown/Up on the title opens it, the arrows, Home and End move
+// between the views, Escape closes it and returns to the title.
+$("title-summary").setAttribute("aria-haspopup", "menu");
+$("title-menu").addEventListener("keydown", event => {
+  const views = [...document.querySelectorAll("#title-dropdown button")].filter(view => !view.hidden), from = views.indexOf(document.activeElement);
+  if (event.key === "Escape" && $("title-menu").open) { event.preventDefault(); $("title-menu").open = false; $("title-summary").focus(); return; }
+  const next = event.key === "Home" ? 0 : event.key === "End" ? views.length - 1 : event.key === "ArrowDown" ? from + 1 : event.key === "ArrowUp" ? from - 1 : null;
+  if (next === null || $("title-menu").classList.contains("is-disabled")) return;
+  event.preventDefault();
+  if (!$("title-menu").open) { $("title-menu").open = true; (views.find(view => view.classList.contains("selected")) || views[0])?.focus(); return; }
+  views[(next + views.length) % views.length]?.focus();
+});
 document.addEventListener("click", event => {
   if (!event.target.closest("#title-menu")) $("title-menu").open = false;
   for (const m of document.querySelectorAll("details.menu[open]")) {
@@ -1960,9 +2042,25 @@ function generatorLength() {
   const length = Number(generator.lengths[generator.type]);
   return Number.isInteger(length) ? Math.min(spec.max, Math.max(spec.min, length)) : spec.initial;
 }
+// Radio groups: only the checked radio is in the tab order, the arrow keys
+// move between them (and select, as native radios do), Home and End jump.
+function syncRadios(group) {
+  const radios = [...group.querySelectorAll('[role="radio"]')];
+  const stop = radios.find(radio => radio.getAttribute("aria-checked") === "true" && !radio.disabled) || radios.find(radio => !radio.disabled);
+  for (const radio of radios) radio.tabIndex = radio === stop ? 0 : -1;
+}
+for (const id of ["gen-type", "send-type", "send-days-chips"]) $(id).addEventListener("keydown", event => {
+  const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+  const radios = [...$(id).querySelectorAll('[role="radio"]')].filter(radio => !radio.disabled), from = radios.indexOf(event.target);
+  if (from < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  const next = event.key === "Home" ? 0 : event.key === "End" ? radios.length - 1 : keys[event.key] ? (from + keys[event.key] + radios.length) % radios.length : -1;
+  if (next < 0) return;
+  event.preventDefault(); radios[next].focus(); radios[next].click();
+});
 function renderGeneratorControls() {
   const spec = GENERATOR_TYPES[generator.type]; const length = generatorLength();
   for (const option of $("gen-type").querySelectorAll("button")) option.setAttribute("aria-checked", String(option.dataset.type === generator.type));
+  syncRadios($("gen-type"));
   Object.assign($("length"), { min: spec.min, max: spec.max, value: length });
   $("length").style.setProperty("--fill", `${(length - spec.min) / (spec.max - spec.min) * 100}%`);
   $("gen-length-label").textContent = spec.label; $("gen-length-value").textContent = length;
@@ -2081,7 +2179,14 @@ setInterval(() => attempt(async () => {
   }
   const status = await request("status");
   if (!unlocked && status.unlocked) { await refresh(); message("Vault unlocked."); return; }
-  if (unlocked && !status.unlocked) { unlocked = false; clearVault(); show("locked"); message("Vault locked by rbw-agent."); }
+  // refresh() redraws the lock state (buttons, fingerprint, account rows) from
+  // the status; it sets `unlocked`, so this cannot fire twice for one change.
+  if (unlocked && !status.unlocked) { await refresh(status); message("Vault locked by rbw-agent."); return; }
+  // One account locked (or unlocked) elsewhere while the others stay as they were.
+  if (unlocked && status.unlocked && lockSignature(status.accountStates) !== accountLockSignature) {
+    const locked = (status.accountStates || []).filter(state => !state.unlocked && accountStates.some(known => known.name === state.name && known.unlocked)).map(state => state.name);
+    await refresh(status); if (locked.length) message(`${locked.join(", ")} locked by rbw-agent.`);
+  }
 }), 3000);
 attempt(async () => {
   loading(true);
@@ -2191,11 +2296,13 @@ async function listSends() {
 function setSendType(type) {
   sendType = type;
   for (const option of $("send-type").querySelectorAll("button")) option.setAttribute("aria-checked", String(option.dataset.type === type));
+  syncRadios($("send-type"));
   $("send-text-field").hidden = type !== "text"; $("send-file-field").hidden = type !== "file";
 }
 function setSendDays(days) {
   $("send-days").value = days;
   for (const chip of $("send-days-chips").children) chip.setAttribute("aria-checked", String(Number(chip.dataset.days) === days));
+  syncRadios($("send-days-chips"));
 }
 function renderSendFile() {
   const file = $("send-file").files[0]; const locked = $("send-file").disabled;

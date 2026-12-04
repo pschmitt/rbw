@@ -7,6 +7,7 @@ const pending = new Map();
 const offers = new Map();
 // Items the user filled by hand into a page none of their URIs match, per tab: when that sign-in goes through, offer to add the page to the item.
 const manualFills = new Map();
+const loginSteps = new Map(); // tab -> { origin, username, at }: the username of a sign-in's first step
 // The login last filled (or submitted) in each tab. It outlives navigation
 // for a while, so a later step of the same sign-in (the password page, the
 // 2FA code) uses that login rather than the first match.
@@ -891,32 +892,41 @@ async function pageMessage(message, sender, respond) {
     queue = operation.catch(() => {});
     return respond({ result: await operation });
   }
+  if (message.action === "login_step") {
+    // The user submitted a username on its own: remember it for the password step that follows.
+    if (!(prefs.savePrompts || prefs.autoFill) || typeof message.username !== "string" || !message.username || message.username.length > 1024) return respond({ result: false });
+    loginSteps.set(sender.tab.id, { origin: url.origin, username: message.username, at: Date.now() });
+    return respond({ result: true });
+  }
   if (message.action === "save_offer") {
     if ((await remoteAgent.connection()).mode === "remote") return respond({ result: false });
     if (!(prefs.savePrompts || prefs.autoFill) || typeof message.username !== "string" || typeof message.password !== "string" || message.password.length > 4096 || message.username.length > 1024) return respond({ result: false });
     if (!isSecureFillUrl(sender.url, prefs.allowHttpFill)) return respond({ result: false });
     const tabId = sender.tab.id;
+    // A sign-in in two steps: the password page names no user, the one before did (same origin, minutes, memory only).
+    const step = loginSteps.get(tabId); loginSteps.delete(tabId);
+    const username = message.username || (step && step.origin === url.origin && Date.now() - step.at < 300000 ? step.username : "");
     const manual = manualFills.get(tabId);
     if (manual) manualFills.delete(tabId);
     if (prefs.savePrompts && manual && manual.origin === url.origin && Date.now() - manual.at < 600000) {
       // The user filled this item by hand and the same credentials were submitted: suggest remembering the site.
       let stored = null;
       try { stored = await native({ action: "credential", account: manual.account, item: manual.item, url: sender.url, manual: true }); } catch (_) { /* Item gone. */ }
-      if (stored && stored.password === message.password && String(stored.username || "").trim().toLowerCase() === message.username.trim().toLowerCase()) {
+      if (stored && stored.password === message.password && String(stored.username || "").trim().toLowerCase() === username.trim().toLowerCase()) {
         const previous = offers.get(tabId); if (previous) clearTimeout(previous.timer);
-        const offer = { origin: url.origin, url: sender.url, username: message.username, password: null, addUri: { id: manual.item, account: manual.account, name: manual.name || "this login" }, update: null, timer: setTimeout(() => { offers.delete(tabId); badge(); api.tabs.sendMessage(tabId, { action: "rbw_save_offer_clear" }).catch(() => {}); }, 120000) };
+        const offer = { origin: url.origin, url: sender.url, username: username, password: null, addUri: { id: manual.item, account: manual.account, name: manual.name || "this login" }, update: null, timer: setTimeout(() => { offers.delete(tabId); badge(); api.tabs.sendMessage(tabId, { action: "rbw_save_offer_clear" }).catch(() => {}); }, 120000) };
         offers.set(tabId, offer);
         rememberFill(tabId, manual.account, manual.item);
         notifySaveOffer(tabId, offer).catch(() => {});
         badge(); return respond({ result: true });
       }
     }
-    const known = await classifySaveOffer(null, sender.url, message.username, message.password);
+    const known = await classifySaveOffer(null, sender.url, username, message.password);
     // Typed in by hand: the next steps of this sign-in follow that login too.
     if (known.item) rememberFill(tabId, null, known.item);
     if (known.saved || !prefs.savePrompts) return respond({ result: false });
-    const previous = offers.get(tabId); if (previous && (previous.origin !== url.origin || previous.username !== message.username)) rememberUnsaved(previous); else if (previous) clearTimeout(previous.timer);
-    const offer = { origin: url.origin, url: sender.url, username: message.username, password: message.password, update: known.update, timer: setTimeout(() => { rememberUnsaved(offers.get(tabId)); offers.delete(tabId); badge(); api.tabs.sendMessage(tabId, { action: "rbw_save_offer_clear" }).catch(() => {}); }, 120000) };
+    const previous = offers.get(tabId); if (previous && (previous.origin !== url.origin || previous.username !== username)) rememberUnsaved(previous); else if (previous) clearTimeout(previous.timer);
+    const offer = { origin: url.origin, url: sender.url, username: username, password: message.password, update: known.update, timer: setTimeout(() => { rememberUnsaved(offers.get(tabId)); offers.delete(tabId); badge(); api.tabs.sendMessage(tabId, { action: "rbw_save_offer_clear" }).catch(() => {}); }, 120000) };
     offers.set(tabId, offer);
     notifySaveOffer(tabId, offer).catch(() => {});
     badge(); return respond({ result: true });
@@ -1312,7 +1322,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
 
 api.tabs.onRemoved.addListener(tabId => {
   suggestionCounts.delete(tabId); badgeRequests.delete(tabId);
-  fillCycles.delete(tabId); popupNotices.delete(tabId); manualFills.delete(tabId);
+  fillCycles.delete(tabId); popupNotices.delete(tabId); manualFills.delete(tabId); loginSteps.delete(tabId);
   for (const [id, p] of pending) if (p.tabId === tabId) finish(id, { error: "Page closed." });
   closeTabInlineSessions(tabId);
   const offer = offers.get(tabId); if (offer) { rememberUnsaved(offer); offers.delete(tabId); badge(); }

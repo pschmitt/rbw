@@ -119,17 +119,83 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
       if (requests.delete(data.id)) window.postMessage({ channel: "rbw-passkey-response", id: data.id, fallback: true }, location.origin);
     });
   });
-  // Capture only user submitted forms. Nothing is written without approval;
-  // the background drops pages that are not secure for filling either.
+  // Capture only what the user does: a form submit, a click on a submit-like
+  // button or Enter in a field (single-page apps sign in with fetch and never
+  // submit a form). Every event must be trusted. Nothing is written without
+  // approval; the background drops pages that are not secure for filling
+  // either, and takes the origin from the sender, never from here.
+  // Inputs of a scope, open shadow roots included (document order within each root).
+  const deepInputs = scope => {
+    const found = [], queue = [scope]; let seen = 0;
+    while (queue.length && seen < 4000) {
+      const root = queue.shift();
+      found.push(...root.querySelectorAll("input"));
+      for (const el of root.querySelectorAll("*")) { seen++; if (el.shadowRoot) queue.push(el.shadowRoot); }
+    }
+    return found;
+  };
+  const tokens = el => el.autocomplete.toLowerCase().split(/\s+/);
+  // Search boxes, one-time codes and captchas are never the user name.
+  const notUsername = el => el.type === "search" || el.getAttribute("role") === "searchbox" || el.closest?.('[role="search"]') ||
+    tokens(el).includes("one-time-code") || /search|query|captcha|otp|2fa|verification/i.test(`${el.name} ${el.id} ${el.getAttribute("aria-label") || ""} ${el.placeholder}`);
+  // Which field names the account: autocomplete says so, then an email field,
+  // then the text field right before the password (or the first one).
+  const pickUsername = (inputs, before = Infinity) => {
+    const candidates = inputs.filter(el => ["text", "email", "tel"].includes(el.type) && !el.disabled && el.value.trim() && el.getClientRects().length && !notUsername(el));
+    const strong = candidates.find(el => tokens(el).some(t => t === "username" || t === "email")) || candidates.find(el => el.type === "email");
+    if (strong) return { value: strong.value.trim(), sure: true };
+    const preceding = candidates.filter(el => inputs.indexOf(el) < before).pop() || candidates[0];
+    return preceding ? { value: preceding.value.trim(), sure: false } : null;
+  };
+  const capture = scope => {
+    const inputs = deepInputs(scope);
+    const fields = inputs.filter(el => el.type === "password" && el.value && !el.disabled);
+    if (fields.length > 3) return null;
+    if (!fields.length) {
+      // A step without a password: remember who is signing in for the next one.
+      const named = pickUsername(inputs);
+      if (named?.sure && named.value.length <= 1024) api.runtime.sendMessage({ action: "login_step", username: named.value }).catch(() => {});
+      return null;
+    }
+    const password = fields.find(el => el.autocomplete === "new-password")?.value || fields[0].value;
+    const username = pickUsername(inputs, inputs.indexOf(fields[0]))?.value || "";
+    return password.length > 4096 || username.length > 1024 ? null : { username, password };
+  };
+  // The same sign-in is reported once: a click, its Enter and its form submit all arrive.
+  let lastOffer = { key: "", at: 0 };
+  const offer = scope => {
+    const found = capture(scope);
+    if (!found) return;
+    const key = JSON.stringify([found.username, found.password]);
+    if (key === lastOffer.key && Date.now() - lastOffer.at < 5000) return;
+    lastOffer = { key, at: Date.now() };
+    api.runtime.sendMessage({ action: "save_offer", ...found }).catch(() => {});
+  };
+  // The form of the event, else the closest ancestor that holds a password field.
+  const scopeOf = event => {
+    let depth = 0;
+    for (const node of event.composedPath()) {
+      if (!(node instanceof Element)) continue;
+      if (node instanceof HTMLFormElement) return node;
+      if (depth++ < 10 && node !== document.documentElement && deepInputs(node).some(el => el.type === "password")) return node;
+    }
+    return document;
+  };
   document.addEventListener("submit", event => {
     if (!event.isTrusted || !(event.target instanceof HTMLFormElement)) return;
-    const form = event.target;
-    const fields = [...form.querySelectorAll('input[type="password"]')].filter(el => el.value && !el.disabled);
-    if (!fields.length || fields.length > 3) return;
-    const password = fields.find(el => el.autocomplete === "new-password")?.value || fields[0].value;
-    const username = form.querySelector('input[autocomplete="username"],input[type="email"],input[type="text"]')?.value || "";
-    if (password.length > 4096 || username.length > 1024) return;
-    api.runtime.sendMessage({ action: "save_offer", username, password }).catch(() => {});
+    offer(event.target);
+  }, true);
+  const submitLike = el => el instanceof Element && (el.matches('input[type="submit"], input[type="image"], button[type="submit"]') ||
+    (el.matches("button:not([type]), [role=\"button\"]") && /sign.?in|log.?in|continue|next|submit|sign.?up|register|anmelden|weiter/i.test(el.textContent || el.getAttribute("aria-label") || "")));
+  document.addEventListener("click", event => {
+    if (!event.isTrusted || event.button !== 0) return;
+    const path = event.composedPath(), button = path.find(submitLike);
+    if (button) offer(scopeOf(event));
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (!event.isTrusted || event.key !== "Enter" || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    const field = event.composedPath()[0];
+    if (field instanceof HTMLInputElement && ["password", "text", "email", "tel"].includes(field.type)) offer(scopeOf(event));
   }, true);
 })();
 
