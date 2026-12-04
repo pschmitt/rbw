@@ -87,6 +87,7 @@ rest. On bitwarden.com, run `rbw register` first
 | [Unattended backups and mirrors](docs/auto.md) | `services.rbw` NixOS module and the `rbw-auto` container image |
 | [Injection](docs/inject.md) | `rbw inject` and `rbw run` |
 | [MCP server](docs/mcp.md) | `rbw mcp` for AI agents |
+| [Local REST API](docs/serve.md) | `rbw serve` for scripts |
 | [SSH agent](docs/ssh-agent.md) | Using vault SSH keys |
 | [Remote field API](docs/remote-api.md) | Authenticated, per-field access for remote clients |
 | [Home Assistant](docs/home-assistant.md) | Install the custom integration and use its async client API |

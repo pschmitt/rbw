@@ -16,6 +16,7 @@ mod import_bitwarden;
 mod mcp;
 mod osc52;
 mod passkey;
+mod send_receive;
 mod sends;
 mod sock;
 mod tui;
@@ -426,6 +427,8 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
             "attachment",
             "passkey",
             "send",
+            "folder",
+            "template",
         ],
     ),
     (
@@ -440,6 +443,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
             "mcp",
             "inject",
             "run",
+            "serve",
             "version",
             "purge",
             "purge-vault",
@@ -2106,6 +2110,90 @@ enum Opt {
         collection: Collection,
     },
 
+    #[command(about = "List, create, rename and delete folders")]
+    Folder {
+        #[command(subcommand)]
+        folder: FolderCmd,
+    },
+
+    #[command(
+        about = "Print the skeleton of an item for `add --json` / `edit --json`",
+        visible_alias = "get-template",
+        long_about = "Print the skeleton of an item for `add --json` / \
+            `edit --json`\n\n\
+            This is rbw's own editable format (snake_case keys, the folder \
+            by name, the item type in `data.type`), not the Bitwarden \
+            CLI's: fill it in and pipe it to `rbw add --json` (or \
+            `--yaml` with --yaml). The type names follow `bw get \
+            template`: item (a login), item.login, item.card, \
+            item.identity, item.securenote, item.sshkey, item.field, \
+            item.uri, folder."
+    )]
+    Template {
+        #[arg(value_enum, help = "Which template")]
+        kind: commands::TemplateKind,
+        #[arg(long, help = "Print YAML instead of JSON")]
+        yaml: bool,
+    },
+
+    #[command(
+        about = "Serve a local REST API over the vault, for scripts",
+        long_about = "Serve a local REST API over the vault, for scripts\n\n\
+            Listens on a unix socket (default, mode 0600) or, with --port, \
+            on a loopback TCP port. Every request needs the bearer token, \
+            which is generated at start into a 0600 file in the runtime \
+            directory (or read from --token-file). It works through the \
+            agent like any rbw command, so unlock the vault first; \
+            --redact keeps secrets out of every response. See \
+            docs/serve.md."
+    )]
+    Serve {
+        #[arg(
+            long,
+            value_name = "PATH",
+            conflicts_with_all = ["port", "hostname"],
+            help = "Unix socket to listen on [default: serve.sock in the \
+                runtime directory]"
+        )]
+        socket: Option<std::path::PathBuf>,
+        #[arg(
+            long,
+            value_name = "PORT",
+            help = "Listen on this TCP port instead of a unix socket"
+        )]
+        port: Option<u16>,
+        #[arg(
+            long,
+            value_name = "ADDRESS",
+            default_value = "127.0.0.1",
+            requires = "port",
+            help = "Address for --port (a loopback address unless \
+                --insecure-bind)"
+        )]
+        hostname: String,
+        #[arg(
+            long,
+            requires = "port",
+            help = "Allow --hostname to be a non-loopback address. The API \
+                is then reachable from the network, in plain HTTP"
+        )]
+        insecure_bind: bool,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "Read the bearer token from this file (mode 0600, at \
+                least 16 characters) instead of generating one"
+        )]
+        token_file: Option<std::path::PathBuf>,
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 60,
+            help = "Time limit for each request"
+        )]
+        timeout: u64,
+    },
+
     #[command(about = "Manage organizations")]
     Org {
         #[command(subcommand)]
@@ -2655,6 +2743,8 @@ impl Opt {
                 | Self::Unarchive { .. }
                 | Self::Restore { .. }
                 | Self::Collection { .. }
+                | Self::Folder { .. }
+                | Self::Serve { .. }
                 | Self::Org { .. }
                 | Self::History { .. }
                 | Self::Audit { .. }
@@ -2725,6 +2815,11 @@ impl Opt {
             Self::Collection { collection } => {
                 format!("collection {}", collection.subcommand_name())
             }
+            Self::Folder { folder } => {
+                format!("folder {}", folder.subcommand_name())
+            }
+            Self::Template { .. } => "template".to_string(),
+            Self::Serve { .. } => "serve".to_string(),
             Self::Org { org } => format!("org {}", org.subcommand_name()),
             Self::History { .. } => "history".to_string(),
             Self::Audit { .. } => "audit".to_string(),
@@ -3636,6 +3731,56 @@ impl Attachment {
 #[derive(Debug, clap::Parser)]
 enum SendCmd {
     #[command(
+        about = "Open someone else's Send by its URL (no login needed)",
+        long_about = "Open someone else's Send by its URL\n\n\
+            Works without an account, a login or an unlocked vault: the \
+            Send is fetched from the server in the URL and decrypted with \
+            the key in the URL's fragment. Text is printed; a file is saved \
+            under its own name in the current directory, or to --output \
+            (`-` for standard output)."
+    )]
+    Receive {
+        #[arg(help = "The Send's URL (https://vault.example/#/send/ID/KEY)")]
+        url: String,
+        #[arg(
+            short = 'p',
+            long,
+            conflicts_with = "password_file",
+            help = "The Send's password (visible in the process list; \
+                prefer --password-file or $RBW_SEND_PASSWORD)"
+        )]
+        password: Option<String>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "Read the Send's password from this file"
+        )]
+        password_file: Option<std::path::PathBuf>,
+        #[arg(
+            short = 'o',
+            long,
+            value_name = "FILE",
+            help = "Write the content here (`-` for standard output)"
+        )]
+        output: Option<std::path::PathBuf>,
+        #[arg(long, help = "Overwrite --output (or the file) if it exists")]
+        force: bool,
+        #[arg(
+            long,
+            visible_alias = "json",
+            help = "Print a JSON description (and the text of a text Send) \
+                instead of the bare content"
+        )]
+        raw: bool,
+        #[arg(
+            long,
+            value_name = "URL",
+            help = "API URL to use instead of the one the Send URL implies"
+        )]
+        api_url: Option<String>,
+    },
+
+    #[command(
         about = "List existing Sends",
         visible_aliases = ["ls"]
     )]
@@ -3872,12 +4017,79 @@ enum SendCmd {
 impl SendCmd {
     fn subcommand_name(&self) -> String {
         match self {
+            Self::Receive { .. } => "receive",
             Self::List { .. } => "list",
             Self::View { .. } => "view",
             Self::Create { .. } => "create",
             Self::Edit { .. } => "edit",
             Self::Remove { .. } => "remove",
             Self::Link { .. } => "link",
+        }
+        .to_string()
+    }
+}
+
+#[derive(Debug, clap::Parser)]
+enum FolderCmd {
+    #[command(
+        about = "List the folders (and how many items are in each)",
+        visible_alias = "ls"
+    )]
+    List {
+        #[arg(
+            short,
+            long,
+            value_enum,
+            help = "Output mode: name, json, yaml"
+        )]
+        output: Option<OutputArg>,
+        #[arg(
+            short = 'j',
+            long,
+            visible_alias = "json",
+            help = "Display output as JSON"
+        )]
+        raw: bool,
+        #[arg(long, help = "Display output as YAML")]
+        yaml: bool,
+    },
+    #[command(
+        about = "Create a folder and print its ID",
+        visible_alias = "add"
+    )]
+    Create {
+        #[arg(help = "Name of the folder")]
+        name: String,
+    },
+    #[command(about = "Rename a folder")]
+    Rename {
+        #[arg(help = "Name or ID of the folder")]
+        folder: String,
+        #[arg(help = "New name")]
+        name: String,
+    },
+    #[command(
+        about = "Delete a folder (its items move to \"No folder\")",
+        long_about = "Delete a folder\n\n\
+            The items in it are not deleted: Bitwarden moves them to \
+            \"No folder\". Prompts for confirmation unless -y/--yes is given.",
+        visible_aliases = ["rm", "remove", "del"]
+    )]
+    Delete {
+        #[arg(help = "Name or ID of the folder")]
+        folder: String,
+        #[arg(short = 'y', long, help = "Skip confirmation prompt")]
+        yes: bool,
+    },
+}
+
+impl FolderCmd {
+    fn subcommand_name(&self) -> String {
+        match self {
+            Self::List { .. } => "list",
+            Self::Create { .. } => "create",
+            Self::Rename { .. } => "rename",
+            Self::Delete { .. } => "delete",
         }
         .to_string()
     }
@@ -4593,6 +4805,9 @@ fn redact_guard(opt: &Opt) -> anyhow::Result<()> {
         Opt::Send {
             send: SendCmd::Link { .. },
         } => Some("send link"),
+        Opt::Send {
+            send: SendCmd::Receive { .. },
+        } => Some("send receive"),
         _ => None,
     };
     denied.map_or(Ok(()), |what| {
@@ -5341,6 +5556,36 @@ fn main() {
             ),
         },
         Opt::Send { send } => match send {
+            SendCmd::Receive {
+                url,
+                password,
+                password_file,
+                output,
+                force,
+                raw,
+                api_url,
+            } => (|| -> anyhow::Result<()> {
+                let password = match password_file {
+                    Some(file) => Some(
+                        std::fs::read_to_string(&file)
+                            .with_context(|| {
+                                format!("failed to read {}", file.display())
+                            })?
+                            .trim_end_matches(['\r', '\n'])
+                            .to_string(),
+                    ),
+                    None => password
+                        .or_else(|| std::env::var("RBW_SEND_PASSWORD").ok()),
+                };
+                send_receive::receive(&send_receive::Options {
+                    url: &url,
+                    password: password.as_deref(),
+                    output: output.as_deref(),
+                    force,
+                    json: raw,
+                    api_url: api_url.as_deref(),
+                })
+            })(),
             SendCmd::List { output, raw, yaml } => {
                 (|| -> anyhow::Result<()> {
                     let output = resolve_output_mode(output, raw, yaml)?;
@@ -5954,6 +6199,44 @@ fn main() {
             from_file.as_deref(),
             from_file_passphrase.as_deref(),
         ),
+        Opt::Folder { folder } => match folder {
+            FolderCmd::List { output, raw, yaml } => {
+                (|| -> anyhow::Result<()> {
+                    let output = resolve_output_mode(output, raw, yaml)?;
+                    commands::list_folders(output)
+                })()
+            }
+            FolderCmd::Create { name } => commands::create_folder(&name),
+            FolderCmd::Rename { folder, name } => {
+                commands::rename_folder(&folder, &name)
+            }
+            FolderCmd::Delete { folder, yes } => {
+                commands::delete_folder(&folder, yes)
+            }
+        },
+        Opt::Template { kind, yaml } => commands::template(
+            kind,
+            if yaml {
+                commands::OutputMode::Yaml
+            } else {
+                commands::OutputMode::Json
+            },
+        ),
+        Opt::Serve {
+            socket,
+            port,
+            hostname,
+            insecure_bind,
+            token_file,
+            timeout,
+        } => commands::serve(&commands::ServeOptions {
+            socket,
+            port,
+            hostname,
+            insecure_bind,
+            token_file,
+            timeout,
+        }),
         Opt::Collection { collection } => match collection {
             Collection::List { output, raw, yaml } => {
                 (|| -> anyhow::Result<()> {

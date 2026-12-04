@@ -1104,6 +1104,14 @@ pub fn tui_save_add(
     db: &mut rbw::db::Db,
     cipher: &EditableCipher,
 ) -> anyhow::Result<()> {
+    add_entry(db, cipher).map(|_| ())
+}
+
+// `tui_save_add`, returning the new entry's id (for `rbw serve`).
+pub fn add_entry(
+    db: &mut rbw::db::Db,
+    cipher: &EditableCipher,
+) -> anyhow::Result<String> {
     if cipher.name.trim().is_empty() {
         anyhow::bail!("name cannot be empty");
     }
@@ -1131,7 +1139,7 @@ pub fn tui_save_add(
             None
         };
 
-    let (tokens, _) = rbw::actions::add_with_reprompt(
+    let (tokens, id) = rbw::actions::add_with_reprompt(
         &access_token,
         &refresh_token,
         &encrypted_name,
@@ -1143,7 +1151,7 @@ pub fn tui_save_add(
     )?;
 
     after_server_write(db, tokens)?;
-    Ok(())
+    Ok(id)
 }
 
 // Delete an entry and sync.

@@ -27,6 +27,23 @@
   API client, keeping its grants. `rbw api status` and `rbw api client list`
   show certificate expiry dates.
 
+* `rbw folder list|create|rename|delete`, with the same operations as MCP
+  tools (`folders`, `folder_create`, `folder_rename`, `folder_delete`).
+  Deleting a folder moves its items to "No folder".
+* Distinct exit codes: 3 not found, 4 vault locked or unlock failed or
+  cancelled, 5 ambiguous match, 6 network or server error. 1 stays the
+  generic error and 2 still means a committed write whose follow-up failed.
+  See "Exit codes" in docs/usage.md.
+* `rbw send receive URL` opens someone else's Send (text or file, with
+  `--password`, `--password-file` or `$RBW_SEND_PASSWORD`) without an
+  account or an unlocked vault.
+* `rbw template TYPE` (alias `get-template`) prints the skeleton that
+  `rbw add --json` and `rbw edit --json` take, for item, item.login,
+  item.card, item.identity, item.securenote, item.sshkey, item.field,
+  item.uri and folder.
+* `rbw serve`: a local REST API over the vault for scripts, on a 0600 unix
+  socket or a loopback port, behind a bearer token, honouring `--redact`.
+  See docs/serve.md.
 * Master password reprompt is editable everywhere: a `reprompt` key in
   `rbw edit --yaml/--json` (and `--patch`, MCP `create`/`edit`),
   `rbw add --reprompt`, `rbw edit --reprompt/--no-reprompt`, a toggle in the

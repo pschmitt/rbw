@@ -149,7 +149,7 @@ fn request(
     Ok(result)
 }
 
-fn derive(seed: &[u8]) -> anyhow::Result<rbw::locked::Keys> {
+pub fn derive(seed: &[u8]) -> anyhow::Result<rbw::locked::Keys> {
     let mut bytes = rbw::locked::Vec::new();
     bytes.extend(std::iter::repeat_n(0, 64));
     hkdf::Hkdf::<sha2::Sha256>::new(Some(b"bitwarden-send"), seed)
@@ -166,7 +166,7 @@ fn encrypt(keys: &rbw::locked::Keys, value: &str) -> anyhow::Result<String> {
     .to_string())
 }
 
-fn decrypt(
+pub fn decrypt(
     keys: &rbw::locked::Keys,
     value: &Value,
 ) -> anyhow::Result<Option<String>> {

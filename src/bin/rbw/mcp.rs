@@ -2077,6 +2077,86 @@ static TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "folders",
+        description: "List the folders of the account with their IDs and \
+            item counts.",
+        kind: Kind::Read,
+        schema: || schema(&[], &[]),
+        handler: |server, args| {
+            let mut argv = account_args(args);
+            argv.extend(["folder", "list", "--json"].map(String::from));
+            server.shown(Cmd::new(argv))
+        },
+    },
+    Tool {
+        name: "folder_create",
+        description: "Create a folder; returns its ID.",
+        kind: Kind::Write,
+        schema: || {
+            schema(&[("name", string("Name of the new folder"))], &["name"])
+        },
+        handler: |server, args| {
+            let name = args
+                .str("name")
+                .context("missing `name`")?
+                .to_string();
+            let mut argv = account_args(args);
+            argv.extend(["folder", "create", "--"].map(String::from));
+            argv.push(name);
+            server.shown(Cmd::new(argv))
+        },
+    },
+    Tool {
+        name: "folder_rename",
+        description: "Rename a folder.",
+        kind: Kind::Write,
+        schema: || {
+            schema(
+                &[
+                    ("folder", string("Current name or ID of the folder")),
+                    ("name", string("New name")),
+                ],
+                &["folder", "name"],
+            )
+        },
+        handler: |server, args| {
+            let folder = args
+                .str("folder")
+                .context("missing `folder`")?
+                .to_string();
+            let name = args
+                .str("name")
+                .context("missing `name`")?
+                .to_string();
+            let mut argv = account_args(args);
+            argv.extend(["folder", "rename", "--"].map(String::from));
+            argv.extend([folder, name]);
+            server.shown(Cmd::new(argv))
+        },
+    },
+    Tool {
+        name: "folder_delete",
+        description: "Delete a folder. The items in it are not deleted; \
+            they move to \"No folder\".",
+        kind: Kind::Destructive,
+        schema: || {
+            schema(
+                &[("folder", string("Name or ID of the folder"))],
+                &["folder"],
+            )
+        },
+        handler: |server, args| {
+            let folder = args
+                .str("folder")
+                .context("missing `folder`")?
+                .to_string();
+            let mut argv = account_args(args);
+            argv.extend(["folder", "delete", "--yes", "--"].map(String::from));
+            argv.push(folder);
+            server.shown(Cmd::new(argv))
+        },
+    },
+    Tool {
         name: "sync",
         description: "Fetch the latest vault from the server.",
         kind: Kind::Read,

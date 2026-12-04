@@ -65,7 +65,7 @@ pub fn exit_status(err: &anyhow::Error) -> i32 {
     } else if let Some(child) = err.downcast_ref::<ChildExit>() {
         child.0
     } else {
-        1
+        failure_kind(err).map_or(1, FailureKind::exit_code)
     }
 }
 
@@ -147,6 +147,9 @@ impl Drop for RestoreEcho {
     clippy::wildcard_imports,
     reason = "the command modules share one namespace, as they did in a single file"
 )]
+mod exit_codes;
+pub use exit_codes::*;
+
 mod query_types;
 pub use query_types::*;
 
@@ -325,6 +328,35 @@ pub use import_cmds::*;
 )]
 mod collection_cmds;
 pub use collection_cmds::*;
+
+// `folder`, `template`, and the data behind `rbw serve`.
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the command modules share one namespace, as they did in a single file"
+)]
+mod folder_cmds;
+pub use folder_cmds::*;
+
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the command modules share one namespace, as they did in a single file"
+)]
+mod template_cmds;
+pub use template_cmds::*;
+
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the command modules share one namespace, as they did in a single file"
+)]
+mod serve_data;
+pub use serve_data::*;
+
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the command modules share one namespace, as they did in a single file"
+)]
+mod serve_cmds;
+pub use serve_cmds::*;
 
 #[allow(
     clippy::wildcard_imports,

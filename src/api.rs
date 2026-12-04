@@ -4041,6 +4041,94 @@ impl Client {
         }
     }
 
+    /// Anonymous access to a Send (`rbw send receive`): a POST that needs
+    /// no login. `path` is `/sends/access/{access id}` for the Send itself
+    /// and `/sends/{send id}/access/file/{file id}` for a file's download
+    /// link; `password_hash` is the Send password, hashed with the key
+    /// material from the URL. Failures carry the status and the server's
+    /// message, so the caller can tell a missing Send from a wrong password.
+    pub fn send_access(
+        &self,
+        path: &str,
+        password_hash: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let client = self.blocking_client()?;
+        let res = client
+            .post(self.api_url(path))
+            .json(&serde_json::json!({ "password": password_hash }))
+            .send()
+            .map_err(|source| Error::Reqwest { source })?;
+        let status = res.status();
+        if status.is_success() {
+            return res.json_with_path();
+        }
+        let mut body = res.text().unwrap_or_default();
+        body.truncate(300);
+        Err(if body.is_empty() {
+            Error::RequestFailed {
+                status: status.as_u16(),
+            }
+        } else {
+            Error::RequestFailedWithBody {
+                status: status.as_u16(),
+                body,
+            }
+        })
+    }
+
+    pub fn rename_folder(
+        &self,
+        access_token: &str,
+        folder_id: &str,
+        encrypted_name: &str,
+    ) -> Result<()> {
+        let req = FoldersPostReq {
+            name: encrypted_name.to_string(),
+        };
+        let client = self.blocking_client()?;
+        let res = client
+            .put(self.api_url(&format!("/folders/{folder_id}")))
+            .header("Authorization", format!("Bearer {access_token}"))
+            .json(&req)
+            .send()
+            .map_err(|source| Error::Reqwest { source })?;
+        match res.status() {
+            reqwest::StatusCode::OK => Ok(()),
+            reqwest::StatusCode::UNAUTHORIZED => {
+                Err(Error::RequestUnauthorized)
+            }
+            _ => Err(Error::RequestFailed {
+                status: res.status().as_u16(),
+            }),
+        }
+    }
+
+    /// Deletes a folder. Bitwarden keeps the items that were in it and
+    /// moves them to "No folder".
+    pub fn delete_folder(
+        &self,
+        access_token: &str,
+        folder_id: &str,
+    ) -> Result<()> {
+        let client = self.blocking_client()?;
+        let res = client
+            .delete(self.api_url(&format!("/folders/{folder_id}")))
+            .header("Authorization", format!("Bearer {access_token}"))
+            .send()
+            .map_err(|source| Error::Reqwest { source })?;
+        match res.status() {
+            reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => {
+                Ok(())
+            }
+            reqwest::StatusCode::UNAUTHORIZED => {
+                Err(Error::RequestUnauthorized)
+            }
+            _ => Err(Error::RequestFailed {
+                status: res.status().as_u16(),
+            }),
+        }
+    }
+
     pub fn exchange_refresh_token(
         &self,
         refresh_token: &str,

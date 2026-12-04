@@ -53,6 +53,7 @@ the client can read. This is a distinct mode from the local `rbw mcp` server.
 | `move` | To another configured account (or a copy) |
 | `attachment_list`, `attachment_upload`, `attachment_download`, `attachment_delete` | |
 | `collections`, `collection_assign` | Organization collections |
+| `folders`, `folder_create`, `folder_rename`, `folder_delete` | Folders (delete moves the items to "No folder") |
 | `secret_to_file` | Write one secret (or the current TOTP code) to a 0600 file |
 | `generate` | A password, written to a file |
 | `audit` | Weak, reused and breached passwords |

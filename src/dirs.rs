@@ -91,6 +91,16 @@ pub fn socket_file() -> std::path::PathBuf {
     runtime_dir().join("socket")
 }
 
+/// Where `rbw serve` listens unless told otherwise.
+pub fn serve_socket_file() -> std::path::PathBuf {
+    runtime_dir().join("serve.sock")
+}
+
+/// Where `rbw serve` writes the bearer token it generates.
+pub fn serve_token_file() -> std::path::PathBuf {
+    runtime_dir().join("serve-token")
+}
+
 pub fn ssh_agent_socket_file() -> std::path::PathBuf {
     runtime_dir().join("ssh-agent-socket")
 }

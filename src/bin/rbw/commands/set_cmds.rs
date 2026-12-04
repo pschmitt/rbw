@@ -1835,7 +1835,7 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
     }
 }
 
-fn contains_masked_secret(value: &serde_json::Value) -> bool {
+pub(super) fn contains_masked_secret(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::String(s) => s == MASKED_SECRET,
         serde_json::Value::Array(values) => {

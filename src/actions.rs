@@ -1233,6 +1233,29 @@ fn create_folder_once(access_token: &str, name: &str) -> Result<String> {
     client.create_folder(access_token, name)
 }
 
+pub fn rename_folder(
+    access_token: &str,
+    refresh_token: &str,
+    folder_id: &str,
+    encrypted_name: &str,
+) -> Result<(Option<RefreshedTokens>, ())> {
+    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
+        let (client, _) = api_client()?;
+        client.rename_folder(access_token, folder_id, encrypted_name)
+    })
+}
+
+pub fn delete_folder(
+    access_token: &str,
+    refresh_token: &str,
+    folder_id: &str,
+) -> Result<(Option<RefreshedTokens>, ())> {
+    with_exchange_refresh_token(access_token, refresh_token, |access_token| {
+        let (client, _) = api_client()?;
+        client.delete_folder(access_token, folder_id)
+    })
+}
+
 /// Tokens returned by a successful refresh.
 ///
 /// `refresh_token` is `None` against servers that do not rotate it, in which

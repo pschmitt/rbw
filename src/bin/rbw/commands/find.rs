@@ -448,7 +448,7 @@ pub(super) fn find_entry_raw(
     force_exact: bool,
 ) -> anyhow::Result<(rbw::db::Entry, DecryptedSearchCipher)> {
     if needles.is_empty() {
-        return Err(anyhow::anyhow!("no entry found"));
+        return Err(Failure::not_found("no entry found"));
     }
 
     let joined = needles
@@ -505,7 +505,7 @@ pub(super) fn find_entry_raw(
             .collect();
 
     if scored.is_empty() {
-        return Err(anyhow::anyhow!("no entry found"));
+        return Err(Failure::not_found("no entry found"));
     }
 
     let max_score = scored.iter().map(|(_, s)| *s).max().unwrap_or(0);
@@ -570,11 +570,11 @@ pub(super) fn find_entry_raw(
     let hint = format!(
         "Try `rbw list {joined}` to inspect the matches, or add --user/--folder to disambiguate."
     );
-    Err(anyhow::anyhow!(
+    Err(Failure::ambiguous(format!(
         "multiple entries found:{reset}\n{}\n\n{}",
         entries_str.join("\n"),
         style::dim(&hint, c),
-    ))
+    )))
 }
 
 // `--fzf` on the find-family commands (or `fzf.enabled`): when a lookup is

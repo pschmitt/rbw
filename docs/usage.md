@@ -375,6 +375,63 @@ mechanism on your bitwarden account to use rbw. It allows you to use rbw
 with a supported mechanism, and use other clients with you preferred
 2FA mechanism.
 
+## Folders
+
+* `rbw folder list [--json|--yaml|-o name]`: the folders with their IDs and
+  the number of items in each.
+* `rbw folder create NAME`: prints the new folder's ID.
+* `rbw folder rename OLD NEW`: `OLD` is a name or an ID.
+* `rbw folder delete NAME [-y]`: the items in the folder are not deleted;
+  Bitwarden moves them to "No folder". Asks first unless `-y`.
+
+Folder names are encrypted with the account key, so they are decrypted
+and encrypted by rbw; the server sees only ciphertext. A name is unique
+within an account: `create` and `rename` refuse a duplicate. The commands act
+on the account chosen with `--account`.
+
+## Item templates
+
+`rbw template TYPE` prints the skeleton of an item in rbw's own editable
+format, the one `rbw add --json` and `rbw edit --json` (or `--yaml`) take. It
+is not the Bitwarden CLI's format: keys are snake_case, the folder is given by
+name and the item type is `data.type`. `TYPE` is `item` (a login),
+`item.login`, `item.card`, `item.identity`, `item.securenote`, `item.sshkey`,
+`item.field`, `item.uri` or `folder`; `--yaml` prints YAML.
+
+```sh
+rbw template item.login | jq '.name = "example"' | rbw add --json
+```
+
+## Opening a Send
+
+`rbw send receive URL` opens a Send somebody shared with you. It needs no
+account, login or unlocked vault: the Send is fetched anonymously from the
+server in the URL and decrypted with the key after the `#`, which never leaves
+your machine. Text is printed; a file is saved under its own name in the
+current directory (it will not overwrite an existing file without `--force`),
+or to `--output FILE` (`-` for standard output). A password-protected Send
+takes `--password-file FILE` or `$RBW_SEND_PASSWORD` (`--password` also works
+but shows in the process list). `--json` prints a description instead.
+`--redact` refuses the command.
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | success |
+| 1 | any other error |
+| 2 | a server write succeeded but the follow-up failed (see below) |
+| 3 | not found: no entry, folder, Send, ... matched |
+| 4 | the vault is locked, or unlocking failed or was cancelled |
+| 5 | ambiguous: several entries matched where one was needed |
+| 6 | network or server error |
+
+`rbw run` and `rbw inject` exit with their child's status. Code 2 takes
+precedence: a committed write is never reported as a plain failure. The agent
+reports its errors as text, so codes 4 and 6 for errors that happen inside the
+agent come from recognising its messages; treat 1 as "something else" and
+do not rely on a 1 staying a 1.
+
 ## Cipher write failures and editor recovery
 
 Full cipher edits preserve the item's master-password reprompt policy,
@@ -386,7 +443,8 @@ For `create`, `generate`, `edit`, `set`, and passkey counter writes, a failure
 exits with status 2 when a server write has succeeded but local follow-up work
 failed. Run `rbw sync` and inspect the affected entries
 before retrying. Bulk updates can also return 2 after partial success; do not
-repeat the entire batch blindly. Other failures return status 1.
+repeat the entire batch blindly. Other failures return status 1, or one of the
+more specific codes under "Exit codes".
 
 When an interactive `create` or `edit` fails before a confirmed write, rbw
 keeps the entered plaintext in its profile's data directory under
