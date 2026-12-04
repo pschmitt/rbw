@@ -1,8 +1,8 @@
 {
   "chromiumId": "cnmnibgkcloflchecoolkkimmohfhckg",
   "chromiumKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn7b6xSCFDHRPOLwuuEiV6j3Xf690if9kL8JQPs+1ssgdYhdYW7Z6v55u372MrMmTybbteaB9/5SC/Hin4z69KXJ9HkWV48E0AsIhG403HbIdF2Ks3E5J5COe4dglldLfkM8A3WeCEEKmWdSUC1gHN3wZG5Kj1MQixGIa88YCbcire/9v1NaAt0+scK+VOPWgY3JRGWXDO+f6Z2nkgARy13YH5Xjf2R9YMMQlJhjUfTR96jmjRlvxo5zQXgF0FmqYR9Y8U0+rqSMHuh3cgpZifuQakcGMkobz6X1Wg80OWwnexD9cQkHl7ek4uY5I8mOLXsV3MAwaghLJSM4Cl+UnHQIDAQAB",
-  "version": "2.49.2",
-  "tag": "v2.49.2",
-  "firefoxSha256": "730189cd734f54618138edc3edc3b851d26aa0b5de21b70c32f8420e9938030b",
-  "chromiumSha256": "953522041571599b99bcb2e69214fa91f5e73c1a19ae30e81e7b258dbf40a5d9"
+  "version": "2.49.3",
+  "tag": "v2.49.3",
+  "firefoxSha256": "ce09ab859405118b68e6fd2ebaf55b6346373203d50dc39fe1955ebc57e494a0",
+  "chromiumSha256": "c31e6b36964a45acb8a197732d863a0bbb48d397c06379c7041e1f4b2e2e389b"
 }
