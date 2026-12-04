@@ -1239,7 +1239,7 @@ async function handle(message) {
       };
       return native({ action: "copy", account, item: message.item, field: message.field });
     }
-    case "generate": return native({ action: "generate", account, length: message.length || null, passphrase: !!message.passphrase, mode: message.mode || null });
+    case "generate": return native({ action: "generate", account, length: message.length || null, passphrase: !!message.passphrase, mode: message.mode || null, ...generatorOptions(message) });
     case "fill": return fill({ ...message, manual: true }, account);
     case "pending": return [...pending.values()].map(p => ({ id: p.id, tabId: p.tabId, method: p.method, origin: p.origin, user: p.options.user?.name, rp: p.options.rp?.id || p.options.rpId || new URL(p.origin).hostname, verification: (p.method === "create" ? p.options.authenticatorSelection?.userVerification : p.options.userVerification) || "preferred" }));
     case "passkey_choices": {
@@ -1449,6 +1449,12 @@ async function fillShortcut(tabId) {
       await notifyFill(tab, { title: "Autofill failed", error: true, message: err?.message || "Could not autofill this page." }).catch(() => {});
     }
   }
+}
+// Bitwarden's generator options (see rbw::pwgen), passed on to the host when
+// the generator page sets them; anything left out follows rbw's policy.
+const GENERATOR_OPTIONS = ["uppercase", "lowercase", "numbers", "special", "min_numbers", "min_special", "avoid_ambiguous", "separator", "capitalize", "include_number"];
+function generatorOptions(message) {
+  return Object.fromEntries(GENERATOR_OPTIONS.filter(key => message[key] !== undefined && message[key] !== null).map(key => [key, message[key]]));
 }
 function generateDefaultPassword(length = null, mode = null) {
   return native({ action: "generate", account: null, length, passphrase: false, mode });

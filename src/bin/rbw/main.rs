@@ -68,7 +68,9 @@ struct FindArgs {
 // Password-generation flags shared between `rbw gen` and `rbw create
 // --generate`, so the two can never drift apart. Layered at resolution time
 // (see `resolve_pwgen`) over the configured `password_gen` policy over
-// `rbw::pwgen`'s own hardcoded defaults.
+// `rbw::pwgen`'s own hardcoded defaults. They mirror Bitwarden's generator;
+// the first four (`--no-symbols`, `--only-numbers`, `--nonconfusables`,
+// `--diceware`) are the original shortcuts and keep working.
 #[derive(Debug, Default, Clone, clap::Args)]
 #[command(group = clap::ArgGroup::new("password-type").args(&[
     "no_symbols",
@@ -104,33 +106,138 @@ struct PasswordGenArgs {
     nonconfusables: bool,
     #[arg(
         long,
-        help = "Generate a password of multiple dictionary \
-            words chosen from the EFF word list. The length \
-            parameter for this option will set the number \
-            of words to generate, rather than characters."
+        help = "Generate a passphrase of words chosen from the EFF word \
+            list. The length parameter (or --words) sets the number of \
+            words, rather than characters."
     )]
     diceware: bool,
+    #[arg(
+        long,
+        overrides_with = "no_uppercase",
+        help = "Include uppercase letters"
+    )]
+    uppercase: bool,
+    #[arg(
+        long = "no-uppercase",
+        overrides_with = "uppercase",
+        help = "Leave out uppercase letters"
+    )]
+    no_uppercase: bool,
+    #[arg(
+        long,
+        overrides_with = "no_lowercase",
+        help = "Include lowercase letters"
+    )]
+    lowercase: bool,
+    #[arg(
+        long = "no-lowercase",
+        overrides_with = "lowercase",
+        help = "Leave out lowercase letters"
+    )]
+    no_lowercase: bool,
+    #[arg(long, overrides_with = "no_numbers", help = "Include digits")]
+    numbers: bool,
+    #[arg(
+        long = "no-numbers",
+        overrides_with = "numbers",
+        help = "Leave out digits"
+    )]
+    no_numbers: bool,
+    #[arg(
+        long,
+        overrides_with = "no_special",
+        help = "Include special characters"
+    )]
+    special: bool,
+    #[arg(
+        long = "no-special",
+        overrides_with = "special",
+        help = "Leave out special characters"
+    )]
+    no_special: bool,
+    #[arg(
+        long = "min-numbers",
+        value_name = "N",
+        help = "Include at least N digits"
+    )]
+    min_numbers: Option<usize>,
+    #[arg(
+        long = "min-special",
+        value_name = "N",
+        help = "Include at least N special characters"
+    )]
+    min_special: Option<usize>,
+    #[arg(
+        long = "avoid-ambiguous",
+        help = "Leave out ambiguous characters (I, l, 1, O, 0)"
+    )]
+    avoid_ambiguous: bool,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Number of words in a passphrase (implies --diceware)"
+    )]
+    words: Option<usize>,
+    #[arg(
+        long,
+        value_name = "SEP",
+        help = "What goes between the words of a passphrase (implies \
+            --diceware; default: a space)",
+        allow_hyphen_values = true
+    )]
+    separator: Option<String>,
+    #[arg(
+        long,
+        help = "Capitalize each word of a passphrase (implies --diceware)"
+    )]
+    capitalize: bool,
+    #[arg(
+        long = "include-number",
+        help = "Add a digit to one word of a passphrase (implies \
+            --diceware)"
+    )]
+    include_number: bool,
 }
 
 impl From<&PasswordGenArgs> for rbw::pwgen::GenFlags {
     fn from(args: &PasswordGenArgs) -> Self {
+        let toggle = |on: bool, off: bool| {
+            if on {
+                Some(true)
+            } else if off {
+                Some(false)
+            } else {
+                None
+            }
+        };
         Self {
             length: args.length,
             no_symbols: args.no_symbols,
             only_numbers: args.only_numbers,
             nonconfusables: args.nonconfusables,
             diceware: args.diceware,
+            uppercase: toggle(args.uppercase, args.no_uppercase),
+            lowercase: toggle(args.lowercase, args.no_lowercase),
+            numbers: toggle(args.numbers, args.no_numbers),
+            special: toggle(args.special, args.no_special),
+            min_numbers: args.min_numbers,
+            min_special: args.min_special,
+            avoid_ambiguous: args.avoid_ambiguous,
+            words: args.words,
+            separator: args.separator.clone(),
+            capitalize: args.capitalize,
+            include_number: args.include_number,
         }
     }
 }
 
 // Explicit CLI flags > configured `passwordGen` policy > `rbw::pwgen`'s own
 // hardcoded defaults.
-fn resolve_pwgen(cli: &PasswordGenArgs) -> (usize, rbw::pwgen::Type) {
+fn resolve_pwgen(cli: &PasswordGenArgs) -> rbw::pwgen::Generator {
     let policy = rbw::config::Config::load()
         .map(|c| c.password_gen)
         .unwrap_or_default();
-    rbw::pwgen::resolve(cli.into(), (&policy).into())
+    rbw::pwgen::resolve(&cli.into(), &(&policy).into())
 }
 
 // Resolves `--archived`/`--include-archived` against the configured
@@ -5471,13 +5578,9 @@ fn main() {
         } => {
             // Password-gen flags imply --generate, so `rbw create name -g
             // -l 24` and `rbw create name -l 24` both work as expected.
-            let generate = generate
-                || pwgen.length.is_some()
-                || pwgen.no_symbols
-                || pwgen.only_numbers
-                || pwgen.nonconfusables
-                || pwgen.diceware;
-            let (len, ty) = resolve_pwgen(&pwgen);
+            let generate =
+                generate || rbw::pwgen::GenFlags::from(&pwgen).requested();
+            let generator = resolve_pwgen(&pwgen);
             commands::add(
                 name.as_deref(),
                 user.as_deref(),
@@ -5490,8 +5593,7 @@ fn main() {
                 json,
                 yaml,
                 generate,
-                len,
-                ty,
+                &generator,
                 secure_note,
                 reprompt,
                 from_file.as_deref(),
@@ -5519,7 +5621,7 @@ fn main() {
                     );
                 }
             }
-            let (len, ty) = resolve_pwgen(&pwgen);
+            let generator = resolve_pwgen(&pwgen);
             commands::generate(
                 name.as_deref(),
                 user.as_deref(),
@@ -5529,8 +5631,7 @@ fn main() {
                     .map(|uri| (uri.clone(), None))
                     .collect::<Vec<_>>(),
                 folder.as_deref(),
-                len,
-                ty,
+                &generator,
             )
         }
         Opt::Edit {
@@ -5606,19 +5707,15 @@ fn main() {
             from_file,
             from_file_passphrase,
         } => (|| {
-            let pwgen_requested = pwgen.length.is_some()
-                || pwgen.no_symbols
-                || pwgen.only_numbers
-                || pwgen.nonconfusables
-                || pwgen.diceware;
+            let pwgen_requested =
+                rbw::pwgen::GenFlags::from(&pwgen).requested();
             if pwgen_requested && !generate {
                 return Err(anyhow::anyhow!(
                     "password generation flags require --generate"
                 ));
             }
             let password = if generate {
-                let (len, ty) = resolve_pwgen(&pwgen);
-                Some(rbw::pwgen::pwgen(ty, len))
+                Some(resolve_pwgen(&pwgen).generate()?)
             } else {
                 read_secret_source(
                     "password",
@@ -6547,6 +6644,61 @@ mod test {
         assert!(
             Cli::try_parse_from(["rbw", "config", "get", "unknown"]).is_err()
         );
+    }
+
+    // The generator flags follow Bitwarden's options and still accept the
+    // original shortcuts.
+    #[test]
+    fn test_gen_flags_map_onto_the_generator() {
+        let flags = |args: &[&str]| -> rbw::pwgen::GenFlags {
+            let Opt::Generate { pwgen, .. } = parse(args).command else {
+                panic!("expected gen");
+            };
+            (&pwgen).into()
+        };
+        let f = flags(&[
+            "rbw",
+            "gen",
+            "-l",
+            "16",
+            "--no-special",
+            "--uppercase",
+            "--min-numbers",
+            "2",
+            "--avoid-ambiguous",
+        ]);
+        assert_eq!(f.length, Some(16));
+        assert_eq!(f.special, Some(false));
+        assert_eq!(f.uppercase, Some(true));
+        assert_eq!(f.lowercase, None);
+        assert_eq!(f.min_numbers, Some(2));
+        assert!(f.avoid_ambiguous && f.requested());
+
+        let f = flags(&[
+            "rbw",
+            "gen",
+            "--diceware",
+            "--words",
+            "5",
+            "--separator",
+            "-",
+            "--capitalize",
+            "--include-number",
+        ]);
+        assert!(f.diceware && f.capitalize && f.include_number);
+        assert_eq!(f.words, Some(5));
+        assert_eq!(f.separator.as_deref(), Some("-"));
+
+        // The original flags are unchanged, and no flags means none set.
+        assert!(flags(&["rbw", "gen", "--no-symbols"]).no_symbols);
+        assert!(!flags(&["rbw", "gen"]).requested());
+        assert!(Cli::try_parse_from([
+            "rbw",
+            "gen",
+            "--no-symbols",
+            "--diceware"
+        ])
+        .is_err());
     }
 
     fn parse(args: &[&str]) -> Cli {

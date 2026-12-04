@@ -92,7 +92,7 @@ complete -f -c rbw -n '__fish_seen_subcommand_from get' -s h -l help -d 'Print h
 # `rbw config get <key>` accepts a fixed set of configuration keys. The Fish
 # generator does not emit positional possible-values, so keep these candidates
 # in the custom completion section.
-complete -f -c rbw -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from get' -a 'email ssoId baseUrl identityUrl uiUrl notificationsUrl clientCertPath primaryAccount agent.syncInterval agent.lockTimeout pinentry.command pinentry.timeout termux.keyAlias tui.lockTimeout hide.archived hide.trashed passwordGen.length passwordGen.noSymbols passwordGen.onlyNumbers passwordGen.nonconfusables passwordGen.diceware clipboard'
+complete -f -c rbw -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from get' -a 'email ssoId baseUrl identityUrl uiUrl notificationsUrl clientCertPath primaryAccount agent.syncInterval agent.lockTimeout pinentry.command pinentry.timeout termux.keyAlias tui.lockTimeout hide.archived hide.trashed passwordGen.length passwordGen.noSymbols passwordGen.onlyNumbers passwordGen.nonconfusables passwordGen.diceware passwordGen.uppercase passwordGen.lowercase passwordGen.numbers passwordGen.special passwordGen.minNumbers passwordGen.minSpecial passwordGen.words passwordGen.separator passwordGen.avoidAmbiguous passwordGen.capitalize passwordGen.includeNumber clipboard'
 
 # `rbw attachment {get,list,rm}` completions: entry name, and the
 # --attachment id/filename, both resolved live against the vault since

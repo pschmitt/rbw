@@ -136,8 +136,18 @@
   <div class="gen-range-scale"><span id="gen-range-min"></span><span id="gen-range-max"></span></div>
 </div>
 <div id="gen-password-options" class="gen-panel switch-list">
-  <label class="switch-row"><span><strong>Symbols</strong><small>! # % &amp; * @ ^ ~ and friends</small></span><input id="gen-symbols" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Easy to read</strong><small>Lowercase letters and digits, no look-alikes</small></span><input id="gen-readable" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong>Uppercase</strong><small>A-Z</small></span><input id="gen-uppercase" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong>Lowercase</strong><small>a-z</small></span><input id="gen-lowercase" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong>Numbers</strong><small>0-9</small></span><input id="gen-numbers" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong>Special characters</strong><small>! # % &amp; * @ ^ ~ and friends</small></span><input id="gen-special" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong>Minimum numbers</strong></span><input id="gen-min-numbers" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
+  <label class="switch-row"><span><strong>Minimum special</strong></span><input id="gen-min-special" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
+  <label class="switch-row"><span><strong>Avoid ambiguous characters</strong><small>Leaves out I l 1 O 0</small></span><input id="gen-ambiguous" class="switch" type="checkbox"></label>
+</div>
+<div id="gen-passphrase-options" class="gen-panel switch-list" hidden>
+  <label class="switch-row"><span><strong>Word separator</strong></span><input id="gen-separator" class="gen-text" type="text" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Word separator"></label>
+  <label class="switch-row"><span><strong>Capitalize</strong><small>Each word starts with a capital</small></span><input id="gen-capitalize" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong>Include number</strong><small>Adds a digit to one word</small></span><input id="gen-include-number" class="switch" type="checkbox"></label>
 </div>
 <p class="hint gen-hint">Copied values are cleared from the clipboard by rbw. Generated values never leave this popup unless you copy them.</p>
 </section>

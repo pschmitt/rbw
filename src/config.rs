@@ -232,23 +232,20 @@ pub enum ExcludeContext {
     All,
 }
 
-// Default password-generation policy: the fallback used by `rbw gen` and
-// `rbw create --generate` whenever a given flag isn't passed explicitly on
-// the command line (see `rbw::pwgen::resolve`). Mirrors `rbw gen`'s flag set
-// field-for-field; `length` is `None` (rather than 0) so "unset" is
-// distinguishable from "explicitly zero" for future flags that might want
-// that. Kept `Copy`/`Eq` so `Config` can cheaply skip serializing it when
-// it's still the all-defaults value a freshly-written config.yaml shouldn't
-// be cluttered with.
+// Default password-generation policy: the fallback used by `rbw gen`,
+// `rbw create --generate`, the TUI and the browser extension whenever a
+// given option isn't passed explicitly (see `rbw::pwgen::resolve`). It
+// mirrors Bitwarden's generator: for passwords the length, the four
+// character sets, the minimum digits and special characters and
+// "avoid ambiguous characters"; for passphrases the word count, separator,
+// capitalization and "include number".
+//
+// `length`, `noSymbols`, `onlyNumbers`, `nonconfusables` and `diceware` are
+// the original keys and keep their meaning (`diceware` selects a passphrase,
+// whose word count `length` is unless `words` is set). Every other field is
+// optional, so older configs load unchanged. Unset toggles mean "on".
 #[derive(
-    serde::Serialize,
-    serde::Deserialize,
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
+    serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq,
 )]
 #[serde(rename_all = "camelCase")]
 pub struct PasswordGenPolicy {
@@ -260,8 +257,30 @@ pub struct PasswordGenPolicy {
     pub only_numbers: bool,
     #[serde(default)]
     pub nonconfusables: bool,
-    #[serde(default)]
+    #[serde(default, alias = "passphrase")]
     pub diceware: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uppercase: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lowercase: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub special: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_numbers: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_special: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub avoid_ambiguous: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capitalize: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_number: bool,
 }
 
 impl PasswordGenPolicy {

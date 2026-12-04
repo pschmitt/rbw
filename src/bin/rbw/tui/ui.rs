@@ -1250,6 +1250,12 @@ fn render_settings(f: &mut Frame, view: &SettingsView, area: Rect) {
             Span::styled(value, Style::default().fg(Color::White)),
         ]));
     }
+    // Keep the focused field in view when the panel is taller than the
+    // terminal: two rows go to the blank line and the key hints.
+    let rows = usize::from(inner.height).saturating_sub(2).max(1);
+    let start = (view.focus + 1).saturating_sub(rows);
+    let mut lines: Vec<Line> =
+        lines.into_iter().skip(start).take(rows).collect();
     lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(
         "⏎ save   esc cancel   ⇥ next   space toggle",
@@ -1263,7 +1269,7 @@ fn render_settings(f: &mut Frame, view: &SettingsView, area: Rect) {
     if let Some(field) = view.fields.get(view.focus) {
         if let SettingValue::Text(_) = &field.value {
             let x = inner.x + 2 + label_w as u16 + 2 + cursor_col as u16;
-            let y = inner.y + view.focus as u16;
+            let y = inner.y + (view.focus - start) as u16;
             f.set_cursor_position((
                 x.min(inner.right().saturating_sub(1)),
                 y,

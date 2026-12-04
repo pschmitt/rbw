@@ -172,11 +172,34 @@ enum Operation {
         item: String,
         to: String,
     },
+    // `mode` is the original shortcut (`all`, `no_symbols`, `numbers`,
+    // `nonconfusables`, `passphrase`); the rest are Bitwarden's generator
+    // options and win over the configured policy. All are optional.
     Generate {
         #[serde(default)]
         mode: Option<String>,
         length: Option<usize>,
         passphrase: bool,
+        #[serde(default)]
+        uppercase: Option<bool>,
+        #[serde(default)]
+        lowercase: Option<bool>,
+        #[serde(default)]
+        numbers: Option<bool>,
+        #[serde(default)]
+        special: Option<bool>,
+        #[serde(default)]
+        min_numbers: Option<usize>,
+        #[serde(default)]
+        min_special: Option<usize>,
+        #[serde(default)]
+        avoid_ambiguous: bool,
+        #[serde(default)]
+        separator: Option<String>,
+        #[serde(default)]
+        capitalize: bool,
+        #[serde(default)]
+        include_number: bool,
     },
 }
 
@@ -994,26 +1017,56 @@ fn dispatch(
             length,
             passphrase,
             mode,
+            uppercase,
+            lowercase,
+            numbers,
+            special,
+            min_numbers,
+            min_special,
+            avoid_ambiguous,
+            separator,
+            capitalize,
+            include_number,
         } => {
             let config = rbw::config::Config::load()?;
-            let (length, ty) = rbw::pwgen::resolve(
-                rbw::pwgen::GenFlags {
-                    length,
-                    diceware: passphrase,
-                    ..Default::default()
-                },
-                rbw::pwgen::GenFlags::from(&config.password_gen),
-            );
-            ensure!((1..=128).contains(&length), "invalid generator length");
-            let ty = match mode.as_deref() {
-                Some("all") => rbw::pwgen::Type::AllChars,
-                Some("no_symbols") => rbw::pwgen::Type::NoSymbols,
-                Some("numbers") => rbw::pwgen::Type::Numbers,
-                Some("nonconfusables") => rbw::pwgen::Type::NonConfusables,
-                Some("passphrase") => rbw::pwgen::Type::Diceware,
-                _ => ty,
+            let mut cli = rbw::pwgen::GenFlags {
+                length,
+                diceware: passphrase,
+                uppercase,
+                lowercase,
+                numbers,
+                special,
+                min_numbers,
+                min_special,
+                avoid_ambiguous,
+                separator,
+                capitalize,
+                include_number,
+                ..Default::default()
             };
-            Ok(json!(rbw::pwgen::pwgen(ty, length)))
+            match mode.as_deref() {
+                Some("all") => {
+                    cli.uppercase = Some(true);
+                    cli.lowercase = Some(true);
+                    cli.numbers = Some(true);
+                    cli.special = Some(true);
+                }
+                Some("no_symbols") => cli.no_symbols = true,
+                Some("numbers") => cli.only_numbers = true,
+                Some("nonconfusables") => cli.nonconfusables = true,
+                Some("passphrase") => cli.diceware = true,
+                _ => {}
+            }
+            let generator = rbw::pwgen::resolve(
+                &cli,
+                &rbw::pwgen::GenFlags::from(&config.password_gen),
+            );
+            let size = match &generator {
+                rbw::pwgen::Generator::Password(o) => o.length,
+                rbw::pwgen::Generator::Passphrase(o) => o.words,
+            };
+            ensure!((1..=128).contains(&size), "invalid generator length");
+            Ok(json!(generator.generate()?))
         }
         operation => {
             // New protocol operations must never reach an older agent.

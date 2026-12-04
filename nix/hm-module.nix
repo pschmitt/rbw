@@ -46,7 +46,31 @@ let
       v;
 
   isDefaultPasswordGen =
-    pg: pg.length == null && !pg.noSymbols && !pg.onlyNumbers && !pg.nonconfusables && !pg.diceware;
+    pg:
+    pg.length == null
+    && !pg.noSymbols
+    && !pg.onlyNumbers
+    && !pg.nonconfusables
+    && !pg.diceware
+    && pg.uppercase == null
+    && pg.lowercase == null
+    && pg.numbers == null
+    && pg.special == null
+    && pg.minNumbers == null
+    && pg.minSpecial == null
+    && !pg.avoidAmbiguous
+    && pg.words == null
+    && pg.separator == null
+    && !pg.capitalize
+    && !pg.includeNumber;
+
+  mkNullOrBool =
+    description:
+    mkOption {
+      type = types.nullOr types.bool;
+      default = null;
+      inherit description;
+    };
 
   mkNullOrStr =
     description:
@@ -809,17 +833,70 @@ let
               type = types.bool;
               default = false;
               description = ''
-                Default `--diceware` behavior for `rbw gen`/`rbw create
-                --generate` when not overridden on the command line.
+                Default `--diceware` behavior for `rbw
+                gen`/`rbw create --generate` when not overridden on the
+                command line. With it set, `length` is the number of words
+                unless `words` is set.
               '';
+            };
+            uppercase = mkNullOrBool ''
+              Include uppercase letters in generated passwords. Unset
+              (`null`) means yes.
+            '';
+            lowercase = mkNullOrBool ''
+              Include lowercase letters in generated passwords. Unset
+              (`null`) means yes.
+            '';
+            numbers = mkNullOrBool ''
+              Include digits in generated passwords. Unset (`null`) means
+              yes.
+            '';
+            special = mkNullOrBool ''
+              Include special characters in generated passwords. Unset
+              (`null`) means yes.
+            '';
+            minNumbers = mkNullOrInt ''
+              Minimum number of digits in a generated password. Unset
+              (`null`) means 0.
+            '';
+            minSpecial = mkNullOrInt ''
+              Minimum number of special characters in a generated
+              password. Unset (`null`) means 0.
+            '';
+            avoidAmbiguous = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Leave out ambiguous characters (`I`, `l`, `1`, `O`, `0`)
+                from generated passwords.
+              '';
+            };
+            words = mkNullOrInt ''
+              Number of words in a generated passphrase. Unset (`null`)
+              means `length` when `diceware` is set, else 6.
+            '';
+            separator = mkNullOrStr ''
+              What goes between the words of a generated passphrase. Unset
+              (`null`) means a space.
+            '';
+            capitalize = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Capitalize each word of a generated passphrase.";
+            };
+            includeNumber = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Add a digit to one word of a generated passphrase.";
             };
           };
         };
         default = { };
         description = ''
-          Default password-generation policy for `rbw gen` and `rbw create
-          --generate`, used whenever a given flag isn't passed explicitly
-          on the command line. Mirrors `PasswordGenPolicy` in
+          Default password-generation policy (Bitwarden's generator
+          options) for `rbw gen`, `rbw create --generate`, the TUI and the
+          browser extension, used whenever a given flag isn't passed
+          explicitly on the command line. Mirrors `PasswordGenPolicy` in
           `src/config.rs`. Also editable from the TUI's settings view.
         '';
       };

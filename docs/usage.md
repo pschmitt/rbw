@@ -238,12 +238,25 @@ For commands that support formatted output, use `-o name`, `-o json`, or
 `-o yaml`. `-o json` is equivalent to `--json`, and `-o yaml` emits YAML.
 
 `rbw create --generate` (`-g`) generates the password instead of prompting
-for one, using the same flags as `rbw gen` (`--length`/`-l`, `--no-symbols`,
-`--only-numbers`, `--nonconfusables`, `--diceware`); any of those flags
-implies `--generate`. Omitted flags fall back to the `passwordGen` config
-policy, then to a 20-character password from the full character set. This
-is mutually exclusive with piping a fully-formed entry into `rbw create` via
-stdin.
+for one, using the same flags as `rbw gen`; any of those flags implies
+`--generate`. The flags follow Bitwarden's generator:
+
+* password: `--length`/`-l`, `--uppercase`/`--no-uppercase`,
+  `--lowercase`/`--no-lowercase`, `--numbers`/`--no-numbers`,
+  `--special`/`--no-special`, `--min-numbers N`, `--min-special N` and
+  `--avoid-ambiguous` (leaves out `I l 1 O 0`);
+* passphrase: `--diceware`, `--words N` (or `-l`),
+  `--separator SEP` (default a space), `--capitalize` and
+  `--include-number`;
+* the original shortcuts `--no-symbols`, `--only-numbers` and
+  `--nonconfusables`.
+
+Omitted flags fall back to the `passwordGen` config policy, then to a
+20-character password from all four character sets (a 6-word passphrase).
+The minimums are guaranteed, not retried; impossible settings (every set
+off, minimums above the length) fail with an explanation.
+`--generate` is mutually exclusive with piping a fully-formed entry into
+`rbw create` via stdin.
 
 `rbw create --secure-note NAME` creates a secure note instead of a login:
 the editor opens with an empty `notes` field and a `secure_note` data type.

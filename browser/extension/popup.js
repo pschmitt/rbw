@@ -2021,28 +2021,65 @@ window.addEventListener("keydown", event => {
     if (!hadOpenMenu && currentPage === "vault" && selectedItems.size) { event.preventDefault(); clearItemSelection(); }
   }
 });
-// Generator: alphabet sizes match rbw's pwgen (src/pwgen.rs); passphrases
-// draw from the 7776-word EFF long list.
+// Generator: it offers Bitwarden's options and the host (src/pwgen.rs) does
+// the generating; the strength hint below uses the same alphabet sizes.
+// Passphrases draw from the 7776-word EFF long list.
 const GENERATOR_TYPES = {
   password: { label: "Characters", min: 8, max: 128, initial: 40 },
   passphrase: { label: "Words", min: 3, max: 12, initial: 6 },
   pin: { label: "Digits", min: 4, max: 32, initial: 8 },
 };
 const generator = (() => {
-  const fallback = { type: "password", lengths: {}, symbols: true, readable: false };
-  try { return { ...fallback, ...JSON.parse(localStorage.getItem("rbw-generator") || "{}") }; } catch (_) { return fallback; }
+  const fallback = { type: "password", lengths: {}, uppercase: true, lowercase: true, numbers: true, special: true, minNumbers: 0, minSpecial: 0, avoidAmbiguous: false, separator: " ", capitalize: false, includeNumber: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem("rbw-generator") || "{}");
+    // Settings saved before the options existed: "Symbols" became Special
+    // characters, "Easy to read" (lowercase and digits, no look-alikes)
+    // became its parts.
+    if (saved.symbols === false && saved.special === undefined) saved.special = false;
+    if (saved.readable) Object.assign(saved, { uppercase: false, special: false, avoidAmbiguous: true });
+    delete saved.symbols; delete saved.readable;
+    return { ...fallback, ...saved };
+  } catch (_) { return fallback; }
 })();
 let generatedValue = ""; let generateTimer = null; let copiedTimer = null;
 function saveGenerator() { try { localStorage.setItem("rbw-generator", JSON.stringify(generator)); } catch (_) { /* Per-viewer convenience only. */ } }
-function generatorMode() {
-  if (generator.type === "passphrase") return "passphrase";
-  if (generator.type === "pin") return "numbers";
-  return generator.readable ? "nonconfusables" : generator.symbols ? "all" : "no_symbols";
-}
 function generatorLength() {
   const spec = GENERATOR_TYPES[generator.type];
   const length = Number(generator.lengths[generator.type]);
   return Number.isInteger(length) ? Math.min(spec.max, Math.max(spec.min, length)) : spec.initial;
+}
+// What the host is asked for. A PIN is the host's digits-only shortcut.
+function generatorRequest() {
+  const length = generatorLength();
+  if (generator.type === "pin") return { length, passphrase: false, mode: "numbers" };
+  if (generator.type === "passphrase") return { length, passphrase: true, separator: generator.separator, capitalize: generator.capitalize, include_number: generator.includeNumber };
+  return { length, passphrase: false, uppercase: generator.uppercase, lowercase: generator.lowercase, numbers: generator.numbers, special: generator.special, min_numbers: generator.minNumbers, min_special: generator.minSpecial, avoid_ambiguous: generator.avoidAmbiguous };
+}
+// Keep the options satisfiable, as the host would otherwise refuse them: at
+// least one character set, a minimum only for a set that is on, and the
+// minimums within the length. Returns a note when it had to change something.
+function normalizeGenerator(changed) {
+  let note = null;
+  const sets = ["uppercase", "lowercase", "numbers", "special"];
+  if (!sets.some(set => generator[set])) { generator[changed] = true; note = "Keep at least one character set on."; }
+  if (!generator.numbers) generator.minNumbers = 0;
+  if (!generator.special) generator.minSpecial = 0;
+  const length = generatorLength();
+  generator.minNumbers = Math.max(0, Math.min(length, Math.floor(Number(generator.minNumbers)) || 0));
+  generator.minSpecial = Math.max(0, Math.min(length - generator.minNumbers, Math.floor(Number(generator.minSpecial)) || 0));
+  return note;
+}
+function generatorBits(value) {
+  if (generator.type === "passphrase") {
+    const words = Math.max(1, generatorLength());
+    return words * Math.log2(7776) + (generator.includeNumber ? Math.log2(10 * words) : 0);
+  }
+  if (generator.type === "pin") return value.length * Math.log2(10);
+  // Alphabet sizes as in rbw::pwgen: 26 + 26 + 10 + 32, minus I O l 1 0.
+  const pool = (generator.uppercase ? 26 - (generator.avoidAmbiguous ? 2 : 0) : 0) + (generator.lowercase ? 26 - (generator.avoidAmbiguous ? 1 : 0) : 0)
+    + (generator.numbers ? 10 - (generator.avoidAmbiguous ? 2 : 0) : 0) + (generator.special ? 32 : 0);
+  return value.length * Math.log2(Math.max(2, pool));
 }
 // Radio groups: only the checked radio is in the tab order, the arrow keys
 // move between them (and select, as native radios do), Home and End jump.
@@ -2068,19 +2105,20 @@ function renderGeneratorControls() {
   $("gen-length-label").textContent = spec.label; $("gen-length-value").textContent = length;
   $("gen-range-min").textContent = spec.min; $("gen-range-max").textContent = spec.max;
   $("gen-password-options").hidden = generator.type !== "password";
-  $("gen-symbols").checked = generator.symbols && !generator.readable; $("gen-symbols").disabled = generator.readable;
-  $("gen-symbols").closest(".switch-row").classList.toggle("is-disabled", generator.readable);
-  $("gen-readable").checked = generator.readable;
+  $("gen-passphrase-options").hidden = generator.type !== "passphrase";
+  for (const [id, key] of [["gen-uppercase", "uppercase"], ["gen-lowercase", "lowercase"], ["gen-numbers", "numbers"], ["gen-special", "special"], ["gen-ambiguous", "avoidAmbiguous"], ["gen-capitalize", "capitalize"], ["gen-include-number", "includeNumber"]]) $(id).checked = generator[key];
+  $("gen-min-numbers").value = generator.minNumbers; $("gen-min-numbers").max = length - generator.minSpecial; $("gen-min-numbers").disabled = !generator.numbers;
+  $("gen-min-special").value = generator.minSpecial; $("gen-min-special").max = length - generator.minNumbers; $("gen-min-special").disabled = !generator.special;
+  if (document.activeElement !== $("gen-separator")) $("gen-separator").value = generator.separator;
 }
 function renderGenerated(value) {
   generatedValue = value; const out = $("generated");
   out.classList.toggle("is-passphrase", generator.type === "passphrase");
-  if (generator.type === "passphrase") out.replaceChildren(...value.split(" ").map(word => element("span", word, "w")));
+  if (generator.type === "passphrase" && generator.separator) out.replaceChildren(...value.split(generator.separator).flatMap((word, index) => index ? [document.createTextNode(generator.separator), element("span", word, "w")] : [element("span", word, "w")]));
+  else if (generator.type === "passphrase") out.replaceChildren(element("span", value, "w"));
   else out.replaceChildren(...[...value].map(c => /[0-9]/.test(c) ? element("span", c, "d") : /[A-Za-z]/.test(c) ? document.createTextNode(c) : element("span", c, "s")));
   out.classList.remove("is-fresh"); void out.offsetWidth; out.classList.add("is-fresh");
-  const pool = { all: 94, no_symbols: 62, numbers: 10, nonconfusables: 24, passphrase: 7776 }[generatorMode()];
-  const units = generator.type === "passphrase" ? value.split(" ").length : value.length;
-  const bits = Math.round(units * Math.log2(pool));
+  const bits = Math.round(generatorBits(value));
   const [strength, label] = bits < 45 ? ["weak", "Weak"] : bits < 65 ? ["fair", "Fair"] : bits < 100 ? ["strong", "Strong"] : ["excellent", "Excellent"];
   $("generated").closest(".gen-card").dataset.strength = strength;
   $("gen-meter-fill").style.width = `${Math.min(100, Math.max(6, bits / 160 * 100))}%`;
@@ -2089,7 +2127,7 @@ function renderGenerated(value) {
 async function generatePassword() {
   clearTimeout(generateTimer);
   $("generate").classList.remove("is-spinning"); void $("generate").offsetWidth; $("generate").classList.add("is-spinning");
-  renderGenerated(await request("generate", { length: generatorLength(), passphrase: generator.type === "passphrase", mode: generatorMode() }));
+  renderGenerated(await request("generate", generatorRequest()));
 }
 function regenerateSoon(delay = 0) { clearTimeout(generateTimer); generateTimer = setTimeout(() => attempt(generatePassword), delay); }
 renderGeneratorControls();
@@ -2098,11 +2136,21 @@ $("gen-type").onclick = event => {
   generator.type = type; saveGenerator(); renderGeneratorControls(); regenerateSoon();
 };
 $("length").oninput = () => {
-  generator.lengths[generator.type] = Number($("length").value); renderGeneratorControls(); regenerateSoon(120);
+  generator.lengths[generator.type] = Number($("length").value); normalizeGenerator(); renderGeneratorControls(); regenerateSoon(120);
 };
 $("length").onchange = () => { saveGenerator(); regenerateSoon(); };
-$("gen-symbols").onchange = () => { generator.symbols = $("gen-symbols").checked; saveGenerator(); renderGeneratorControls(); regenerateSoon(); };
-$("gen-readable").onchange = () => { generator.readable = $("gen-readable").checked; saveGenerator(); renderGeneratorControls(); regenerateSoon(); };
+for (const [id, key] of [["gen-uppercase", "uppercase"], ["gen-lowercase", "lowercase"], ["gen-numbers", "numbers"], ["gen-special", "special"], ["gen-ambiguous", "avoidAmbiguous"], ["gen-capitalize", "capitalize"], ["gen-include-number", "includeNumber"]]) {
+  $(id).onchange = () => {
+    generator[key] = $(id).checked;
+    const note = normalizeGenerator(key);
+    saveGenerator(); renderGeneratorControls(); regenerateSoon();
+    if (note) message(note);
+  };
+}
+for (const [id, key] of [["gen-min-numbers", "minNumbers"], ["gen-min-special", "minSpecial"]]) {
+  $(id).onchange = () => { generator[key] = Number($(id).value); normalizeGenerator(); saveGenerator(); renderGeneratorControls(); regenerateSoon(); };
+}
+$("gen-separator").oninput = () => { generator.separator = $("gen-separator").value; saveGenerator(); regenerateSoon(250); };
 $("generate").onclick = () => attempt(generatePassword);
 // Save the generated value: into a new login for the current site, or as the
 // new password of an existing login. Both open the editor for review.

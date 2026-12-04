@@ -80,6 +80,37 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
         "passwordGen.diceware" => {
             Some(config.password_gen.diceware.to_string())
         }
+        "passwordGen.uppercase" => {
+            Some(config.password_gen.uppercase.unwrap_or(true).to_string())
+        }
+        "passwordGen.lowercase" => {
+            Some(config.password_gen.lowercase.unwrap_or(true).to_string())
+        }
+        "passwordGen.numbers" => {
+            Some(config.password_gen.numbers.unwrap_or(true).to_string())
+        }
+        "passwordGen.special" => {
+            Some(config.password_gen.special.unwrap_or(true).to_string())
+        }
+        "passwordGen.minNumbers" => {
+            config.password_gen.min_numbers.map(|n| n.to_string())
+        }
+        "passwordGen.minSpecial" => {
+            config.password_gen.min_special.map(|n| n.to_string())
+        }
+        "passwordGen.words" => {
+            config.password_gen.words.map(|n| n.to_string())
+        }
+        "passwordGen.separator" => config.password_gen.separator,
+        "passwordGen.avoidAmbiguous" => {
+            Some(config.password_gen.avoid_ambiguous.to_string())
+        }
+        "passwordGen.capitalize" => {
+            Some(config.password_gen.capitalize.to_string())
+        }
+        "passwordGen.includeNumber" => {
+            Some(config.password_gen.include_number.to_string())
+        }
         "clipboard" => {
             Some(clipboard_mechanism_str(config.clipboard).to_string())
         }
@@ -291,6 +322,69 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
                 .parse()
                 .context("failed to parse value for passwordGen.diceware")?;
         }
+        "passwordGen.uppercase" => {
+            config.password_gen.uppercase =
+                Some(value.parse().context(
+                    "passwordGen.uppercase must be true or false",
+                )?);
+        }
+        "passwordGen.lowercase" => {
+            config.password_gen.lowercase =
+                Some(value.parse().context(
+                    "passwordGen.lowercase must be true or false",
+                )?);
+        }
+        "passwordGen.numbers" => {
+            config.password_gen.numbers = Some(
+                value
+                    .parse()
+                    .context("passwordGen.numbers must be true or false")?,
+            );
+        }
+        "passwordGen.special" => {
+            config.password_gen.special = Some(
+                value
+                    .parse()
+                    .context("passwordGen.special must be true or false")?,
+            );
+        }
+        "passwordGen.avoidAmbiguous" => {
+            config.password_gen.avoid_ambiguous = value.parse().context(
+                "passwordGen.avoidAmbiguous must be true or false",
+            )?;
+        }
+        "passwordGen.capitalize" => {
+            config.password_gen.capitalize = value
+                .parse()
+                .context("passwordGen.capitalize must be true or false")?;
+        }
+        "passwordGen.includeNumber" => {
+            config.password_gen.include_number = value
+                .parse()
+                .context("passwordGen.includeNumber must be true or false")?;
+        }
+        "passwordGen.minNumbers" => {
+            config.password_gen.min_numbers =
+                Some(value.parse().context(
+                    "passwordGen.minNumbers must be a whole number",
+                )?);
+        }
+        "passwordGen.minSpecial" => {
+            config.password_gen.min_special =
+                Some(value.parse().context(
+                    "passwordGen.minSpecial must be a whole number",
+                )?);
+        }
+        "passwordGen.words" => {
+            config.password_gen.words = Some(
+                value
+                    .parse()
+                    .context("passwordGen.words must be a whole number")?,
+            );
+        }
+        "passwordGen.separator" => {
+            config.password_gen.separator = Some(value.to_string());
+        }
         "clipboard" => {
             config.clipboard = parse_clipboard_mechanism(value)?;
         }
@@ -382,6 +476,39 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
         }
         "passwordGen.diceware" => {
             config.password_gen.diceware = false;
+        }
+        "passwordGen.uppercase" => {
+            config.password_gen.uppercase = None;
+        }
+        "passwordGen.lowercase" => {
+            config.password_gen.lowercase = None;
+        }
+        "passwordGen.numbers" => {
+            config.password_gen.numbers = None;
+        }
+        "passwordGen.special" => {
+            config.password_gen.special = None;
+        }
+        "passwordGen.minNumbers" => {
+            config.password_gen.min_numbers = None;
+        }
+        "passwordGen.minSpecial" => {
+            config.password_gen.min_special = None;
+        }
+        "passwordGen.words" => {
+            config.password_gen.words = None;
+        }
+        "passwordGen.separator" => {
+            config.password_gen.separator = None;
+        }
+        "passwordGen.avoidAmbiguous" => {
+            config.password_gen.avoid_ambiguous = false;
+        }
+        "passwordGen.capitalize" => {
+            config.password_gen.capitalize = false;
+        }
+        "passwordGen.includeNumber" => {
+            config.password_gen.include_number = false;
         }
         "clipboard" => {
             config.clipboard = rbw::config::ClipboardMechanism::default();

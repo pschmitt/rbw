@@ -741,42 +741,99 @@ fn selector_flags(args: &Args, argv: &mut Vec<String>) {
     flag(argv, args, "ignorecase", "--ignorecase");
 }
 
+// The generator options that take a number or a string rather than a bare
+// option key, for "did the caller ask for generation".
+const PWGEN_TOGGLES: [&str; 4] =
+    ["uppercase", "lowercase", "numbers", "special"];
+const PWGEN_KEYS: [&str; 16] = [
+    "length",
+    "no_symbols",
+    "only_numbers",
+    "nonconfusables",
+    "diceware",
+    "uppercase",
+    "lowercase",
+    "numbers",
+    "special",
+    "min_numbers",
+    "min_special",
+    "avoid_ambiguous",
+    "words",
+    "separator",
+    "capitalize",
+    "include_number",
+];
+
+fn usize_arg(args: &Args, key: &str) -> Option<usize> {
+    args.u64(key).and_then(|n| usize::try_from(n).ok())
+}
+
+// `Some(true)`/`Some(false)` when the caller passed the option at all.
+fn toggle_arg(args: &Args, key: &str) -> Option<bool> {
+    args.0.get(key).and_then(Value::as_bool)
+}
+
 fn pwgen_args(args: &Args) -> super::PasswordGenArgs {
+    let on = |key| toggle_arg(args, key) == Some(true);
+    let off = |key| toggle_arg(args, key) == Some(false);
     super::PasswordGenArgs {
-        length: args.u64("length").and_then(|l| usize::try_from(l).ok()),
+        length: usize_arg(args, "length"),
         no_symbols: args.bool("no_symbols"),
         only_numbers: args.bool("only_numbers"),
         nonconfusables: args.bool("nonconfusables"),
         diceware: args.bool("diceware"),
+        uppercase: on("uppercase"),
+        no_uppercase: off("uppercase"),
+        lowercase: on("lowercase"),
+        no_lowercase: off("lowercase"),
+        numbers: on("numbers"),
+        no_numbers: off("numbers"),
+        special: on("special"),
+        no_special: off("special"),
+        min_numbers: usize_arg(args, "min_numbers"),
+        min_special: usize_arg(args, "min_special"),
+        avoid_ambiguous: args.bool("avoid_ambiguous"),
+        words: usize_arg(args, "words"),
+        separator: args.str("separator").map(str::to_string),
+        capitalize: args.bool("capitalize"),
+        include_number: args.bool("include_number"),
     }
 }
 
 fn has_pwgen_args(args: &Args) -> bool {
-    [
-        "length",
-        "no_symbols",
-        "only_numbers",
-        "nonconfusables",
-        "diceware",
-    ]
-    .iter()
-    .any(|k| args.0.contains_key(*k))
+    PWGEN_KEYS.iter().any(|k| args.0.contains_key(*k))
 }
 
 fn pwgen_flags(args: &Args, argv: &mut Vec<String>) {
-    if let Some(length) = args.u64("length") {
-        argv.push("--length".to_string());
-        argv.push(length.to_string());
+    for key in ["length", "min_numbers", "min_special", "words"] {
+        if let Some(n) = args.u64(key) {
+            argv.push(format!("--{}", key.replace('_', "-")));
+            argv.push(n.to_string());
+        }
+    }
+    for key in PWGEN_TOGGLES {
+        match toggle_arg(args, key) {
+            Some(true) => argv.push(format!("--{key}")),
+            Some(false) => argv.push(format!("--no-{key}")),
+            None => {}
+        }
     }
     flag(argv, args, "no_symbols", "--no-symbols");
     flag(argv, args, "only_numbers", "--only-numbers");
     flag(argv, args, "nonconfusables", "--nonconfusables");
     flag(argv, args, "diceware", "--diceware");
+    flag(argv, args, "avoid_ambiguous", "--avoid-ambiguous");
+    flag(argv, args, "capitalize", "--capitalize");
+    flag(argv, args, "include_number", "--include-number");
+    // `=` so that a separator such as `-` is not taken for a flag, and an
+    // empty one still counts.
+    if let Some(separator) = args.str("separator") {
+        argv.push(format!("--separator={separator}"));
+    }
 }
 
-fn generate_password(args: &Args) -> String {
-    let (len, ty) = super::resolve_pwgen(&pwgen_args(args));
-    rbw::pwgen::pwgen(ty, len)
+fn generate_password(args: &Args) -> anyhow::Result<String> {
+    Ok(super::resolve_pwgen(&pwgen_args(args)).generate()?)
 }
 
 // Writes a secret to a new 0600 file; the path is all that's reported.
@@ -1060,6 +1117,46 @@ fn pwgen_props() -> Vec<(&'static str, Value)> {
         ("only_numbers", boolean("Digits only")),
         ("nonconfusables", boolean("Avoid look-alike characters")),
         ("diceware", boolean("EFF word list passphrase")),
+        (
+            "uppercase",
+            boolean("Include uppercase letters (false: leave out)"),
+        ),
+        (
+            "lowercase",
+            boolean("Include lowercase letters (false: leave out)"),
+        ),
+        ("numbers", boolean("Include digits (false: leave out)")),
+        (
+            "special",
+            boolean("Include special characters (false: leave out)"),
+        ),
+        (
+            "min_numbers",
+            json!({ "type": "integer", "minimum": 0,
+                "description": "Minimum number of digits" }),
+        ),
+        (
+            "min_special",
+            json!({ "type": "integer", "minimum": 0,
+                "description": "Minimum number of special characters" }),
+        ),
+        (
+            "avoid_ambiguous",
+            boolean("Leave out ambiguous characters (I, l, 1, O, 0)"),
+        ),
+        (
+            "words",
+            integer("Number of words in a passphrase (implies diceware)"),
+        ),
+        (
+            "separator",
+            string("Passphrase word separator (implies diceware)"),
+        ),
+        ("capitalize", boolean("Capitalize passphrase words")),
+        (
+            "include_number",
+            boolean("Add a digit to a passphrase word"),
+        ),
     ]
 }
 
@@ -1358,7 +1455,7 @@ static TOOLS: &[Tool] = &[
             schema(&props, &[])
         },
         handler: |server, args| {
-            let password = generate_password(args);
+            let password = generate_password(args)?;
             if let Some(path) = args.str("output_file") {
                 return write_secret_file(path, &password);
             }
@@ -2132,7 +2229,7 @@ fn create(server: &Server, args: &Args) -> anyhow::Result<String> {
     } else if let Some(path) = args.str("password_file") {
         data.insert("password".to_string(), json!(read_file(path)?));
     } else if args.bool("generate") {
-        let password = generate_password(args);
+        let password = generate_password(args)?;
         data.insert("password".to_string(), json!(password));
         generated = Some(password);
     }

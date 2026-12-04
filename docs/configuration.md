@@ -33,8 +33,19 @@ The main sections are:
 * `fzf`: `enabled` picks ambiguous matches with fzf even without `--fzf`
   (on a terminal only), and `options` adds fzf options after rbw's defaults;
   the `RBW_FZF_OPTS` environment variable overrides `options`.
-* `passwordGen`: the default generation policy, with `noSymbols`,
-  `onlyNumbers`, `nonconfusables`, and `diceware` options.
+* `passwordGen`: the default generation policy, used by `rbw gen`,
+  `rbw create --generate`, the TUI (`^G`, and `S` to edit it) and the browser
+  extension. It mirrors Bitwarden's generator. Passwords: `length`,
+  `uppercase`, `lowercase`, `numbers` and `special` (each on unless set to
+  `false`), `minNumbers`, `minSpecial` and `avoidAmbiguous` (leaves out
+  `I l 1 O 0`). Passphrases (`diceware: true`): `words`, `separator`
+  (default a space), `capitalize` and `includeNumber`. The original keys
+  keep working: `noSymbols` (special off), `onlyNumbers` (digits only),
+  `nonconfusables` (the 24-character legacy alphabet) and `diceware` (a
+  passphrase; `length` counts words unless `words` is set). Settings that
+  cannot work (every set off, minimums above the length) make generation
+  fail with an explanation. Every key is also an `rbw config set
+  passwordGen.KEY` key and a `programs.rbw.settings.passwordGen` option.
 * `clipboard`: one of `auto`, `system`, or `osc52`.
 * `aliases`: a list of shortcut names for `rbw get`. Each entry has an
   `alias` (a single name, or a list of names sharing the same target), an

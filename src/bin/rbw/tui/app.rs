@@ -3463,7 +3463,16 @@ impl App {
     // configured generator policy (the settings panel's).
     fn generate_password_into_form(&mut self) {
         let password =
-            generated_password(&commands::tui_password_gen_policy());
+            match generated_password(&commands::tui_password_gen_policy()) {
+                Ok(password) => password,
+                Err(e) => {
+                    self.set_status(
+                        Level::Error,
+                        format!("password policy: {e}"),
+                    );
+                    return;
+                }
+            };
         let Mode::Edit(form) = &mut self.mode else {
             return;
         };
@@ -4130,12 +4139,10 @@ fn apply_field(base: &mut EditableCipher, kind: FieldKind, v: String) {
 }
 
 // A password made with the configured generator policy (`rbw gen`'s rules).
-fn generated_password(policy: &rbw::config::PasswordGenPolicy) -> String {
-    let (len, ty) = rbw::pwgen::resolve(
-        rbw::pwgen::GenFlags::default(),
-        rbw::pwgen::GenFlags::from(policy),
-    );
-    rbw::pwgen::pwgen(ty, len)
+fn generated_password(
+    policy: &rbw::config::PasswordGenPolicy,
+) -> Result<String, rbw::pwgen::GenError> {
+    rbw::pwgen::generate_with(&rbw::pwgen::GenFlags::default(), policy)
 }
 
 // ---- settings panel -------------------------------------------------------
@@ -4150,10 +4157,21 @@ fn generated_password(policy: &rbw::config::PasswordGenPolicy) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingKind {
     Length,
+    Uppercase,
+    Lowercase,
+    Numbers,
+    Special,
+    MinNumbers,
+    MinSpecial,
+    AvoidAmbiguous,
     NoSymbols,
     OnlyNumbers,
     Nonconfusables,
     Diceware,
+    Words,
+    Separator,
+    Capitalize,
+    IncludeNumber,
 }
 
 // A field's current value: free text (with its own cursor) or an on/off
@@ -4224,19 +4242,56 @@ impl SettingsView {
         &self,
     ) -> anyhow::Result<rbw::config::PasswordGenPolicy> {
         let mut policy = rbw::config::PasswordGenPolicy::default();
+        // Free-text number: empty means "not set".
+        let number =
+            |name: &str, input: &Input| -> anyhow::Result<Option<usize>> {
+                let v = input.value().trim();
+                if v.is_empty() {
+                    return Ok(None);
+                }
+                v.parse().map(Some).map_err(|_| {
+                    anyhow::anyhow!("{name} must be a whole number")
+                })
+            };
         for field in &self.fields {
             match (field.kind, &field.value) {
                 (SettingKind::Length, SettingValue::Text(input)) => {
-                    let v = input.value().trim();
-                    policy.length = if v.is_empty() {
-                        None
-                    } else {
-                        Some(v.parse().map_err(|_| {
-                            anyhow::anyhow!(
-                                "length must be a positive whole number"
-                            )
-                        })?)
-                    };
+                    policy.length = number("length", input)?;
+                }
+                (SettingKind::MinNumbers, SettingValue::Text(input)) => {
+                    policy.min_numbers = number("minimum numbers", input)?;
+                }
+                (SettingKind::MinSpecial, SettingValue::Text(input)) => {
+                    policy.min_special = number("minimum special", input)?;
+                }
+                (SettingKind::Words, SettingValue::Text(input)) => {
+                    policy.words = number("words", input)?;
+                }
+                (SettingKind::Separator, SettingValue::Text(input)) => {
+                    let v = input.value();
+                    policy.separator = (!v.is_empty()).then(|| v.to_string());
+                }
+                // On is the default, so only an off switch is stored.
+                (SettingKind::Uppercase, SettingValue::Toggle(b)) => {
+                    policy.uppercase = (!*b).then_some(false);
+                }
+                (SettingKind::Lowercase, SettingValue::Toggle(b)) => {
+                    policy.lowercase = (!*b).then_some(false);
+                }
+                (SettingKind::Numbers, SettingValue::Toggle(b)) => {
+                    policy.numbers = (!*b).then_some(false);
+                }
+                (SettingKind::Special, SettingValue::Toggle(b)) => {
+                    policy.special = (!*b).then_some(false);
+                }
+                (SettingKind::AvoidAmbiguous, SettingValue::Toggle(b)) => {
+                    policy.avoid_ambiguous = *b;
+                }
+                (SettingKind::Capitalize, SettingValue::Toggle(b)) => {
+                    policy.capitalize = *b;
+                }
+                (SettingKind::IncludeNumber, SettingValue::Toggle(b)) => {
+                    policy.include_number = *b;
                 }
                 (SettingKind::NoSymbols, SettingValue::Toggle(b)) => {
                     policy.no_symbols = *b;
@@ -4255,6 +4310,13 @@ impl SettingsView {
                 _ => {}
             }
         }
+        // Refuse a policy that could never generate anything (all
+        // character sets off, minimums above the length, ...).
+        rbw::pwgen::resolve(
+            &rbw::pwgen::GenFlags::default(),
+            &rbw::pwgen::GenFlags::from(&policy),
+        )
+        .validate()?;
         Ok(policy)
     }
 }
@@ -4262,34 +4324,85 @@ impl SettingsView {
 fn build_settings_fields(
     policy: &rbw::config::PasswordGenPolicy,
 ) -> Vec<SettingsField> {
+    let text = |label, kind, value: Option<String>| SettingsField {
+        label,
+        kind,
+        value: SettingValue::Text(Input::new(value.unwrap_or_default())),
+    };
+    let toggle = |label, kind, on| SettingsField {
+        label,
+        kind,
+        value: SettingValue::Toggle(on),
+    };
     vec![
-        SettingsField {
-            label: "Length",
-            kind: SettingKind::Length,
-            value: SettingValue::Text(Input::new(
-                policy.length.map_or_else(String::new, |l| l.to_string()),
-            )),
-        },
-        SettingsField {
-            label: "No symbols",
-            kind: SettingKind::NoSymbols,
-            value: SettingValue::Toggle(policy.no_symbols),
-        },
-        SettingsField {
-            label: "Only numbers",
-            kind: SettingKind::OnlyNumbers,
-            value: SettingValue::Toggle(policy.only_numbers),
-        },
-        SettingsField {
-            label: "Non-confusables",
-            kind: SettingKind::Nonconfusables,
-            value: SettingValue::Toggle(policy.nonconfusables),
-        },
-        SettingsField {
-            label: "Diceware",
-            kind: SettingKind::Diceware,
-            value: SettingValue::Toggle(policy.diceware),
-        },
+        text(
+            "Length",
+            SettingKind::Length,
+            policy.length.map(|l| l.to_string()),
+        ),
+        toggle(
+            "Uppercase (A-Z)",
+            SettingKind::Uppercase,
+            policy.uppercase.unwrap_or(true),
+        ),
+        toggle(
+            "Lowercase (a-z)",
+            SettingKind::Lowercase,
+            policy.lowercase.unwrap_or(true),
+        ),
+        toggle(
+            "Numbers (0-9)",
+            SettingKind::Numbers,
+            policy.numbers.unwrap_or(true),
+        ),
+        toggle(
+            "Special (!@#$%^&*)",
+            SettingKind::Special,
+            policy.special.unwrap_or(true),
+        ),
+        text(
+            "Minimum numbers",
+            SettingKind::MinNumbers,
+            policy.min_numbers.map(|n| n.to_string()),
+        ),
+        text(
+            "Minimum special",
+            SettingKind::MinSpecial,
+            policy.min_special.map(|n| n.to_string()),
+        ),
+        toggle(
+            "Avoid ambiguous",
+            SettingKind::AvoidAmbiguous,
+            policy.avoid_ambiguous,
+        ),
+        toggle("No symbols", SettingKind::NoSymbols, policy.no_symbols),
+        toggle(
+            "Only numbers",
+            SettingKind::OnlyNumbers,
+            policy.only_numbers,
+        ),
+        toggle(
+            "Non-confusables",
+            SettingKind::Nonconfusables,
+            policy.nonconfusables,
+        ),
+        toggle("Passphrase", SettingKind::Diceware, policy.diceware),
+        text(
+            "Words",
+            SettingKind::Words,
+            policy.words.map(|n| n.to_string()),
+        ),
+        text(
+            "Word separator",
+            SettingKind::Separator,
+            policy.separator.clone(),
+        ),
+        toggle("Capitalize", SettingKind::Capitalize, policy.capitalize),
+        toggle(
+            "Include number",
+            SettingKind::IncludeNumber,
+            policy.include_number,
+        ),
     ]
 }
 
@@ -4903,15 +5016,15 @@ mod test {
         let Mode::Settings(view) = &a.mode else {
             panic!("expected settings mode");
         };
-        assert!(matches!(view.fields[1].value, SettingValue::Toggle(false)));
+        assert!(matches!(view.fields[1].value, SettingValue::Toggle(true)));
 
-        a.handle_key(key(KeyCode::Tab)); // Length -> No symbols
-        a.handle_key(key(KeyCode::Char(' '))); // toggle it on
+        a.handle_key(key(KeyCode::Tab)); // Length -> Uppercase
+        a.handle_key(key(KeyCode::Char(' '))); // toggle it off
 
         let Mode::Settings(view) = &a.mode else {
             panic!("expected settings mode");
         };
-        assert!(matches!(view.fields[1].value, SettingValue::Toggle(true)));
+        assert!(matches!(view.fields[1].value, SettingValue::Toggle(false)));
         // Toggling only affects the focused field.
         let SettingValue::Text(length) = &view.fields[0].value else {
             panic!("expected the length field to stay text");
@@ -4948,18 +5061,37 @@ mod test {
         a.handle_key(key(KeyCode::Char('S')));
         a.handle_key(key(KeyCode::Char('2')));
         a.handle_key(key(KeyCode::Char('4')));
-        a.handle_key(key(KeyCode::Tab)); // Length -> No symbols
-        a.handle_key(key(KeyCode::Char(' '))); // toggle it on
+        a.handle_key(key(KeyCode::Tab)); // Length -> Uppercase
+        a.handle_key(key(KeyCode::Char(' '))); // toggle it off
 
         let Mode::Settings(view) = &a.mode else {
             panic!("expected settings mode");
         };
         let policy = view.rebuild_policy().unwrap();
         assert_eq!(policy.length, Some(24));
-        assert!(policy.no_symbols);
+        assert_eq!(policy.uppercase, Some(false));
+        // Switches left on are not stored.
+        assert_eq!(policy.lowercase, None);
+        assert!(!policy.no_symbols);
         assert!(!policy.only_numbers);
         assert!(!policy.nonconfusables);
         assert!(!policy.diceware);
+    }
+
+    // A policy that could never generate a password is refused when saving.
+    #[test]
+    fn settings_rebuild_policy_rejects_impossible_policies() {
+        let mut a = app_with_entries(1);
+        a.handle_key(key(KeyCode::Char('S')));
+        for _ in 0..4 {
+            a.handle_key(key(KeyCode::Tab));
+            a.handle_key(key(KeyCode::Char(' '))); // all four sets off
+        }
+        let Mode::Settings(view) = &a.mode else {
+            panic!("expected settings mode");
+        };
+        let err = view.rebuild_policy().unwrap_err().to_string();
+        assert!(err.contains("no character set"), "{err}");
     }
 
     // A non-numeric length is rejected rather than silently discarded, so a
@@ -6071,7 +6203,7 @@ mod test {
             only_numbers: true,
             ..rbw::config::PasswordGenPolicy::default()
         };
-        let password = generated_password(&policy);
+        let password = generated_password(&policy).unwrap();
         assert_eq!(password.len(), 31);
         assert!(password.chars().all(|c| c.is_ascii_digit()));
         assert_eq!(
@@ -6079,6 +6211,7 @@ mod test {
                 length: Some(12),
                 ..rbw::config::PasswordGenPolicy::default()
             })
+            .unwrap()
             .len(),
             12
         );

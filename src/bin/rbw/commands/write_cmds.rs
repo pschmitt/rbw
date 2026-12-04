@@ -9,8 +9,7 @@ pub fn add(
     json: bool,
     _yaml: bool,
     generate: bool,
-    gen_len: usize,
-    gen_ty: rbw::pwgen::Type,
+    generator: &rbw::pwgen::Generator,
     secure_note: bool,
     reprompt: bool,
     from_file: Option<&std::path::Path>,
@@ -36,7 +35,7 @@ pub fn add(
              password via generation or stdin, not both"
         );
     }
-    let generated = generate.then(|| rbw::pwgen::pwgen(gen_ty, gen_len));
+    let generated = generate.then(|| generator.generate()).transpose()?;
     if let Some(path) = from_file {
         return add_from_file(
             path,
@@ -286,10 +285,9 @@ pub fn generate(
     username: Option<&str>,
     uris: &[(String, Option<rbw::api::UriMatchType>)],
     folder: Option<&str>,
-    len: usize,
-    ty: rbw::pwgen::Type,
+    generator: &rbw::pwgen::Generator,
 ) -> anyhow::Result<()> {
-    let password = rbw::pwgen::pwgen(ty, len);
+    let password = generator.generate()?;
     println!("{password}");
 
     if let Some(name) = name {
