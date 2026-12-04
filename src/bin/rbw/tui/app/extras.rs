@@ -1001,6 +1001,7 @@ mod test {
                 fido2_credentials: passkeys,
             },
             fields: Vec::new(),
+            reprompt: false,
         }
     }
 
