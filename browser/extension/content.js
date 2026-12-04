@@ -149,7 +149,8 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
   };
   const capture = scope => {
     const inputs = deepInputs(scope);
-    const fields = inputs.filter(el => el.type === "password" && el.value && !el.disabled);
+    // Only a password the user can see: a hidden, prefilled one is not a sign-in.
+    const fields = inputs.filter(el => el.type === "password" && el.value && !el.disabled && el.getClientRects().length);
     if (fields.length > 3) return null;
     if (!fields.length) {
       // A step without a password: remember who is signing in for the next one.
@@ -164,6 +165,7 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
   // The same sign-in is reported once: a click, its Enter and its form submit all arrive.
   let lastOffer = { key: "", at: 0 };
   const offer = scope => {
+    if (!scope) return;
     const found = capture(scope);
     if (!found) return;
     const key = JSON.stringify([found.username, found.password]);
@@ -171,15 +173,17 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
     lastOffer = { key, at: Date.now() };
     api.runtime.sendMessage({ action: "save_offer", ...found }).catch(() => {});
   };
-  // The form of the event, else the closest ancestor that holds a password field.
+  // The form of the event, else the closest ancestor that holds a password
+  // field; none if there is neither (never the whole document, where a
+  // password field elsewhere would turn any "Next" click into an offer).
   const scopeOf = event => {
     let depth = 0;
     for (const node of event.composedPath()) {
       if (!(node instanceof Element)) continue;
       if (node instanceof HTMLFormElement) return node;
-      if (depth++ < 10 && node !== document.documentElement && deepInputs(node).some(el => el.type === "password")) return node;
+      if (depth++ < 10 && node !== document.documentElement && node !== document.body && deepInputs(node).some(el => el.type === "password")) return node;
     }
-    return document;
+    return null;
   };
   document.addEventListener("submit", event => {
     if (!event.isTrusted || !(event.target instanceof HTMLFormElement)) return;

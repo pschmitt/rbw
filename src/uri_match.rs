@@ -75,9 +75,12 @@ pub fn matches_url(
     given_url: &url::Url,
     default: crate::config::UriMatchDefault,
 ) -> bool {
-    // a match type from the future matches like none set
-    let match_type = match_type
-        .filter(|m| !matches!(m, crate::api::UriMatchType::Unknown(_)));
+    // A match type this build does not know fails closed: guessing could
+    // offer a credential to a site its owner excluded. Only "unset" uses
+    // the default.
+    if matches!(match_type, Some(crate::api::UriMatchType::Unknown(_))) {
+        return false;
+    }
     let Some(match_type) = match_type.or_else(|| default.match_type()) else {
         return matches_host_or_subdomain(url, given_url);
     };
@@ -130,10 +133,8 @@ pub fn matches_url(
             };
             rx.is_match(given_url.as_ref())
         }
-        crate::api::UriMatchType::Never => false,
-        crate::api::UriMatchType::Unknown(_) => {
-            matches_host_or_subdomain(url, given_url)
-        }
+        crate::api::UriMatchType::Never
+        | crate::api::UriMatchType::Unknown(_) => false,
     }
 }
 
@@ -145,4 +146,22 @@ fn host_port(url: &url::Url) -> Option<String> {
             |port| format!("{host}:{port}"),
         ),
     )
+}
+
+#[cfg(test)]
+mod unknown_match_type_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_match_type_fails_closed_and_unset_uses_the_default() {
+        let page = url::Url::parse("https://example.com/login").unwrap();
+        let default = crate::config::UriMatchDefault::default();
+        assert!(matches_url("https://example.com", None, &page, default));
+        assert!(!matches_url(
+            "https://example.com",
+            Some(crate::api::UriMatchType::Unknown(42)),
+            &page,
+            default
+        ));
+    }
 }

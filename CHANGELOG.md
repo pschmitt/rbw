@@ -55,6 +55,33 @@
   rows and years instead of only counting characters.
 * `rbw audit --hibp` looks up prefixes concurrently and caches them in
   memory.
+* The strength estimate recognises patterns in pieces of at most 24
+  characters and no longer allocates per piece, so auditing a vault of long
+  passwords is fast.
+* A URI match type rbw does not know (from a newer client) now matches
+  nothing instead of falling back to host matching.
+* Bitwarden JSON, encrypted JSON, zip and CSV exports keep master password
+  reprompt, favorite and the dates the vault stores (revision, archive)
+  instead of stamping the export time; imports restore reprompt and
+  favorite. Zip exports file attachments under `attachments/<item id>/`, so
+  items with the same name no longer swap files (imports still read the
+  older name-keyed layout).
+
+### Fixed
+
+* Editing an item from an older browser extension no longer turns off
+  master password reprompt, clears an identity's company or breaks linked
+  custom fields: what the request does not send keeps its stored value.
+* A password-protected Bitwarden export with absurd KDF settings is refused
+  with a clear error instead of overflowing or exhausting memory.
+* `rbw send edit --remove-password` reports a failed request instead of
+  ignoring it.
+* `rbw move` drops the checksums of empty-address URIs along with the rest
+  (they were encrypted with the old key).
+* Vault health: the exposed-passwords result is discarded when an item
+  changes or the findings differ, instead of staying on screen.
+* The browser extension's save offer needs a visible password field inside
+  the form or container of the click or Enter, never anywhere on the page.
 
 ### Fixed
 

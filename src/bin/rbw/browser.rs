@@ -27,6 +27,84 @@ struct Request {
     operation: Operation,
 }
 
+// The cipher of a `save` request, plus which optional keys the request
+// actually carried. An older popup (or an extension lagging the host) does
+// not send `reprompt`, an identity's `company` or a custom field's `linked`;
+// `EditableCipher` alone cannot tell that from "off"/"none", so an edit
+// would silently erase them. `keep_omitted` restores them from the item as
+// stored.
+struct SaveCipher {
+    cipher: commands::EditableCipher,
+    sent: SentKeys,
+}
+
+#[derive(Default)]
+struct SentKeys {
+    reprompt: bool,
+    company: bool,
+    // Per custom field: whether the request had a `linked` key.
+    linked: Vec<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for SaveCipher {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let sent = SentKeys {
+            reprompt: value.get("reprompt").is_some(),
+            company: value.pointer("/data/company").is_some(),
+            linked: value
+                .get("fields")
+                .and_then(serde_json::Value::as_array)
+                .map(|fields| {
+                    fields.iter().map(|f| f.get("linked").is_some()).collect()
+                })
+                .unwrap_or_default(),
+        };
+        let cipher =
+            serde_json::from_value(value).map_err(D::Error::custom)?;
+        Ok(Self { cipher, sent })
+    }
+}
+
+impl SentKeys {
+    fn keep_omitted(
+        &self,
+        cipher: &mut commands::EditableCipher,
+        previous: &commands::EditableCipher,
+    ) {
+        if !self.reprompt {
+            cipher.reprompt = previous.reprompt;
+        }
+        if !self.company {
+            if let (
+                commands::EditableData::Identity { company, .. },
+                commands::EditableData::Identity {
+                    company: stored, ..
+                },
+            ) = (&mut cipher.data, &previous.data)
+            {
+                company.clone_from(stored);
+            }
+        }
+        for (index, field) in cipher.fields.iter_mut().enumerate() {
+            if self.linked.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            if let Some(old) = previous.fields.get(index) {
+                if old.linked.is_some()
+                    && old.name == field.name
+                    && old.ty == field.ty
+                {
+                    field.linked.clone_from(&old.linked);
+                }
+            }
+        }
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 enum Operation {
@@ -106,7 +184,7 @@ enum Operation {
     Save {
         item: Option<String>,
         revision: Option<String>,
-        cipher: commands::EditableCipher,
+        cipher: SaveCipher,
         #[serde(default)]
         remove_passkeys: Vec<usize>,
     },
@@ -1739,7 +1817,7 @@ fn dispatch(
                 Operation::Save {
                     item,
                     revision,
-                    mut cipher,
+                    cipher: SaveCipher { mut cipher, sent },
                     remove_passkeys,
                 } => {
                     ensure!(!cipher.name.trim().is_empty(), "name required");
@@ -1766,6 +1844,7 @@ fn dispatch(
                         let previous = commands::decrypted_to_editable(
                             &commands::decrypt_cipher(&entry)?,
                         );
+                        sent.keep_omitted(&mut cipher, &previous);
                         // The browser never sees or supplies passkey private material.
                         if let commands::EditableData::Login {
                             fido2_credentials,
@@ -2464,6 +2543,46 @@ fn detail(entry: &rbw::db::Entry) -> anyhow::Result<Value> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    fn parse_save(value: serde_json::Value) -> super::SaveCipher {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn save_keeps_stored_values_for_omitted_keys() {
+        let previous = parse_save(serde_json::json!({
+            "name": "id", "reprompt": true,
+            "data": {"type": "identity", "company": "Acme"},
+            "fields": [{"name": "f", "type": "linked", "linked": "company"}]
+        }))
+        .cipher;
+        // An older popup: none of the newer keys.
+        let mut old = parse_save(serde_json::json!({
+            "name": "id",
+            "data": {"type": "identity"},
+            "fields": [{"name": "f", "type": "linked"}]
+        }));
+        old.sent.keep_omitted(&mut old.cipher, &previous);
+        assert!(old.cipher.reprompt);
+        assert!(matches!(&old.cipher.data,
+            super::commands::EditableData::Identity { company, .. }
+                if company.as_deref() == Some("Acme")));
+        assert_eq!(old.cipher.fields[0].linked.as_deref(), Some("company"));
+
+        // A current popup that explicitly clears them is obeyed.
+        let mut new = parse_save(serde_json::json!({
+            "name": "id", "reprompt": false,
+            "data": {"type": "identity", "company": null},
+            "fields": [{"name": "f", "type": "linked", "linked": null}]
+        }));
+        new.sent.keep_omitted(&mut new.cipher, &previous);
+        assert!(!new.cipher.reprompt);
+        assert!(matches!(
+            &new.cipher.data,
+            super::commands::EditableData::Identity { company: None, .. }
+        ));
+        assert_eq!(new.cipher.fields[0].linked, None);
+    }
+
     #[test]
     fn browser_audit_operations_are_fixed_labels() {
         use super::Operation;

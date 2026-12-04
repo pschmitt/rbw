@@ -311,6 +311,23 @@ pub struct BwItem {
         skip_serializing_if = "Option::is_none"
     )]
     pub deleted_date: Option<String>,
+    #[serde(
+        rename = "revisionDate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub revision_date: Option<String>,
+    #[serde(
+        rename = "creationDate",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub creation_date: Option<String>,
+    // Bitwarden writes 0 (off) or 1 (on).
+    #[serde(default)]
+    pub reprompt: Option<u8>,
+    #[serde(default)]
+    pub favorite: Option<bool>,
     #[serde(rename = "type")]
     pub ty: u16,
     pub name: String,
@@ -407,6 +424,11 @@ struct BwEncryptedEnvelope {
 // Argon2id into a 32 byte key, then HKDF-Expand that key into separate
 // "enc"/"mac" halves) but keyed on the export's random salt instead of the
 // account email, since an export has no notion of an account to salt with.
+const MAX_EXPORT_KDF_ITERATIONS: u32 = 10_000_000;
+const MAX_EXPORT_ARGON2_ITERATIONS: u32 = 100;
+const MAX_EXPORT_ARGON2_MEMORY_MIB: u32 = 2048;
+const MAX_EXPORT_ARGON2_PARALLELISM: u32 = 64;
+
 fn derive_export_keys(
     password: &[u8],
     salt: &[u8],
@@ -417,6 +439,13 @@ fn derive_export_keys(
 ) -> Result<rbw::locked::Keys> {
     let iterations = std::num::NonZeroU32::new(iterations)
         .context("encrypted export has a zero KDF iteration count")?;
+    // The export is untrusted: bound the work (Bitwarden's own limits are
+    // well below these) before spending it.
+    anyhow::ensure!(
+        iterations.get() <= MAX_EXPORT_KDF_ITERATIONS,
+        "encrypted export asks for {iterations} KDF iterations \
+         (limit {MAX_EXPORT_KDF_ITERATIONS}); refusing"
+    );
 
     let mut keys = rbw::locked::Vec::new();
     keys.extend(std::iter::repeat_n(0, 64));
@@ -440,11 +469,30 @@ fn derive_export_keys(
                 "encrypted export uses Argon2id but is missing \
                  kdfParallelism",
             )?;
+            anyhow::ensure!(
+                (1..=MAX_EXPORT_ARGON2_MEMORY_MIB).contains(&memory),
+                "encrypted export asks for {memory} MiB of Argon2 memory \
+                 (limit {MAX_EXPORT_ARGON2_MEMORY_MIB}); refusing"
+            );
+            anyhow::ensure!(
+                (1..=MAX_EXPORT_ARGON2_PARALLELISM).contains(&parallelism),
+                "encrypted export asks for Argon2 parallelism \
+                 {parallelism} (limit {MAX_EXPORT_ARGON2_PARALLELISM}); \
+                 refusing"
+            );
+            anyhow::ensure!(
+                iterations.get() <= MAX_EXPORT_ARGON2_ITERATIONS,
+                "encrypted export asks for {iterations} Argon2 passes \
+                 (limit {MAX_EXPORT_ARGON2_ITERATIONS}); refusing"
+            );
+            let memory_kib = memory
+                .checked_mul(1024)
+                .context("encrypted export's Argon2 memory overflows")?;
             let argon2_config = argon2::Argon2::new(
                 argon2::Algorithm::Argon2id,
                 argon2::Version::V0x13,
                 argon2::Params::new(
-                    memory * 1024,
+                    memory_kib,
                     iterations.get(),
                     parallelism,
                     Some(32),
@@ -581,12 +629,11 @@ pub fn encrypt_encrypted_json(
 }
 
 // An attachment extracted from a "zip (with attachments)" export, keyed by
-// the *sanitized display name* of the item that owns it (see
-// `sanitize_zip_folder_name`) -- confirmed against a real `bw export
-// --format zip` that this is the only association available: the
-// exported `data.json`'s own per-item `attachments` arrays are always
-// empty, even inside a zip export, so there's no id-based mapping
-// anywhere in the archive to use instead.
+// the name of the folder it sits in: the owning item's id in archives rbw
+// writes (and Bitwarden's web vault), or the *sanitized display name* of
+// the item (see `sanitize_zip_folder_name`) in archives made by `bw export
+// --format zip`, where the exported `data.json`'s own per-item
+// `attachments` arrays are always empty.
 pub struct ZipAttachment {
     pub file_name: String,
     pub data: Vec<u8>,
@@ -607,7 +654,8 @@ pub fn sanitize_zip_folder_name(name: &str) -> String {
 
 // Bitwarden's CLI (`bw export --format zip`) lays a zip export out as the
 // plain JSON data file at the root plus one folder per item under
-// `attachments/<sanitized item name>/<file name>`.
+// `attachments/<sanitized item name>/<file name>`. rbw's own archives use
+// `attachments/<item id>/<file name>`; the importer accepts both.
 pub fn parse_zip(
     raw: &[u8],
 ) -> Result<(
@@ -682,10 +730,10 @@ pub fn parse_zip(
 
 // Builds a "zip (with attachments)" export: `json_text` (the same shape
 // `parse_bitwarden_json` reads) as `data.json` at the archive root, plus
-// one file per `(item name, file name, bytes)` triple under
-// `attachments/<sanitized item name>/<file name>` -- the real layout
-// confirmed by `parse_zip`'s doc comment, so a real `bw import --format
-// zip` can read this back.
+// one file per `(item id, file name, bytes)` triple under
+// `attachments/<item id>/<file name>`. Keyed by id, two items with the same
+// name cannot swap or lose files; `parse_zip`'s importer also still reads
+// the older `attachments/<sanitized item name>/` layout.
 pub fn write_zip(
     json_text: &str,
     attachments: &[(String, String, Vec<u8>)],
@@ -703,9 +751,18 @@ pub fn write_zip(
             .write_all(json_text.as_bytes())
             .context("failed to write data.json in the zip export")?;
 
-        for (item_name, file_name, data) in attachments {
-            let folder = sanitize_zip_folder_name(item_name);
-            let path = format!("attachments/{folder}/{file_name}");
+        let mut used = std::collections::HashSet::new();
+        for (item_id, file_name, data) in attachments {
+            let folder = sanitize_zip_folder_name(item_id);
+            let file_name =
+                sanitize_zip_folder_name(file_name).replace("..", "_");
+            // Two attachments of one item may share a file name.
+            let mut path = format!("attachments/{folder}/{file_name}");
+            let mut n = 1_u32;
+            while !used.insert(path.clone()) {
+                n += 1;
+                path = format!("attachments/{folder}/{n}-{file_name}");
+            }
             writer.start_file(&path, options).with_context(|| {
                 format!("failed to start {path} in the zip export")
             })?;
@@ -787,12 +844,16 @@ pub fn write_csv(vault: &BwVault) -> Result<(String, usize)> {
         writer
             .write_record([
                 folder.as_str(),
-                "false",
+                if item.favorite == Some(true) { "1" } else { "" },
                 ty_str,
                 item.name.as_str(),
                 item.notes.as_deref().unwrap_or_default(),
                 fields.as_str(),
-                "0",
+                if item.reprompt.unwrap_or(0) == 0 {
+                    "0"
+                } else {
+                    "1"
+                },
                 item.archived_date.as_deref().unwrap_or_default(),
                 login
                     .and_then(|l| l.uris.first())
@@ -1013,7 +1074,7 @@ mod test {
         let json_text =
             r#"{"items": [{"id": "1", "type": 2, "name": "a/note"}]}"#;
         let attachments = vec![(
-            "a/note".to_string(),
+            "item-id".to_string(),
             "photo.png".to_string(),
             b"pngbytes".to_vec(),
         )];
@@ -1024,12 +1085,56 @@ mod test {
         assert_eq!(bw.items.len(), 1);
         assert_eq!(bw.items[0].name, "a/note");
 
-        // The folder name is sanitized on write, so it's looked up
-        // sanitized too.
-        let files = &parsed_attachments["a_note"];
+        // The folder is the item id.
+        let files = &parsed_attachments["item-id"];
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].file_name, "photo.png");
         assert_eq!(files[0].data, b"pngbytes");
+    }
+
+    #[test]
+    fn test_write_zip_keeps_duplicate_file_names_apart() {
+        let zip = write_zip(
+            r#"{"items": []}"#,
+            &[
+                ("a".to_string(), "f.txt".to_string(), b"1".to_vec()),
+                ("a".to_string(), "f.txt".to_string(), b"2".to_vec()),
+            ],
+        )
+        .unwrap();
+        let (_, files) = parse_zip(&zip).unwrap();
+        assert_eq!(files["a"].len(), 2);
+    }
+
+    #[test]
+    fn test_export_kdf_parameters_from_untrusted_data_are_bounded() {
+        let derive = |kdf, iterations, memory, parallelism| {
+            derive_export_keys(
+                b"pw",
+                b"saltsaltsalt",
+                kdf,
+                iterations,
+                memory,
+                parallelism,
+            )
+            .err()
+            .map(|e| e.to_string())
+        };
+        let argon = rbw::api::KdfType::Argon2id;
+        let pbkdf2 = rbw::api::KdfType::Pbkdf2;
+        // `memory * 1024` would overflow a u32.
+        assert!(derive(argon, 3, Some(u32::MAX), Some(1))
+            .unwrap()
+            .contains("Argon2 memory"));
+        assert!(derive(argon, 3, Some(64), Some(u32::MAX))
+            .unwrap()
+            .contains("parallelism"));
+        assert!(derive(argon, 1_000_000, Some(64), Some(1))
+            .unwrap()
+            .contains("Argon2 passes"));
+        assert!(derive(pbkdf2, u32::MAX, None, None)
+            .unwrap()
+            .contains("KDF iterations"));
     }
 
     #[test]
@@ -1046,6 +1151,10 @@ mod test {
                         "2026-07-29T12:00:00.000Z".to_string(),
                     ),
                     deleted_date: None,
+                    revision_date: None,
+                    creation_date: None,
+                    reprompt: None,
+                    favorite: None,
                     ty: 1,
                     name: "a login".to_string(),
                     notes: None,
@@ -1077,6 +1186,10 @@ mod test {
                     folder_id: None,
                     archived_date: None,
                     deleted_date: None,
+                    revision_date: None,
+                    creation_date: None,
+                    reprompt: None,
+                    favorite: None,
                     ty: 5,
                     name: "an ssh key".to_string(),
                     notes: None,

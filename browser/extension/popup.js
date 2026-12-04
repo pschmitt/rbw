@@ -71,6 +71,8 @@ document.querySelector("main").addEventListener("scroll", () => {
 async function request(action, values = {}) {
   const busy = !["preferences", "pending", "save_offers", "popup_notice", "passkey_sync_failure", "status", "favicon", "popup_state", "save_popup_state", "edit_draft", "save_edit_draft", "totp"].includes(action);
   if (busy) loading(true);
+  // A changed vault makes the breach check's answers stale: it runs again.
+  if (["save", "mutate", "move", "history_restore", "import"].includes(action)) dropExposed();
   try {
     const response = await api.runtime.sendMessage({ action, account: $("account").value, ...values });
     if (response?.error) {

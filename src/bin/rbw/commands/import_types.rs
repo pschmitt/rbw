@@ -192,6 +192,12 @@ pub(super) struct ImportedEntry {
     pub(super) deleted: bool,
     #[serde(default)]
     pub(super) attachments: Vec<serde_json::Value>,
+    // `None`: the source does not say (an older rbw export); an overwrite
+    // then keeps the existing entry's value.
+    #[serde(default)]
+    pub(super) reprompt: Option<bool>,
+    #[serde(default)]
+    pub(super) favorite: Option<bool>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -290,9 +296,10 @@ pub(super) fn bw_vault_to_imported(
                 })
                 .collect();
 
-            let entry_attachments = attachments
-                .as_mut()
-                .map_or_else(Vec::new, |all| bw_item_attachments(&name, all));
+            let entry_attachments =
+                attachments.as_mut().map_or_else(Vec::new, |all| {
+                    bw_item_attachments(item.id.as_deref(), &name, all)
+                });
 
             Some(ImportedEntry {
                 id: item.id,
@@ -310,6 +317,8 @@ pub(super) fn bw_vault_to_imported(
                 archived: item.archived_date.is_some(),
                 deleted: item.deleted_date.is_some(),
                 attachments: entry_attachments,
+                reprompt: Some(item.reprompt.unwrap_or(0) != 0),
+                favorite: Some(item.favorite.unwrap_or(false)),
             })
         })
         .collect();
@@ -425,14 +434,15 @@ pub(super) fn bw_item_data(
     }
 }
 
-// Pulls every attachment the zip archive has under `item_name`'s (sanitized)
-// folder -- see `import_bitwarden::sanitize_zip_folder_name` -- since a
-// real export's per-item `attachments` metadata is always empty even
-// inside a zip export, leaving the sanitized display name as the only
-// association between a folder and the item that owns it. Two items
-// sharing an identical name are therefore inherently ambiguous; whichever
-// is converted first claims the shared folder.
+// Pulls every attachment the zip archive has for an item: the folder named
+// after its id first (rbw's own archives), else the one named after its
+// (sanitized) name -- see `import_bitwarden::sanitize_zip_folder_name` --
+// which is all an older archive has, since a real export's per-item
+// `attachments` metadata is always empty. In the name form, two items
+// sharing an identical name are inherently ambiguous; whichever is
+// converted first claims the shared folder.
 pub(super) fn bw_item_attachments(
+    item_id: Option<&str>,
     item_name: &str,
     all: &mut std::collections::HashMap<
         String,
@@ -440,7 +450,11 @@ pub(super) fn bw_item_attachments(
     >,
 ) -> Vec<serde_json::Value> {
     let key = crate::import_bitwarden::sanitize_zip_folder_name(item_name);
-    let Some(candidates) = all.remove(&key) else {
+    let Some(candidates) = item_id
+        .map(crate::import_bitwarden::sanitize_zip_folder_name)
+        .and_then(|id| all.remove(&id))
+        .or_else(|| all.remove(&key))
+    else {
         return Vec::new();
     };
 
@@ -458,9 +472,12 @@ pub(super) fn bw_item_attachments(
 // Converts rbw's own decrypted export vault into a Bitwarden `BwVault` --
 // the inverse of `bw_vault_to_imported` -- so `rbw export --format
 // bitwarden-*` can reuse the same schema plumbing `rbw import` uses. Also
-// returns every attachment as (item name, file name, decrypted bytes),
-// keyed by name (not id) since that's the only association a zip export
-// preserves; only the `bitwarden-zip` format actually embeds these.
+// returns every attachment as (item id, file name, decrypted bytes); only
+// the `bitwarden-zip` format actually embeds these.
+fn now_rfc3339() -> String {
+    humantime::format_rfc3339(std::time::SystemTime::now()).to_string()
+}
+
 pub(super) fn exported_vault_to_bw(
     vault: &ExportedVault,
 ) -> (
@@ -514,7 +531,7 @@ pub(super) fn exported_vault_to_bw(
                 if let Ok(data) = rbw::base64::decode(&attachment.data_base64)
                 {
                     attachments_out.push((
-                        entry.name.clone(),
+                        entry.id.clone(),
                         attachment.file_name.clone(),
                         data,
                     ));
@@ -531,14 +548,26 @@ pub(super) fn exported_vault_to_bw(
                     .folder
                     .as_ref()
                     .and_then(|name| folder_ids.get(name).cloned()),
+                // The vault stores an archive date and a revision date only;
+                // a trashed item has no stored trash date, and the server
+                // bumps the revision date when it trashes one. The import
+                // reads these dates as flags, so an archived or trashed
+                // item without any date still needs one (now).
                 archived_date: entry.archived.then(|| {
-                    humantime::format_rfc3339(std::time::SystemTime::now())
-                        .to_string()
+                    entry
+                        .archived_date
+                        .clone()
+                        .or_else(|| entry.revision_date.clone())
+                        .unwrap_or_else(now_rfc3339)
                 }),
                 deleted_date: entry.deleted.then(|| {
-                    humantime::format_rfc3339(std::time::SystemTime::now())
-                        .to_string()
+                    entry.revision_date.clone().unwrap_or_else(now_rfc3339)
                 }),
+                revision_date: entry.revision_date.clone(),
+                // The vault does not keep a creation date.
+                creation_date: None,
+                reprompt: Some(u8::from(entry.reprompt)),
+                favorite: Some(entry.favorite),
                 ty,
                 name: entry.name.clone(),
                 notes: entry.notes.clone(),
@@ -851,7 +880,7 @@ pub(super) fn imported_to_editable(
                 linked: f.linked.clone(),
             })
             .collect(),
-        reprompt: false,
+        reprompt: imported.reprompt.unwrap_or(false),
     }
 }
 

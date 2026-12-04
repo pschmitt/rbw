@@ -181,7 +181,7 @@ pub(super) fn file_vault_from_imported(
                 deleted: imported.deleted,
                 account: None,
                 revision_date: None,
-                reprompt: false,
+                reprompt: imported.reprompt.unwrap_or(false),
             }
         })
         .collect();
@@ -354,6 +354,10 @@ pub(super) fn to_exported_entry(
         collection_ids: extra.collection_ids,
         archived: decrypted.archived,
         deleted: decrypted.deleted,
+        favorite: false,
+        reprompt: decrypted.reprompt,
+        archived_date: None,
+        revision_date: decrypted.revision_date.clone(),
         attachments: decrypted
             .attachments
             .iter()

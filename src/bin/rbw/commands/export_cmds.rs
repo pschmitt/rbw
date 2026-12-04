@@ -25,6 +25,14 @@ pub(super) struct ExportedEntry {
     pub(super) archived: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(super) deleted: bool,
+    pub(super) favorite: bool,
+    // Master password reprompt on/off.
+    pub(super) reprompt: bool,
+    // Timestamps the vault actually stores (RFC 3339); absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) archived_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) revision_date: Option<String>,
     // empty unless `--attachments` was passed, so exports produced
     // without that flag are byte-for-byte identical to before it
     // existed
@@ -249,6 +257,10 @@ pub(super) fn build_exported_vault_matching(
             collection_ids: entry.collection_ids.clone(),
             archived: entry.archived,
             deleted: entry.deleted,
+            favorite: entry.favorite,
+            reprompt: entry.master_password_reprompt.is_set(),
+            archived_date: entry.archived_date.clone(),
+            revision_date: entry.revision_date.clone(),
             attachments: exported_attachments,
         });
         pb.inc(1);

@@ -524,13 +524,14 @@ pub fn update_send(
     let keys = derive(&material)?;
 
     if params.remove_password {
-        let _ = request(
+        request(
             db,
             "PUT",
             &format!("/sends/{send_id}/remove-password"),
             None,
             None,
-        );
+        )
+        .context("failed to remove the Send's password")?;
         existing["password"] = Value::Null;
     }
 

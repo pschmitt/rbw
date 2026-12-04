@@ -17,7 +17,9 @@ Logins match pages by each URI's match detection, as in Bitwarden. URIs without
 their own setting use rbw's `defaultUriMatch`: `domain` (the default) matches
 the saved host and its subdomains, `base_domain` matches like Bitwarden's
 "Base domain". The add-on options can override the default for this browser
-only, and the item editor sets match detection per URI.
+only, and the item editor sets match detection per URI. A match detection
+value this rbw does not know (set by a newer client) matches nothing, rather
+than guessing; only an unset one uses the default.
 
 ## TOTP
 

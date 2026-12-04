@@ -32,7 +32,7 @@ export default [
     files: ["extension/popup-audit.js"],
     languageOptions: { globals: { itemRow: "readonly", element: "readonly", AUDIT_PAGE: "readonly", $: "readonly", healthState: "writable", healthRun: "readonly", request: "readonly", attempt: "readonly" } },
   },
-  { files: ["extension/popup.js"], languageOptions: { globals: { runAudit: "readonly", scanPageQr: "readonly" } } },
+  { files: ["extension/popup.js"], languageOptions: { globals: { runAudit: "readonly", dropExposed: "readonly", scanPageQr: "readonly" } } },
   { files: ["extension/qr-scan.js"], languageOptions: { globals: { jsQR: "readonly" } } },
   { files: ["extension/background.js"], languageOptions: { globals: { remoteAgent: "readonly" } } },
   {

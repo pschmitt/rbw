@@ -550,6 +550,8 @@ pub struct ImportCipherEntry {
     pub history: Vec<crate::db::HistoryEntry>,
     pub folder_id: Option<String>,
     pub collection_ids: Vec<String>,
+    pub reprompt: bool,
+    pub favorite: bool,
 }
 
 pub fn import_ciphers(

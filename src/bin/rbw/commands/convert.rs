@@ -179,6 +179,12 @@ pub(super) fn carry_login_extras(
     };
 
     new_extras.clone_from(old_extras);
+    if !keep_checksums {
+        // Under another key (a move) the old checksums can't be checked.
+        for empty in &mut new_extras.empty_uris {
+            empty.checksum = None;
+        }
+    }
     let new_password = password.as_deref().filter(|p| !p.is_empty());
     if new_password.is_some()
         && new_password != old_password.filter(|p| !p.is_empty())

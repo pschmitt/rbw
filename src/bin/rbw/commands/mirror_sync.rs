@@ -413,6 +413,8 @@ pub(super) fn save_mirror_state(
             history: Vec::new(),
             folder_id: None,
             collection_ids: vec![state_collection_id.clone()],
+            reprompt: false,
+            favorite: false,
         };
         let (tokens, ()) = rbw::actions::import_organization_ciphers(
             access_token,

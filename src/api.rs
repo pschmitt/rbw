@@ -1809,6 +1809,12 @@ struct ImportCipherReq {
     ssh_key: Option<CipherSshKey>,
     #[serde(rename = "passwordHistory")]
     password_history: Vec<CiphersPutReqHistory>,
+    // Only sent when the entry asks for master password reprompt / is a
+    // favorite, as with `CiphersPostReq`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reprompt: Option<CipherRepromptType>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    favorite: bool,
     // The account's user id, which Vaultwarden >= 1.37.4 (and Bitwarden,
     // since web-v2025.6.0) require on every cipher write and check against
     // the authenticated user. Omitted if it can't be determined.
@@ -2871,6 +2877,8 @@ impl Client {
                 .iter()
                 .map(CiphersPutReqHistory::new)
                 .collect(),
+            reprompt: entry.reprompt.then_some(CipherRepromptType::Password),
+            favorite: entry.favorite,
             encrypted_for,
         })
     }

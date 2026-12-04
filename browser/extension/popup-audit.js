@@ -28,6 +28,7 @@ function auditSection(id, iconName, title, tone, count, note, fill) {
 // to a third party, so nothing is sent until the button is pressed. Results
 // live as long as the unlocked vault view (healthRun changes on lock).
 let auditLast = null, auditExposed = null;
+function dropExposed() { auditExposed = null; }
 function exposedPrompt(note, again) {
   const section = element("details", null, "health-section tone-idle"); section.id = "health-exposed"; section.dataset.pending = "1";
   const head = element("summary"), badge = element("span", null, "health-badge small"); badge.append(icon("warning"));
@@ -106,6 +107,8 @@ async function runAudit() {
   try {
     const result = await request("audit");
     if (run !== healthRun) return;
+    // Different findings mean the vault changed (maybe by a sync): the breach check ran on the old one.
+    if (auditLast && JSON.stringify(auditLast) !== JSON.stringify(result)) auditExposed = null;
     renderAudit(result); healthState = "done";
   } catch (error) {
     if (run === healthRun) { healthState = "idle"; $("audit-results").replaceChildren(); }

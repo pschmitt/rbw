@@ -179,6 +179,8 @@ fn imported_login(name: &str, username: Option<&str>) -> ImportedEntry {
         archived: false,
         deleted: false,
         attachments: Vec::new(),
+        reprompt: None,
+        favorite: None,
     }
 }
 
@@ -2287,6 +2289,10 @@ fn test_mirror_round_trip_carries_fido2_credentials() {
         folder_id: None,
         archived_date: None,
         deleted_date: None,
+        revision_date: None,
+        creation_date: None,
+        reprompt: None,
+        favorite: None,
         ty: 1,
         name: "example".to_string(),
         notes: None,
@@ -2339,6 +2345,10 @@ fn test_load_from_file_reads_plain_json_export() {
             collection_ids: vec![],
             archived: false,
             deleted: false,
+            favorite: false,
+            reprompt: false,
+            archived_date: None,
+            revision_date: None,
             attachments: vec![ExportedAttachment {
                 id: "att-1".to_string(),
                 file_name: "secret.txt".to_string(),
@@ -2596,6 +2606,10 @@ fn test_save_to_file_round_trips_through_load_from_file() {
         collection_ids: vec!["col-1".to_string()],
         archived: false,
         deleted: false,
+        favorite: false,
+        reprompt: false,
+        archived_date: None,
+        revision_date: None,
         attachments: vec![],
     }];
     let collections = vec![ExportedCollection {
@@ -3839,6 +3853,10 @@ fn sample_exported_entry(
         collection_ids: vec![],
         archived: false,
         deleted: false,
+        favorite: false,
+        reprompt: false,
+        archived_date: None,
+        revision_date: None,
         attachments,
     }
 }
@@ -4448,6 +4466,10 @@ fn test_exported_vault_to_bw_converts_rbw_export_shape() {
                 collection_ids: vec!["c1".to_string()],
                 archived: true,
                 deleted: true,
+                favorite: false,
+                reprompt: false,
+                archived_date: None,
+                revision_date: None,
                 attachments: vec![],
             },
             ExportedEntry {
@@ -4462,6 +4484,10 @@ fn test_exported_vault_to_bw_converts_rbw_export_shape() {
                 collection_ids: vec![],
                 archived: false,
                 deleted: false,
+                favorite: false,
+                reprompt: false,
+                archived_date: None,
+                revision_date: None,
                 attachments: vec![],
             },
         ],
@@ -4561,7 +4587,7 @@ fn test_bw_item_attachments_matches_by_sanitized_item_name() {
         ],
     );
 
-    let out = bw_item_attachments("email: p@x.dev", &mut all);
+    let out = bw_item_attachments(None, "email: p@x.dev", &mut all);
     assert_eq!(out.len(), 2);
     assert_eq!(out[0]["file_name"], "photo.png");
     assert_eq!(out[0]["data_base64"], rbw::base64::encode(b"pngbytes"));
@@ -4571,7 +4597,28 @@ fn test_bw_item_attachments_matches_by_sanitized_item_name() {
     assert!(!all.contains_key("email_ p@x.dev"));
 
     // An item with no matching folder just gets no attachments.
-    assert_eq!(bw_item_attachments("nothing here", &mut all).len(), 0);
+    assert_eq!(bw_item_attachments(None, "nothing here", &mut all).len(), 0);
+}
+
+#[test]
+fn test_bw_item_attachments_prefers_the_item_id_folder() {
+    let za = |name: &str| crate::import_bitwarden::ZipAttachment {
+        file_name: name.to_string(),
+        data: name.as_bytes().to_vec(),
+    };
+    let mut all = std::collections::HashMap::new();
+    // Two items with the same name keep their own files.
+    all.insert("id-1".to_string(), vec![za("one.txt")]);
+    all.insert("id-2".to_string(), vec![za("two.txt")]);
+    let second = bw_item_attachments(Some("id-2"), "same", &mut all);
+    let first = bw_item_attachments(Some("id-1"), "same", &mut all);
+    assert_eq!(second[0]["file_name"], "two.txt");
+    assert_eq!(first[0]["file_name"], "one.txt");
+
+    // An older archive (name folders) is still found by name.
+    all.insert("same".to_string(), vec![za("old.txt")]);
+    let old = bw_item_attachments(Some("id-3"), "same", &mut all);
+    assert_eq!(old[0]["file_name"], "old.txt");
 }
 
 // Builds an in-memory tar.gz containing the given (name, contents)
@@ -5385,7 +5432,7 @@ fn carry_login_extras_keeps_what_an_edit_cannot_see() {
             autofill_on_page_load: Some(true),
             empty_uris: vec![rbw::db::EmptyUri {
                 match_type: Some(rbw::api::UriMatchType::Never),
-                checksum: None,
+                checksum: Some("sum-e".to_string()),
             }],
         },
     );
@@ -5441,6 +5488,7 @@ fn carry_login_extras_keeps_what_an_edit_cannot_see() {
     );
     assert_eq!(extras.autofill_on_page_load, Some(true));
     assert_eq!(extras.empty_uris.len(), 1);
+    assert_eq!(extras.empty_uris[0].checksum.as_deref(), Some("sum-e"));
     // only the unchanged uri keeps its checksum
     assert_eq!(checksums_of(&new), ["", "sum-a"]);
 
@@ -5470,6 +5518,9 @@ fn carry_login_extras_keeps_what_an_edit_cannot_see() {
     );
     assert_eq!(checksums_of(&new), [""]);
     assert_eq!(extras_of(&new).autofill_on_page_load, Some(true));
+    let extras = extras_of(&new);
+    assert_eq!(extras.empty_uris.len(), 1);
+    assert_eq!(extras.empty_uris[0].checksum, None);
 }
 
 #[test]

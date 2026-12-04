@@ -128,49 +128,86 @@ fn unleet(c: char) -> char {
     }
 }
 
-// What guessing the segment `chars` costs, in bits, if it is a pattern an
-// attacker tries before brute force; None if it is not one. `before` is the
-// text ahead of it (for repeats); `pool_bits` is log2 of the alphabet.
+// The password, prepared once so that judging a segment allocates nothing.
+struct Prepared {
+    chars: Vec<char>,
+    // Lowercase ASCII per character; 0 for anything else (matches nothing).
+    lower: Vec<u8>,
+    // The letter each character stands for (`unleet`), as ASCII; 0 if none.
+    plain: Vec<u8>,
+}
+
+impl Prepared {
+    fn new(chars: Vec<char>) -> Self {
+        let byte = |c: char| u8::try_from(c).ok().filter(u8::is_ascii);
+        let lower = chars
+            .iter()
+            .map(|c| byte(c.to_ascii_lowercase()).unwrap_or(0))
+            .collect();
+        let plain = chars
+            .iter()
+            .map(|&c| byte(unleet(c)).unwrap_or(0))
+            .collect();
+        Self {
+            chars,
+            lower,
+            plain,
+        }
+    }
+}
+
+// Longest pattern recognised in one piece; a longer one is several pieces
+// (this bounds the work per character, whatever the password's length).
+const SEGMENT_LIMIT: usize = 24;
+// Longest dictionary entry (`administrator`).
+const WORD_LIMIT: usize = 13;
+
+// What guessing the segment `start..end` costs, in bits, if it is a pattern
+// an attacker tries before brute force; None if it is not one. Everything
+// before `start` is the context for repeats; `pool_bits` is log2 of the
+// alphabet.
 fn pattern_bits(
-    chars: &[char],
-    before: &[char],
+    p: &Prepared,
+    start: usize,
+    end: usize,
     pool_bits: f64,
 ) -> Option<f64> {
+    let chars = &p.chars[start..end];
+    let before = &p.chars[..start];
     let len = chars.len();
     if len >= 3 {
         // Repeats of the text just before: "aaaa", "abcabc".
         for block in 1..=len.min(8) {
-            let repeats = if before.len() >= block {
-                let start = before.len() - block;
+            let repeats = before.len() >= block && {
+                let from = before.len() - block;
                 chars
                     .iter()
                     .enumerate()
-                    .all(|(i, c)| *c == before[start + (i % block)])
-            } else {
-                false
+                    .all(|(i, c)| *c == before[from + (i % block)])
             };
             if repeats {
                 return Some(2.0 + lg(block) + lg(len));
             }
         }
         // Runs like "abcd" or "4321" (letters and digits only).
-        let steps = chars
-            .windows(2)
-            .map(|w| i64::from(u32::from(w[1])) - i64::from(u32::from(w[0])))
-            .collect::<Vec<_>>();
-        if steps.iter().all(|&d| (d == 1 || d == -1) && d == steps[0])
+        let step =
+            i64::from(u32::from(chars[1])) - i64::from(u32::from(chars[0]));
+        if (step == 1 || step == -1)
+            && chars.windows(2).all(|w| {
+                i64::from(u32::from(w[1])) - i64::from(u32::from(w[0]))
+                    == step
+            })
             && chars.iter().all(char::is_ascii_alphanumeric)
         {
             return Some(pool_bits + lg(len) + 1.0);
         }
         // Keyboard rows, either direction.
-        let lower: String =
-            chars.iter().map(char::to_ascii_lowercase).collect();
-        let reversed: String = lower.chars().rev().collect();
-        if KEYBOARD_ROWS
-            .iter()
-            .any(|row| row.contains(&lower) || row.contains(&reversed))
-        {
+        let lower = &p.lower[start..end];
+        if KEYBOARD_ROWS.iter().any(|row| {
+            row.as_bytes()
+                .windows(len)
+                .any(|w| w == lower || w.iter().eq(lower.iter().rev()))
+        }) {
             return Some(pool_bits + lg(len) + 2.0);
         }
     }
@@ -183,15 +220,19 @@ fn pattern_bits(
         return Some(7.0);
     }
     // A dictionary word, with the usual capitals and look-alikes.
-    if len >= 4 {
-        let normal: String = chars.iter().map(|&c| unleet(c)).collect();
-        if words().contains(normal.as_str()) {
+    if (4..=WORD_LIMIT).contains(&len) {
+        let plain = &p.plain[start..end];
+        if !plain.iter().all(u8::is_ascii_lowercase) {
+            return None;
+        }
+        let normal = std::str::from_utf8(plain).ok()?;
+        if words().contains(normal) {
             let size = lg(words().len());
             let upper = chars.iter().filter(|c| c.is_uppercase()).count();
             let leet = chars
                 .iter()
-                .zip(normal.chars())
-                .filter(|(c, n)| c.to_ascii_lowercase() != *n)
+                .zip(plain)
+                .filter(|(c, n)| c.to_ascii_lowercase() != char::from(**n))
                 .count();
             let case = if upper == 0 {
                 0.0
@@ -218,9 +259,11 @@ pub fn estimate_bits(password: &str) -> u32 {
     if chars.is_empty() {
         return 0;
     }
+    let prepared = Prepared::new(chars);
+    let chars = &prepared.chars;
     let mut pool = 0_u32;
     let mut seen = [false; 5];
-    for &c in &chars {
+    for &c in chars {
         let class = if c.is_ascii_lowercase() {
             0
         } else if c.is_ascii_uppercase() {
@@ -244,11 +287,12 @@ pub fn estimate_bits(password: &str) -> u32 {
     best[0] = 0.0;
     for end in 1..=analysed {
         let mut cheapest = best[end - 1] + pool_bits;
-        for start in 0..end.saturating_sub(2) {
-            if let Some(bits) =
-                pattern_bits(&chars[start..end], &chars[..start], pool_bits)
+        let (first, last) =
+            (end.saturating_sub(SEGMENT_LIMIT), end.saturating_sub(2));
+        for (start, base) in best.iter().enumerate().take(last).skip(first) {
+            if let Some(bits) = pattern_bits(&prepared, start, end, pool_bits)
             {
-                cheapest = cheapest.min(best[start] + bits);
+                cheapest = cheapest.min(base + bits);
             }
         }
         best[end] = cheapest;
@@ -506,6 +550,66 @@ mod test {
         // very long input stays cheap to analyse and keeps growing
         let long = "xK9#mQ2$vL7!".repeat(40);
         assert!(estimate_bits(&long) > estimate_bits("xK9#mQ2$vL7!"));
+    }
+
+    #[test]
+    fn test_generated_passwords_are_not_weak() {
+        // The generator's default policy (every class) at ordinary lengths.
+        for length in 16..=32 {
+            for _ in 0..20 {
+                let generated =
+                    rbw::pwgen::generate(&rbw::pwgen::Generator::Password(
+                        rbw::pwgen::PasswordOptions {
+                            length,
+                            ..rbw::pwgen::PasswordOptions::default()
+                        },
+                    ))
+                    .unwrap();
+                assert!(
+                    estimate_bits(&generated) >= WEAK_BITS,
+                    "{length} chars scored {}",
+                    estimate_bits(&generated)
+                );
+            }
+        }
+        for _ in 0..100 {
+            let phrase =
+                rbw::pwgen::generate(&rbw::pwgen::Generator::Passphrase(
+                    rbw::pwgen::PassphraseOptions::default(),
+                ))
+                .unwrap();
+            assert!(
+                estimate_bits(&phrase) >= WEAK_BITS,
+                "passphrase scored {}",
+                estimate_bits(&phrase)
+            );
+        }
+    }
+
+    #[test]
+    fn test_estimate_bits_is_fast_on_long_passwords() {
+        let passwords: Vec<String> = (0..2000)
+            .map(|_| {
+                rbw::pwgen::generate(&rbw::pwgen::Generator::Password(
+                    rbw::pwgen::PasswordOptions {
+                        length: 64,
+                        ..rbw::pwgen::PasswordOptions::default()
+                    },
+                ))
+                .unwrap()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let total: u64 =
+            passwords.iter().map(|p| u64::from(estimate_bits(p))).sum();
+        let elapsed = start.elapsed();
+        assert!(total > 0);
+        // Generous: an unoptimised build took ~100x longer before the
+        // segment cap and allocation-free matching.
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "2000 passwords took {elapsed:?}"
+        );
     }
 
     #[test]

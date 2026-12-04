@@ -230,7 +230,7 @@ pub(super) fn import_create_entry(
         None
     };
 
-    let (tokens, new_entry_id) = rbw::actions::add(
+    let (tokens, new_entry_id) = rbw::actions::add_with_reprompt(
         access_token,
         refresh_token,
         &encrypted_name,
@@ -238,6 +238,7 @@ pub(super) fn import_create_entry(
         &fields,
         encrypted_notes.as_deref(),
         folder_id.as_deref(),
+        imported.reprompt.unwrap_or(false),
     )?;
     if let Some(tokens) = tokens {
         access_token.clone_from(&tokens.access_token);
@@ -254,8 +255,11 @@ pub(super) fn import_create_entry(
         .as_deref()
         .filter(|org_id| db.protected_org_keys.contains_key(*org_id));
 
-    let has_fields_or_history =
-        !imported.fields.is_empty() || !imported.history.is_empty();
+    // A favorite can only be set by an edit, which also has to repeat the
+    // reprompt the create already asked for.
+    let has_fields_or_history = !imported.fields.is_empty()
+        || !imported.history.is_empty()
+        || imported.favorite.unwrap_or(false);
 
     if target_org.is_some() || has_fields_or_history {
         let org_id = target_org;
@@ -283,8 +287,11 @@ pub(super) fn import_create_entry(
             folder_id.as_deref(),
             &history,
             &rbw::db::CipherWriteMeta {
-                reprompt: rbw::api::CipherRepromptType::None,
-                favorite: false,
+                reprompt: rbw::api::CipherRepromptType::requested(
+                    imported.reprompt.unwrap_or(false),
+                    rbw::api::CipherRepromptType::None,
+                ),
+                favorite: imported.favorite.unwrap_or(false),
                 archived_date: None,
                 last_known_revision_date: None,
             },
@@ -424,7 +431,21 @@ pub(super) fn import_overwrite_entry(
         encrypted_notes.as_deref(),
         folder_id.as_deref(),
         &history,
-        &existing.cipher_write_meta(),
+        // Only what the source says; an export without these keys leaves
+        // the existing entry's reprompt and favorite alone.
+        &rbw::db::CipherWriteMeta {
+            reprompt: imported.reprompt.map_or(
+                existing.master_password_reprompt,
+                |wanted| {
+                    rbw::api::CipherRepromptType::requested(
+                        wanted,
+                        existing.master_password_reprompt,
+                    )
+                },
+            ),
+            favorite: imported.favorite.unwrap_or(existing.favorite),
+            ..existing.cipher_write_meta()
+        },
     )? {
         access_token.clone_from(&tokens.access_token);
         db.access_token = Some(tokens.access_token);
@@ -828,6 +849,8 @@ fn bulk_create_batch_inner(
                     history,
                     folder_id,
                     collection_ids,
+                    reprompt: imported.reprompt.unwrap_or(false),
+                    favorite: imported.favorite.unwrap_or(false),
                 })
             })();
 

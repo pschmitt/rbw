@@ -287,18 +287,18 @@ assert d['notes'] == 'added via rbw add --yaml', d
     ID9="$("$RBW" list e2e-entry-9 --fields id | head -1)"
     pw() { "$RBW" get --json "$ID9" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["password"])'; }
 
-    echo "stdinPassword1!" | "$RBW" set -y --password-stdin "$ID9"
+    echo "stdin-Zk8vQ2mXr9Lp!" | "$RBW" set -y --password-stdin "$ID9"
     "$RBW" sync
-    [ "$(pw)" = "stdinPassword1!" ]
+    [ "$(pw)" = "stdin-Zk8vQ2mXr9Lp!" ]
 
-    printf 'filePassword2!\n' >"$BATS_TEST_TMPDIR/pw"
+    printf 'file-Wt4nB7cYd3Hq!\n' >"$BATS_TEST_TMPDIR/pw"
     "$RBW" set -y --password-file "$BATS_TEST_TMPDIR/pw" "$ID9"
     "$RBW" sync
-    [ "$(pw)" = "filePassword2!" ]
+    [ "$(pw)" = "file-Wt4nB7cYd3Hq!" ]
 
-    E2E_PW="envPassword3!" "$RBW" set -y --password-env E2E_PW "$ID9"
+    E2E_PW="env-Pj6sF9gKe2Vx!" "$RBW" set -y --password-env E2E_PW "$ID9"
     "$RBW" sync
-    [ "$(pw)" = "envPassword3!" ]
+    [ "$(pw)" = "env-Pj6sF9gKe2Vx!" ]
 
     # nothing printed; the password only goes to --output-file (0600)
     OUT="$BATS_TEST_TMPDIR/generated"
@@ -312,7 +312,7 @@ assert d['notes'] == 'added via rbw add --yaml', d
     "$RBW" history --json "$ID9" | python3 -c "
 import json, sys
 h = [e['password'] for e in json.load(sys.stdin)]
-assert h[:3] == ['envPassword3!', 'filePassword2!', 'stdinPassword1!'], h
+assert h[:3] == ['env-Pj6sF9gKe2Vx!', 'file-Wt4nB7cYd3Hq!', 'stdin-Zk8vQ2mXr9Lp!'], h
 "
 
     E2E_FIELD="from-env" "$RBW" set -y --field api-token=tok1 \
@@ -355,7 +355,7 @@ assert json.load(sys.stdin)['notes'] == 'guarded 1'
     "$RBW" sync
     "$RBW" get --json "$ID9" | python3 -c "
 import json, sys
-assert json.load(sys.stdin)['data']['password'] == 'envPassword3!'
+assert json.load(sys.stdin)['data']['password'] == 'env-Pj6sF9gKe2Vx!'
 "
 }
 
