@@ -24,7 +24,7 @@ const send = message => { try { port?.postMessage(message); } catch (_) { /* The
 // its centre, like a click there.
 function act(event, message, target = event.currentTarget) {
   if (!event.isTrusted || performance.now() - shownAt < 500 || !visible || document.visibilityState !== "visible" || !document.hasFocus()) {
-    if (notice) notice.textContent = document.visibilityState !== "visible" || !document.hasFocus() ? "This page is not in the foreground. Focus it and click again." : !visible ? "The rbw prompt may be covered. Close any overlays and try again." : "The rbw prompt is still opening. Click again in a moment.";
+    if (notice) notice.textContent = document.visibilityState !== "visible" || !document.hasFocus() ? t("inlineNotForeground") : !visible ? t("inlineCovered") : t("inlineStillOpening");
     return false;
   }
   let x = event.clientX, y = event.clientY;
@@ -54,18 +54,19 @@ function itemButton(item, kind) {
   // A set-password page: fill the stored password, or generate a new one,
   // save it to this login and fill that.
   const row = element("div", null, "item-row");
+  const fieldNames = { username: t("fieldUsername"), password: t("fieldPassword"), totp: "TOTP" };
   for (const field of ["username", "password", "totp"]) {
     const copy = element("button", null, "row-action copy-action"); copy.type = "button";
     copy.append(icon({ username: "identity", password: "key", totp: "generator" }[field]));
     copy.dataset.field = field; copy.hidden = field !== "username" || !item.username;
-    copy.title = `Copy ${field} for ${item.name}`; copy.setAttribute("aria-label", copy.title);
+    copy.title = t("copyFieldForItem", fieldNames[field], item.name); copy.setAttribute("aria-label", copy.title);
     copy.addEventListener("click", event => act(event, { type: "copy", item: item.id, field }));
     row.append(copy);
   }
   if (!session?.setPassword) { row.prepend(button); return row; }
   const generate = element("button", null, "row-action"); generate.type = "button";
-  generate.title = `Generate a new password, save it to ${item.name} and fill it`; generate.setAttribute("aria-label", generate.title);
-  generate.append(icon("generator"), element("span", "New"));
+  generate.title = t("generateSaveFill", item.name); generate.setAttribute("aria-label", generate.title);
+  generate.append(icon("generator"), element("span", t("newShort")));
   generate.addEventListener("click", event => act(event, { type: "generate_fill", item: item.id }));
   row.prepend(button); row.append(generate);
   return row;
@@ -77,13 +78,13 @@ function updateState(state) {
     let status = button.querySelector(".fill-state");
     if (active || complete) {
       if (!status) { status = element("small", null, "fill-state"); button.querySelector(".text-col")?.append(status); }
-      status.textContent = active ? "Filling…" : "Filled";
+      status.textContent = active ? t("filling") : t("filled");
     } else status?.remove();
   }
   if (!banner) return;
   banner.hidden = !state.name && !state.error;
   banner.classList.toggle("is-filling", !!state.active); banner.classList.toggle("is-error", !!state.error);
-  banner.textContent = state.error || (state.active ? state.text || `Filling ${state.name}…` : state.filled ? `Filled ${state.name}` : "");
+  banner.textContent = state.error || (state.active ? state.text || t("fillingName", state.name) : state.filled ? t("filledName", state.name) : "");
 }
 // Logins search only this site's matches (rbw never fills another site's
 // login); cards are not tied to a site, so their search covers all cards.
@@ -91,13 +92,12 @@ function renderChoices(data) {
   root.className = "choices"; rows.clear(); session.setPassword = data.setPassword === true;
   session.animations = data.animations; session.animationSpeed = data.animationSpeed;
   const card = data.kind === "card";
-  const noun = (count = 2) => card ? (count === 1 ? "card" : "cards") : (count === 1 ? "login" : "logins");
   banner = element("div", null, "fill-banner"); banner.hidden = true;
   notice = element("div", null, "notice");
   const list = element("div");
   for (const item of data.items) list.append(itemButton(item, data.kind));
   const controls = element("div", null, "card-search");
-  const label = card ? "Search all cards" : "Search this site's logins";
+  const label = card ? t("searchAllCards") : t("searchSiteLogins");
   const query = element("input"); query.type = "search"; query.placeholder = label; query.setAttribute("aria-label", label);
   const count = element("small", null, "card-search-count"); count.hidden = true;
   let timer, sequence = 0;
@@ -121,16 +121,16 @@ function renderChoices(data) {
   new MutationObserver(() => { active = -1; }).observe(list, { childList: true });
   controls.append(query);
   root.replaceChildren(banner, controls, count, list, notice);
-  if (session.setPassword) controls.after(element("p", "“New” saves a generated password, then fills it.", "set-password-hint"));
+  if (session.setPassword) controls.after(element("p", t("newHint"), "set-password-hint"));
   if (Number(data.total) > data.items.length) {
-    const more = element("div", null, "more"); more.append(element("span", `Showing ${data.items.length} of ${data.total} ${noun()} · Search to find another`)); list.after(more);
+    const more = element("div", null, "more"); more.append(element("span", t(card ? "showingMoreCards" : "showingMoreLogins", data.items.length, data.total))); list.after(more);
   }
   session.results = (results) => {
     if (results.sequence !== sequence) return;
     root.querySelector(".more")?.remove(); rows.clear();
     count.hidden = false; list.className = "card-search-results";
-    count.textContent = results.total > results.items.length ? `Showing ${results.items.length} of ${results.total} ${noun()}` : `${results.items.length} ${noun(results.items.length)}`;
-    list.replaceChildren(...(results.items.length ? results.items.map(item => itemButton(item, data.kind)) : [element("p", `No matching ${noun()}.`, "inline-empty")]));
+    count.textContent = results.total > results.items.length ? t(card ? "showingCards" : "showingLogins", results.items.length, results.total) : card ? tn("cardCount", results.items.length) : tn("loginCount", results.items.length);
+    list.replaceChildren(...(results.items.length ? results.items.map(item => itemButton(item, data.kind)) : [element("p", card ? t("noMatchingCards") : t("noMatchingLogins"), "inline-empty")]));
     settle();
     if (!card && results.items.length) { send({ type: "icons" }); send({ type: "availability", items: results.items.map(item => item.id) }); }
   };
@@ -144,8 +144,8 @@ function header(titleText, onClose) {
   const title = element("span", null, "title");
   const appIcon = element("img", null, "app-icon"); appIcon.alt = ""; appIcon.src = "icons/toolbar-48.png";
   title.append(appIcon, element("span", titleText));
-  const keepOpen = element("button", "Keep open", "timer-stop-btn"); keepOpen.type = "button"; keepOpen.title = "Stop the auto-close timer"; keepOpen.hidden = true;
-  const close = element("button", null, "dismiss-btn"); close.type = "button"; close.title = "Dismiss"; close.setAttribute("aria-label", "Dismiss"); close.append(icon("close"));
+  const keepOpen = element("button", t("keepOpen"), "timer-stop-btn"); keepOpen.type = "button"; keepOpen.title = t("stopAutoClose"); keepOpen.hidden = true;
+  const close = element("button", null, "dismiss-btn"); close.type = "button"; close.title = t("dismiss"); close.setAttribute("aria-label", t("dismiss")); close.append(icon("close"));
   close.addEventListener("click", event => { if (event.isTrusted) onClose(); });
   const progress = element("div", null, "autoclose-progress"); progress.hidden = true; progress.setAttribute("role", "progressbar");
   const bar = element("span", null, "autoclose-progress-fill"); progress.append(bar);
@@ -154,7 +154,7 @@ function header(titleText, onClose) {
   const stop = () => { clearTimeout(timer); timer = null; progress.hidden = true; keepOpen.hidden = true; };
   const start = (ms, onTimeout) => {
     stop(); progress.hidden = false; keepOpen.hidden = false;
-    progress.setAttribute("aria-label", `Closes in ${Math.round(ms / 1000)} seconds`);
+    progress.setAttribute("aria-label", tn("closesInSeconds", Math.round(ms / 1000)));
     bar.style.transition = "none"; bar.style.transform = "scaleX(1)"; void bar.getBoundingClientRect();
     bar.style.transition = `transform ${ms}ms linear`;
     requestAnimationFrame(() => { bar.style.transform = "scaleX(0)"; });
@@ -167,7 +167,7 @@ const labelled = (button, iconName, text) => { button.append(icon(iconName), ele
 function renderSave(data) {
   root.className = "save";
   const update = data.update, addUri = data.addUri;
-  const top = header("rbw · Save login", () => send({ type: "dismiss" }));
+  const top = header(t("saveLoginHeader"), () => send({ type: "dismiss" }));
   const body = element("div", null, "body");
   const head = element("div", null, "head");
   // The site's own icon; rbw's logo is already in the header.
@@ -175,15 +175,15 @@ function renderSave(data) {
   if (data.favicon) { const image = element("img"); image.alt = ""; image.src = data.favicon; image.onerror = () => image.replaceWith(icon("key")); logo.append(image); }
   else logo.append(icon("key"));
   const copy = element("div", null, "copy");
-  copy.append(element("strong", addUri ? `Add this site to ${addUri.name}?` : update ? `Update password for ${update.name}?` : "Save this login?"),
+  copy.append(element("strong", addUri ? t("addSiteTo", addUri.name) : update ? t("updatePasswordFor", update.name) : t("saveThisLogin")),
     element("small", `${data.host}${(update?.username || data.username) ? ` · ${update?.username || data.username}` : ""}`));
   head.append(logo, copy);
   const actions = element("div", null, "actions");
-  const primary = labelled(element("button", null, "primary"), update || addUri ? "check" : "plus", addUri ? "Add site" : update ? "Update password" : "Save new login"); primary.type = "button";
-  const secondary = addUri ? labelled(element("button"), "close", "Not now") : update ? labelled(element("button"), "plus", "Save as new") : labelled(element("button"), "edit", "Update existing"); secondary.type = "button";
+  const primary = labelled(element("button", null, "primary"), update || addUri ? "check" : "plus", addUri ? t("addSite") : update ? t("updatePassword") : t("saveNewLogin")); primary.type = "button";
+  const secondary = addUri ? labelled(element("button"), "close", t("notNow")) : update ? labelled(element("button"), "plus", t("saveAsNew")) : labelled(element("button"), "edit", t("updateExisting")); secondary.type = "button";
   const picker = element("div", null, "picker"); picker.hidden = true;
-  const select = element("select"); select.setAttribute("aria-label", "Choose an existing login"); select.append(new Option("Choose a login…", ""));
-  const apply = labelled(element("button", null, "primary"), "check", "Update login"); apply.type = "button"; apply.disabled = true;
+  const select = element("select"); select.setAttribute("aria-label", t("chooseExistingLogin")); select.append(new Option(t("chooseALogin"), ""));
+  const apply = labelled(element("button", null, "primary"), "check", t("updateLogin")); apply.type = "button"; apply.disabled = true;
   const status = element("p", "", "status");
   notice = status;
   const buttons = [primary, secondary, apply];
@@ -192,7 +192,7 @@ function renderSave(data) {
     if (value) {
       const progress = element("div", null, "save-progress"); progress.setAttribute("role", "status");
       const mark = element("span", null, "save-progress-icon"); mark.append(icon("refresh"));
-      progress.append(mark, element("strong", "Saving and syncing…")); body.replaceChildren(progress);
+      progress.append(mark, element("strong", t("savingAndSyncing"))); body.replaceChildren(progress);
     } else {
       apply.disabled = !select.value; status.classList.toggle("is-error", !!text); status.textContent = text;
       body.replaceChildren(head, actions, picker, status);
@@ -204,24 +204,24 @@ function renderSave(data) {
   primary.addEventListener("click", event => save(event, update ? update.id : null));
   if (addUri) secondary.addEventListener("click", event => { if (event.isTrusted) send({ type: "dismiss" }); });
   else if (update) secondary.addEventListener("click", event => save(event, null));
-  else secondary.addEventListener("click", event => { if (!event.isTrusted) return; engaged(); picker.hidden = false; secondary.disabled = true; status.textContent = "Loading this site's logins…"; send({ type: "save_choices" }); });
+  else secondary.addEventListener("click", event => { if (!event.isTrusted) return; engaged(); picker.hidden = false; secondary.disabled = true; status.textContent = t("loadingSiteLogins"); send({ type: "save_choices" }); });
   select.addEventListener("change", () => { engaged(); apply.disabled = !select.value; });
   apply.addEventListener("click", event => { if (select.value) save(event, select.value); });
   session.saveStarted = () => busy(true);
   session.saveChoices = items => {
-    select.replaceChildren(new Option("Choose a login…", ""));
+    select.replaceChildren(new Option(t("chooseALogin"), ""));
     for (const item of items) select.append(new Option(item.username ? `${item.name} · ${item.username}` : item.name, item.id));
-    status.textContent = select.options.length > 1 ? "" : "No logins for this site."; secondary.disabled = false;
+    status.textContent = select.options.length > 1 ? "" : t("noLoginsForThisSite"); secondary.disabled = false;
   };
   session.saveResult = (error, success, editable) => {
     if (!success) { busy(false, error || ""); return; }
     const confirmation = element("div", null, "save-success");
     confirmation.setAttribute("role", "status");
     const mark = element("span", null, "save-success-icon"); mark.append(icon("check"));
-    const message = { saved: "Login saved", updated: "Login updated", site: "Site added" }[success] || "Saved";
+    const message = { saved: t("loginSaved"), updated: t("loginUpdated"), site: t("siteAdded") }[success] || t("savedGeneric");
     confirmation.append(mark, element("strong", message));
     if (editable) {
-      const edit = labelled(element("button", null, "save-edit"), "edit", "Edit"); edit.type = "button";
+      const edit = labelled(element("button", null, "save-edit"), "edit", t("edit")); edit.type = "button";
       edit.addEventListener("click", event => { if (act(event, { type: "edit_saved" })) top.stop(); });
       confirmation.append(edit);
     }

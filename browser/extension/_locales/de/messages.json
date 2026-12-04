@@ -1,0 +1,3365 @@
+{
+  "accessPassword": {
+    "message": "Zugriffspasswort"
+  },
+  "account": {
+    "message": "Konto"
+  },
+  "accountFilter": {
+    "message": "Konto"
+  },
+  "accountForImportExportAnd": {
+    "message": "Konto für Import, Export und Ordner"
+  },
+  "accountLabel": {
+    "message": "Konto $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountLockedHint": {
+    "message": "Gesperrt: führe rbw -a $P1$ unlock aus oder entsperre es im Popup",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountMenu": {
+    "message": "Kontomenü"
+  },
+  "accountMenuDoubleClickTo": {
+    "message": "Kontomenü · Doppelklick öffnet ein Fenster"
+  },
+  "accountPrimary": {
+    "message": "$P1$ (primär)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountStateTitleLocked": {
+    "message": "$P1$: gesperrt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountStateTitleUnlocked": {
+    "message": "$P1$: entsperrt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accounts": {
+    "message": "Konten"
+  },
+  "accountsGroup": {
+    "message": "Konten"
+  },
+  "accountsLockedBanner_one": {
+    "message": "$P2$ ist gesperrt; die Einträge werden nicht aufgelistet.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsLockedBanner_other": {
+    "message": "$P2$ sind gesperrt; die Einträge werden nicht aufgelistet.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsLockedByAgent": {
+    "message": "$P1$ von rbw-agent gesperrt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountsSaved": {
+    "message": "Konten gespeichert."
+  },
+  "accountsUnlockedBanner": {
+    "message": "$P1$ entsperrt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountsUnlockedCount": {
+    "message": "$P1$ von $P2$ Konten entsperrt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsUnlockedShared": {
+    "message": "$P1$ von $P2$ Konten entsperrt · gemeinsamer rbw-agent",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "actionTitleApproval": {
+    "message": "rbw — Passkey-Freigabe wartet. Zum Fortfahren klicken."
+  },
+  "actionTitleLocked": {
+    "message": "rbw — Tresor ist gesperrt. Zum Entsperren klicken."
+  },
+  "actionTitleMatches_one": {
+    "message": "rbw — $P1$ passende Zugangsdaten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleMatches_other": {
+    "message": "rbw — $P1$ passende Zugangsdaten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleOffer": {
+    "message": "rbw — Auf dieser Seite gibt es einen Vorschlag zum Speichern von Zugangsdaten."
+  },
+  "actionTitlePartial": {
+    "message": "rbw — $P1$ gesperrt. Zum Entsperren klicken.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleSyncFailed": {
+    "message": "rbw — Die Tresor-Synchronisierung nach der Passkey-Anmeldung ist fehlgeschlagen. Zum Synchronisieren klicken."
+  },
+  "actionsFor": {
+    "message": "Aktionen für $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "activePageChanged": {
+    "message": "Die aktive Seite hat sich geändert."
+  },
+  "add": {
+    "message": "Neu"
+  },
+  "addAttachment": {
+    "message": "Anhang hinzufügen"
+  },
+  "addCurrentUri": {
+    "message": "Aktuelle URI hinzufügen"
+  },
+  "addField": {
+    "message": "Feld hinzufügen"
+  },
+  "addItem": {
+    "message": "Eintrag hinzufügen"
+  },
+  "addSite": {
+    "message": "Seite hinzufügen"
+  },
+  "addSiteTo": {
+    "message": "Diese Seite zu $P1$ hinzufügen?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addToThisLogin": {
+    "message": "Zu diesen Zugangsdaten hinzufügen"
+  },
+  "addUri": {
+    "message": "URI hinzufügen"
+  },
+  "addedHostFilled_one": {
+    "message": "$P2$ hinzugefügt; $P1$ Feld ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "addedHostFilled_other": {
+    "message": "$P2$ hinzugefügt; $P1$ Felder ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "addedToFavorites": {
+    "message": "Zu den Favoriten hinzugefügt."
+  },
+  "advanced": {
+    "message": "Erweitert"
+  },
+  "agentHttpsUrl": {
+    "message": "HTTPS-URL des Agents"
+  },
+  "agentPolicy": {
+    "message": "Agent-Richtlinie"
+  },
+  "allAccounts": {
+    "message": "Alle Konten"
+  },
+  "allClear": {
+    "message": "Alles in Ordnung"
+  },
+  "allCollections": {
+    "message": "Alle Sammlungen"
+  },
+  "allFolders": {
+    "message": "Alle Ordner"
+  },
+  "allItems": {
+    "message": "Alle Einträge"
+  },
+  "allTypes": {
+    "message": "Alle Typen"
+  },
+  "allowAutofillOnHttpSites": {
+    "message": "Ausfüllen auf HTTP-Seiten erlauben"
+  },
+  "anOverlayOffersToSave": {
+    "message": "Ein Hinweis bietet an, neue Zugangsdaten zu speichern, bestehende zu aktualisieren oder abzulehnen. Erfasste Zugangsdaten verfallen nach zwei Minuten und werden nie im Browserspeicher abgelegt."
+  },
+  "andFriends": {
+    "message": "! # % & * @ ^ ~ und Co."
+  },
+  "androidApp": {
+    "message": "Android-App"
+  },
+  "animationSpeed": {
+    "message": "Animationsgeschwindigkeit"
+  },
+  "animations": {
+    "message": "Animationen"
+  },
+  "anotherAuthenticator": {
+    "message": "Anderer Authenticator"
+  },
+  "appearance": {
+    "message": "Darstellung"
+  },
+  "archive": {
+    "message": "Archivieren"
+  },
+  "archiveView": {
+    "message": "Archiv"
+  },
+  "archived": {
+    "message": "Archiviert."
+  },
+  "archivedStatus": {
+    "message": "Archiviert"
+  },
+  "asksForMasterPassword": {
+    "message": "Fragt nach dem Master-Passwort"
+  },
+  "asksForMasterPasswordSr": {
+    "message": ", fragt nach dem Master-Passwort"
+  },
+  "attachment": {
+    "message": "Anhang"
+  },
+  "attachmentChangesImmediate": {
+    "message": "Änderungen an Anhängen werden sofort gespeichert."
+  },
+  "attachmentRemovedPermanently": {
+    "message": "$P1$ wird endgültig entfernt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "attachmentUploaded": {
+    "message": "Anhang hochgeladen."
+  },
+  "attachments": {
+    "message": "Anhänge"
+  },
+  "attachmentsAreSavedByThe": {
+    "message": "Anhänge speichert der native Host in dein konfiguriertes Download-Verzeichnis. Das Löschen kopierter Werte steuert der Agent."
+  },
+  "attachmentsCount": {
+    "message": "Anhänge · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "autoFillOnPageLoad": {
+    "message": "Beim Laden der Seite automatisch ausfüllen"
+  },
+  "autofill": {
+    "message": "Automatisch ausfüllen"
+  },
+  "autofillAndSave": {
+    "message": "Ausfüllen und speichern"
+  },
+  "autofillBlockedSite": {
+    "message": "Das Ausfüllen ist für diese Seite in den rbw-Einstellungen gesperrt."
+  },
+  "autofillBlocklist": {
+    "message": "Sperrliste für das Ausfüllen"
+  },
+  "autofillHeader": {
+    "message": "rbw · Ausfüllen"
+  },
+  "autofillOff": {
+    "message": "Ausfüllen aus"
+  },
+  "autofillSuggestions": {
+    "message": "Vorschläge zum Ausfüllen"
+  },
+  "autofillTotpCodes": {
+    "message": "TOTP-Codes automatisch ausfüllen"
+  },
+  "back": {
+    "message": "Zurück"
+  },
+  "backgroundUnavailable": {
+    "message": "Der Hintergrunddienst der Erweiterung ist nicht erreichbar."
+  },
+  "backgroundUnavailableShort": {
+    "message": "Hintergrunddienst nicht erreichbar."
+  },
+  "baseDomain": {
+    "message": "Basisdomain"
+  },
+  "baseDomainBitwarden": {
+    "message": "Basisdomain (Bitwarden)"
+  },
+  "bitwardenCsvPlaintextLoginsAnd": {
+    "message": "Bitwarden-CSV (Klartext, Zugangsdaten und Notizen)"
+  },
+  "bitwardenEncryptedJson": {
+    "message": "Bitwarden-JSON, verschlüsselt"
+  },
+  "bitwardenJsonPlaintext": {
+    "message": "Bitwarden-JSON (Klartext)"
+  },
+  "bitwardenZipWithAttachmentsPlaintext": {
+    "message": "Bitwarden-ZIP mit Anhängen (Klartext)"
+  },
+  "blockedDomainsAndUrls": {
+    "message": "Gesperrte Domains und URLs"
+  },
+  "browserName": {
+    "message": "Browsername"
+  },
+  "browserSync": {
+    "message": "Browser-Synchronisierung"
+  },
+  "bulkEditMatchDetection": {
+    "message": "Abgleich für alle ändern"
+  },
+  "bytes": {
+    "message": "$P1$ Bytes",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cancel": {
+    "message": "Abbrechen"
+  },
+  "cancelingPasskey": {
+    "message": "Passkey-Anfrage wird abgebrochen…"
+  },
+  "cannotBeUndone": {
+    "message": "Das lässt sich nicht rückgängig machen."
+  },
+  "card": {
+    "message": "Karte"
+  },
+  "cardBrand": {
+    "message": "Marke"
+  },
+  "cardCloseInFive": {
+    "message": "Das Fenster zum Ausfüllen von Karten schließt in fünf Sekunden"
+  },
+  "cardCount_one": {
+    "message": "$P1$ Karte",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cardCount_other": {
+    "message": "$P1$ Karten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cardNumber": {
+    "message": "Kartennummer"
+  },
+  "cardSecurityCode": {
+    "message": "Kartenprüfnummer"
+  },
+  "cardTypeIsFilledWhen": {
+    "message": "Der Kartentyp wird ausgefüllt, wenn die Seite ein erkanntes Kartentyp-Feld bietet. Formulare werden nie automatisch abgeschickt."
+  },
+  "cardholder": {
+    "message": "Karteninhaber"
+  },
+  "cards": {
+    "message": "Karten"
+  },
+  "changeShortcutsInYourBrowser": {
+    "message": "Kürzel änderst du in den Erweiterungseinstellungen deines Browsers."
+  },
+  "characters": {
+    "message": "Zeichen"
+  },
+  "checkAgain": {
+    "message": "Erneut prüfen"
+  },
+  "checkApproval": {
+    "message": "Freigabe prüfen"
+  },
+  "checkExposed": {
+    "message": "Auf offengelegte Passwörter prüfen"
+  },
+  "checkThatRbwBrowserRbw": {
+    "message": "Prüfe, ob <code>rbw-browser</code>, <code>rbw</code> und <code>rbw-agent</code> zusammen installiert sind und ob diese Erweiterung unter <code>browser.clients</code> aufgeführt ist."
+  },
+  "checkTheVaultAgain": {
+    "message": "Den Tresor erneut prüfen"
+  },
+  "checkedLocally": {
+    "message": "Lokal geprüft."
+  },
+  "checking": {
+    "message": "Wird geprüft…"
+  },
+  "checkingYourVault": {
+    "message": "Dein Tresor wird geprüft"
+  },
+  "checkingYourVaultText": {
+    "message": "Sucht nach mehrfach verwendeten, schwachen und kurzen Passwörtern und ungesicherten Websites. Das bleibt auf diesem Gerät."
+  },
+  "chooseAFile": {
+    "message": "Datei auswählen"
+  },
+  "chooseALogin": {
+    "message": "Zugangsdaten auswählen…"
+  },
+  "chooseAccountToContinue": {
+    "message": "Wähle ein Konto, um fortzufahren."
+  },
+  "chooseAnAccount": {
+    "message": "Konto auswählen"
+  },
+  "chooseExistingLogin": {
+    "message": "Bestehende Zugangsdaten auswählen"
+  },
+  "chooseExportFile": {
+    "message": "Wähle eine Exportdatei aus."
+  },
+  "chooseFileToSend": {
+    "message": "Wähle eine Datei zum Senden aus."
+  },
+  "clear": {
+    "message": "Zurücksetzen"
+  },
+  "clipboard": {
+    "message": "Zwischenablage"
+  },
+  "clipboardWriteFailed": {
+    "message": "Der Zwischenablage ließ sich nichts hinzufügen."
+  },
+  "closesInSeconds_one": {
+    "message": "Schließt in $P1$ Sekunde",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "closesInSeconds_other": {
+    "message": "Schließt in $P1$ Sekunden",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "collectionFilter": {
+    "message": "Sammlung"
+  },
+  "collections": {
+    "message": "Sammlungen"
+  },
+  "collectionsLabel": {
+    "message": "Sammlungen"
+  },
+  "colorFor": {
+    "message": "Farbe für $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "colorSaved": {
+    "message": "Farbe gespeichert."
+  },
+  "commandFillLogin": {
+    "message": "Passende Zugangsdaten ausfüllen"
+  },
+  "commandGeneratePassword": {
+    "message": "Passwort erzeugen und kopieren"
+  },
+  "commandOpenVault": {
+    "message": "rbw-Tresor öffnen"
+  },
+  "confirm": {
+    "message": "Bestätigen"
+  },
+  "conflictingLimits": {
+    "message": "Die Passwortfelder haben widersprüchliche Längenbeschränkungen."
+  },
+  "connectedNative": {
+    "message": "Mit rbw Native Messaging verbunden"
+  },
+  "connectedRemote": {
+    "message": "Mit entferntem rbw-Agent verbunden"
+  },
+  "connecting": {
+    "message": "Verbinden…"
+  },
+  "connection": {
+    "message": "Verbindung"
+  },
+  "connectionDetails": {
+    "message": "Verbindungsdetails"
+  },
+  "connectionProblem": {
+    "message": "Verbindungsproblem"
+  },
+  "copied": {
+    "message": "Kopiert"
+  },
+  "copiedBetweenAccounts": {
+    "message": "Er wird von $P1$ nach $P2$ kopiert; das Original kommt in den Papierkorb von $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "copiedValue": {
+    "message": "$P1$ kopiert",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "copiedValuesAreClearedFrom": {
+    "message": "Kopierte Werte löscht rbw aus der Zwischenablage. Erzeugte Werte verlassen dieses Popup nur, wenn du sie kopierst."
+  },
+  "copy": {
+    "message": "Kopieren"
+  },
+  "copyDiagnosticTrace": {
+    "message": "Diagnoseprotokoll kopieren"
+  },
+  "copyFieldForItem": {
+    "message": "$P1$ für $P2$ kopieren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "copyLink": {
+    "message": "Link kopieren"
+  },
+  "copyPassword": {
+    "message": "Passwort kopieren"
+  },
+  "copySuffix": {
+    "message": "$P1$ (Kopie)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyToClipboard": {
+    "message": "In die Zwischenablage kopieren"
+  },
+  "copyTotp": {
+    "message": "TOTP kopieren"
+  },
+  "copyTotpAfterFilling": {
+    "message": "TOTP nach dem Ausfüllen kopieren"
+  },
+  "copyUsername": {
+    "message": "Benutzernamen kopieren"
+  },
+  "copyValueLabel": {
+    "message": "$P1$ kopieren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "couldNotConnectToRbw": {
+    "message": "Verbindung zu rbw fehlgeschlagen"
+  },
+  "couldNotCopy": {
+    "message": "Kopieren fehlgeschlagen."
+  },
+  "couldNotFillPage": {
+    "message": "Diese Seite ließ sich nicht ausfüllen."
+  },
+  "couldNotGenerateTotp": {
+    "message": "Das TOTP ließ sich nicht erzeugen."
+  },
+  "couldNotReachHibp": {
+    "message": "Have I Been Pwned ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."
+  },
+  "couldNotSaveLogin": {
+    "message": "Die Zugangsdaten ließen sich nicht speichern."
+  },
+  "couldnTOpenTheShortcut": {
+    "message": "Die Kürzel-Einstellungen ließen sich nicht öffnen. In Firefox: about:addons → ⚙ → Erweiterungskürzel verwalten; in Chromium: chrome://extensions/shortcuts."
+  },
+  "createNewLogin": {
+    "message": "Neue Zugangsdaten anlegen"
+  },
+  "createNewSendForFile": {
+    "message": "Erstelle ein neues Send, um eine andere Datei zu teilen"
+  },
+  "createdOn": {
+    "message": "Erstellt $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "creationDateUnknown": {
+    "message": "Erstellungsdatum unbekannt"
+  },
+  "ctrlShiftYOpenThe": {
+    "message": "<kbd>Ctrl Shift Y</kbd> Tresor öffnen<br><kbd>Ctrl Shift L</kbd> Passende Zugangsdaten ausfüllen<br><kbd>Ctrl Shift 9</kbd> Passwort erzeugen und kopieren"
+  },
+  "customField": {
+    "message": "Eigenes Feld"
+  },
+  "customFieldName": {
+    "message": "Name des eigenen Felds"
+  },
+  "customFieldType": {
+    "message": "Typ des eigenen Felds"
+  },
+  "customFieldValue": {
+    "message": "Wert des eigenen Felds"
+  },
+  "customFields": {
+    "message": "Eigene Felder"
+  },
+  "customTypeBoolean": {
+    "message": "Ja/Nein"
+  },
+  "customTypeHidden": {
+    "message": "Versteckt"
+  },
+  "cvvCvcClipboardCopiesFollow": {
+    "message": "CVV/CVC. Kopien in die Zwischenablage folgen der Löschzeit von rbw."
+  },
+  "cvvCvcIsLeftUntouched": {
+    "message": "CVV/CVC bleibt standardmäßig unangetastet. Kopien in die Zwischenablage folgen der konfigurierten Zeit von rbw."
+  },
+  "dark": {
+    "message": "Dunkel"
+  },
+  "daysLabel_one": {
+    "message": "$P1$ Tag",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "daysLabel_other": {
+    "message": "$P1$ Tage",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "daysShort": {
+    "message": "$P1$ T",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "decryptionPasswordIfEncrypted": {
+    "message": "Passwort zum Entschlüsseln (falls verschlüsselt)"
+  },
+  "default": {
+    "message": "Standard"
+  },
+  "defaultUriMatchDetection": {
+    "message": "Standard-URI-Abgleich"
+  },
+  "delete": {
+    "message": "Löschen"
+  },
+  "deleteAfter": {
+    "message": "Löschen nach"
+  },
+  "deleteAttachmentTitle": {
+    "message": "Diesen Anhang löschen?"
+  },
+  "deleteFolder": {
+    "message": "Ordner löschen"
+  },
+  "deleteFolderNamed": {
+    "message": "„$P1$“ löschen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteFolderTitle": {
+    "message": "Den Ordner „$P1$“ löschen?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteItemPermanentlyTitle": {
+    "message": "„$P1$“ endgültig löschen?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePermanently": {
+    "message": "Endgültig löschen"
+  },
+  "deleteSend": {
+    "message": "Send löschen"
+  },
+  "deleteSendText": {
+    "message": "Der Link funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen."
+  },
+  "deleteSendTitle": {
+    "message": "„$P1$“ löschen?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletedPermanently": {
+    "message": "Endgültig gelöscht."
+  },
+  "deletesIn": {
+    "message": "Wird gelöscht $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletingAFolderKeepsIts": {
+    "message": "Beim Löschen eines Ordners bleiben seine Einträge erhalten; sie liegen dann nur in keinem Ordner mehr."
+  },
+  "details": {
+    "message": "Details"
+  },
+  "digits": {
+    "message": "Ziffern"
+  },
+  "disableThisSend": {
+    "message": "Dieses Send deaktivieren"
+  },
+  "disabledChip": {
+    "message": "Deaktiviert"
+  },
+  "discard": {
+    "message": "Verwerfen"
+  },
+  "discardChanges": {
+    "message": "Nicht gespeicherte Änderungen verwerfen?"
+  },
+  "dismiss": {
+    "message": "Schließen"
+  },
+  "dismissNotification": {
+    "message": "Hinweis schließen"
+  },
+  "doNotAutofillThisItem": {
+    "message": "Diesen Eintrag nicht automatisch ausfüllen"
+  },
+  "domainAndSubdomains": {
+    "message": "Domain und Subdomains"
+  },
+  "download": {
+    "message": "Herunterladen"
+  },
+  "draftNotResumed": {
+    "message": "Deine nicht gespeicherte Bearbeitung ließ sich nicht fortsetzen: Der Eintrag ist nicht mehr im Tresor."
+  },
+  "draftResumed": {
+    "message": "Deine nicht gespeicherte Bearbeitung wurde fortgesetzt."
+  },
+  "draftResumedChanged": {
+    "message": "Deine nicht gespeicherte Bearbeitung wurde fortgesetzt. Der Eintrag hat sich im Tresor seitdem geändert; starte neu, um die aktuelle Version zu bearbeiten."
+  },
+  "dragToMove": {
+    "message": "Zum Verschieben ziehen · Pfeiltasten zum Anpassen · Pos1 zum Zurücksetzen"
+  },
+  "duplicate": {
+    "message": "Duplizieren"
+  },
+  "durationDays_one": {
+    "message": "$P1$ Tag",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationDays_other": {
+    "message": "$P1$ Tage",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationHours_one": {
+    "message": "$P1$ Stunde",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationHours_other": {
+    "message": "$P1$ Stunden",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationMinutes_one": {
+    "message": "$P1$ Minute",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationMinutes_other": {
+    "message": "$P1$ Minuten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationSeconds_one": {
+    "message": "$P1$ Sekunde",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationSeconds_other": {
+    "message": "$P1$ Sekunden",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "eachOperationAsksForApproval": {
+    "message": "Jeder Vorgang fragt im Popup der Symbolleiste nach Freigabe; private Schlüssel bleiben in rbw. „Anderen Authenticator verwenden“ weicht auf einen Sicherheitsschlüssel oder den Anbieter des Browsers aus. Offene Seiten nach einer Änderung neu laden."
+  },
+  "edit": {
+    "message": "Bearbeiten"
+  },
+  "editItem": {
+    "message": "Eintrag bearbeiten"
+  },
+  "editItemE": {
+    "message": "Eintrag bearbeiten (e)"
+  },
+  "editSend": {
+    "message": "Send bearbeiten"
+  },
+  "enterExportPassword": {
+    "message": "Gib ein Exportpasswort ein."
+  },
+  "entropyBits": {
+    "message": "$P1$ Bit",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "exact": {
+    "message": "Exakt"
+  },
+  "excludedFromSearch": {
+    "message": "Von der Suche ausgenommen"
+  },
+  "existingMatchesAreSkippedOtherwise": {
+    "message": "Sonst werden vorhandene Treffer übersprungen."
+  },
+  "expires": {
+    "message": "Läuft ab"
+  },
+  "expiryAccess": {
+    "message": "Ablauf und Zugriff"
+  },
+  "expiryMonth": {
+    "message": "Ablaufmonat"
+  },
+  "expiryYear": {
+    "message": "Ablaufjahr"
+  },
+  "exportAction": {
+    "message": "Exportieren"
+  },
+  "exportPassword": {
+    "message": "Exportpasswort"
+  },
+  "exportSavedTo": {
+    "message": "Export gespeichert unter $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "exportToDownloads": {
+    "message": "In „Downloads“ exportieren"
+  },
+  "exportUnencryptedText": {
+    "message": "Dieser Export enthält deine Passwörter und privaten Schlüssel im Klartext. Er wird in dein Download-Verzeichnis gespeichert."
+  },
+  "exportUnencryptedTitle": {
+    "message": "Geheimnisse unverschlüsselt exportieren?"
+  },
+  "exportVault": {
+    "message": "Tresor exportieren"
+  },
+  "exportingVault": {
+    "message": "Tresor wird exportiert…"
+  },
+  "exposedNote": {
+    "message": "Gleicht deine Passwörter mit der Liste bekannter Datenlecks von Have I Been Pwned ab. Pro Passwort werden nur die ersten 5 Zeichen seines SHA-1-Hashs an api.pwnedpasswords.com gesendet, weder das Passwort noch der Rest des Hashs verlässt also dieses Gerät. Sonst wird nichts über deinen Tresor gesendet."
+  },
+  "exposedPasswords": {
+    "message": "Offengelegte Passwörter"
+  },
+  "extDescription": {
+    "message": "Nutze deinen vorhandenen rbw-agent-Tresor im Browser."
+  },
+  "extensionVersionTitle": {
+    "message": "Geladene Version der rbw-Erweiterung"
+  },
+  "fast": {
+    "message": "Schnell"
+  },
+  "favorite": {
+    "message": "Favorit"
+  },
+  "favoriteCards": {
+    "message": "Favorisierte Karten"
+  },
+  "favoriteIdentities": {
+    "message": "Favorisierte Identitäten"
+  },
+  "favoriteLogins": {
+    "message": "Favorisierte Zugangsdaten"
+  },
+  "favoriteSecureNotes": {
+    "message": "Favorisierte sichere Notizen"
+  },
+  "favoriteSshKeys": {
+    "message": "Favorisierte SSH-Schlüssel"
+  },
+  "favorites": {
+    "message": "Favoriten"
+  },
+  "favoritesAndSuggestions": {
+    "message": "Favoriten + Vorschläge"
+  },
+  "fetchedDirectlyFromEachSite": {
+    "message": "Wird direkt von jeder Seite geladen, ohne Cookies oder Referrer; kein Icon-Dienst eines Dritten."
+  },
+  "fetchesEachSiteSFavicon": {
+    "message": "Lädt das Favicon jeder Seite direkt, sodass die Seiten in deinem Tresor (und dein Netzwerk) sehen können, welche du gespeichert hast."
+  },
+  "fewerThan12": {
+    "message": "Weniger als 12 Zeichen"
+  },
+  "fieldAuthCode": {
+    "message": "Authenticator-Code"
+  },
+  "fieldCardNumber": {
+    "message": "Kartennummer"
+  },
+  "fieldEmail": {
+    "message": "E-Mail"
+  },
+  "fieldGeneric": {
+    "message": "Feld"
+  },
+  "fieldLabelAddress1": {
+    "message": "Adresse 1"
+  },
+  "fieldLabelAddress2": {
+    "message": "Adresse 2"
+  },
+  "fieldLabelAddress3": {
+    "message": "Adresse 3"
+  },
+  "fieldLabelCity": {
+    "message": "Ort"
+  },
+  "fieldLabelCompany": {
+    "message": "Firma"
+  },
+  "fieldLabelCountry": {
+    "message": "Land"
+  },
+  "fieldLabelEmail": {
+    "message": "E-Mail"
+  },
+  "fieldLabelFirstName": {
+    "message": "Vorname"
+  },
+  "fieldLabelLastName": {
+    "message": "Nachname"
+  },
+  "fieldLabelLicenseNumber": {
+    "message": "Führerscheinnummer"
+  },
+  "fieldLabelMiddleName": {
+    "message": "Zweiter Vorname"
+  },
+  "fieldLabelPassportNumber": {
+    "message": "Reisepassnummer"
+  },
+  "fieldLabelPhone": {
+    "message": "Telefon"
+  },
+  "fieldLabelPostalCode": {
+    "message": "Postleitzahl"
+  },
+  "fieldLabelPrivateKey": {
+    "message": "Privater Schlüssel"
+  },
+  "fieldLabelPublicKey": {
+    "message": "Öffentlicher Schlüssel"
+  },
+  "fieldLabelSsn": {
+    "message": "Sozialversicherungsnummer"
+  },
+  "fieldLabelState": {
+    "message": "Bundesland"
+  },
+  "fieldLabelTitle": {
+    "message": "Anrede"
+  },
+  "fieldLabelUsername": {
+    "message": "Benutzername"
+  },
+  "fieldNameKey": {
+    "message": "Feldname / Schlüssel"
+  },
+  "fieldNamePlaceholder": {
+    "message": "z. B. PIN, Ausweisnummer, Geheimnis"
+  },
+  "fieldNotes": {
+    "message": "Notizen"
+  },
+  "fieldPassword": {
+    "message": "Passwort"
+  },
+  "fieldPublicKey": {
+    "message": "Öffentlicher Schlüssel"
+  },
+  "fieldUsername": {
+    "message": "Benutzername"
+  },
+  "file": {
+    "message": "Datei"
+  },
+  "fileCannotBeReplaced": {
+    "message": "Datei lässt sich nicht ersetzen"
+  },
+  "fileSizeEncrypted": {
+    "message": "$P1$ MB · wird vor dem Hochladen verschlüsselt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fill": {
+    "message": "Ausfüllen"
+  },
+  "fillAMatchingLogin": {
+    "message": "Passende Zugangsdaten ausfüllen"
+  },
+  "fillAnimations": {
+    "message": "Ausfüll-Animationen"
+  },
+  "fillItem": {
+    "message": "$P1$ ausfüllen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fillTheField": {
+    "message": "Feld ausfüllen"
+  },
+  "fillWithRbw": {
+    "message": "Mit rbw ausfüllen…"
+  },
+  "filled": {
+    "message": "Ausgefüllt"
+  },
+  "filledFields_one": {
+    "message": "$P1$ Feld ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filledFields_other": {
+    "message": "$P1$ Felder ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filledName": {
+    "message": "$P1$ ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filling": {
+    "message": "Wird ausgefüllt…"
+  },
+  "fillingName": {
+    "message": "$P1$ wird ausgefüllt…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fillsAMatchingLoginAs": {
+    "message": "Füllt passende Zugangsdaten aus, sobald eine Seite lädt, ohne jede Interaktion. Aus Sicherheitsgründen standardmäßig aus."
+  },
+  "fillsTheCurrentCodeInto": {
+    "message": "Trägt den aktuellen Code in das Authenticator-Feld einer Seite ein, auf 2FA-Seiten (mit automatischem Ausfüllen beim Laden) und beim Ausfüllen von Zugangsdaten. Der Code wird wie ein Passwort an die Seite übergeben."
+  },
+  "filters": {
+    "message": "Filter"
+  },
+  "fingerprint": {
+    "message": "Fingerabdruck"
+  },
+  "folder": {
+    "message": "Ordner"
+  },
+  "folderFilter": {
+    "message": "Ordner"
+  },
+  "folderName": {
+    "message": "Ordnername"
+  },
+  "folders": {
+    "message": "Ordner"
+  },
+  "format": {
+    "message": "Format"
+  },
+  "foundInBreaches": {
+    "message": "In bekannten Datenlecks gefunden"
+  },
+  "foundInBreachesUnchecked": {
+    "message": "In bekannten Datenlecks gefunden; $P1$ ließen sich nicht prüfen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "genAmbiguous": {
+    "message": "Verwechselbare Zeichen vermeiden"
+  },
+  "genAmbiguousHint": {
+    "message": "Lässt I l 1 O 0 weg"
+  },
+  "genCapitalize": {
+    "message": "Großschreiben"
+  },
+  "genCapitalizeHint": {
+    "message": "Jedes Wort beginnt mit einem Großbuchstaben"
+  },
+  "genIncludeNumber": {
+    "message": "Zahl einfügen"
+  },
+  "genIncludeNumberHint": {
+    "message": "Fügt einem Wort eine Ziffer hinzu"
+  },
+  "genLowercase": {
+    "message": "Kleinbuchstaben"
+  },
+  "genMinNumbers": {
+    "message": "Mindestanzahl Zahlen"
+  },
+  "genMinSpecial": {
+    "message": "Mindestanzahl Sonderzeichen"
+  },
+  "genNumbers": {
+    "message": "Zahlen"
+  },
+  "genSpecial": {
+    "message": "Sonderzeichen"
+  },
+  "genUppercase": {
+    "message": "Großbuchstaben"
+  },
+  "genWordSeparator": {
+    "message": "Worttrenner"
+  },
+  "generateAPasswordAndCopy": {
+    "message": "Passwort erzeugen und kopieren"
+  },
+  "generateAnother": {
+    "message": "Neu erzeugen"
+  },
+  "generateFirst": {
+    "message": "Erzeuge zuerst einen Wert."
+  },
+  "generatePassword": {
+    "message": "Passwort erzeugen"
+  },
+  "generateSaveFill": {
+    "message": "Neues Passwort erzeugen, in $P1$ speichern und ausfüllen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "generatedFilledIn": {
+    "message": "Erzeugtes Passwort eingetragen. Füge einen Benutzernamen hinzu und speichere."
+  },
+  "generatedPassword": {
+    "message": "Erzeugtes Passwort"
+  },
+  "generatedPasswordAdded": {
+    "message": "Erzeugtes Passwort in dieses Formular eingefügt. Speichern, um es zu behalten."
+  },
+  "generatingCode": {
+    "message": "Code wird erzeugt…"
+  },
+  "generator": {
+    "message": "Generator"
+  },
+  "health": {
+    "message": "Check"
+  },
+  "hide": {
+    "message": "Verbergen"
+  },
+  "hideMyEmailAddress": {
+    "message": "Meine E-Mail-Adresse verbergen"
+  },
+  "hideTextByDefault": {
+    "message": "Text standardmäßig verbergen"
+  },
+  "host": {
+    "message": "Host"
+  },
+  "hostOutOfDate": {
+    "message": "Browser-Host veraltet"
+  },
+  "howLoginUrisWithoutTheir": {
+    "message": "Wie Zugangsdaten-URIs ohne eigene Abgleich-Einstellung mit der aktuellen Seite verglichen werden. Der Standard von rbw stammt aus <code>rbw config set defaultUriMatch</code>; ein anderer Wert überschreibt ihn nur in diesem Browser. „Domain und Subdomains“ (Standard von rbw) trifft den gespeicherten Host und alle darunter: Zugangsdaten für example.com füllen auch login.example.com aus. „Basisdomain“ trifft jeden Host derselben registrierten Domain, wie bei Bitwarden: login.example.com füllt auch www.example.com aus. „Beginnt mit“ und „Regulärer Ausdruck“ sind Expertenoptionen, die Zugangsdaten für unbeabsichtigte Seiten freigeben können."
+  },
+  "httpSendsPasswordsUnencryptedOnly": {
+    "message": "HTTP sendet Passwörter unverschlüsselt; nur für vertrauenswürdige lokale Seiten."
+  },
+  "httpSendsPasswordsWithoutEncryption": {
+    "message": "HTTP sendet Passwörter unverschlüsselt; nur für vertrauenswürdige lokale oder private Netzwerkseiten aktivieren."
+  },
+  "httpUnencrypted": {
+    "message": "HTTP ist unverschlüsselt. Ändere das in den rbw-Einstellungen."
+  },
+  "identities": {
+    "message": "Identitäten"
+  },
+  "identity": {
+    "message": "Identität"
+  },
+  "importAction": {
+    "message": "Importieren"
+  },
+  "importCompleted": {
+    "message": "Tresorimport abgeschlossen."
+  },
+  "importIntoSelectedAccount": {
+    "message": "In das gewählte Konto importieren"
+  },
+  "importThisFileText": {
+    "message": "$P1$ wird in das gewählte Konto importiert.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "importThisFileTitle": {
+    "message": "Diese Datei importieren?"
+  },
+  "importVault": {
+    "message": "Tresor importieren"
+  },
+  "importingAndSyncing": {
+    "message": "Import und Synchronisierung…"
+  },
+  "inDays_one": {
+    "message": "in $P1$ Tag",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inDays_other": {
+    "message": "in $P1$ Tagen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inHours_one": {
+    "message": "in $P1$ Stunde",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inHours_other": {
+    "message": "in $P1$ Stunden",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "includeAttachments": {
+    "message": "Anhänge einschließen"
+  },
+  "inlineCovered": {
+    "message": "Die rbw-Abfrage ist möglicherweise verdeckt. Schließe Überlagerungen und versuche es erneut."
+  },
+  "inlineNotForeground": {
+    "message": "Diese Seite ist nicht im Vordergrund. Fokussiere sie und klicke erneut."
+  },
+  "inlineStillOpening": {
+    "message": "Die rbw-Abfrage öffnet sich noch. Klicke gleich noch einmal."
+  },
+  "inlineSuggestions": {
+    "message": "Vorschläge im Feld"
+  },
+  "item": {
+    "message": "Eintrag"
+  },
+  "itemCannotFill": {
+    "message": "Dieser Eintrag kann kein Formular ausfüllen."
+  },
+  "itemChangedElsewhere": {
+    "message": "Dieser Eintrag wurde anderswo geändert. Lade ihn neu, bevor du deine Änderungen speicherst."
+  },
+  "itemCount_one": {
+    "message": "$P1$ Eintrag",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "itemCount_other": {
+    "message": "$P1$ Einträge",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "itemInTrash": {
+    "message": "Dieser Eintrag liegt im Papierkorb."
+  },
+  "itemNotAutofilled": {
+    "message": "Dieser Eintrag ist als „Nicht automatisch ausfüllen“ markiert."
+  },
+  "itemsOfTotal": {
+    "message": "$P1$ von $P2$ Einträgen. Grenze die Suche ein, um mehr zu sehen.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "itemsStayInVault": {
+    "message": "Seine Einträge bleiben in deinem Tresor."
+  },
+  "justNow": {
+    "message": "gerade eben"
+  },
+  "keepEach": {
+    "message": "Jeweils beibehalten"
+  },
+  "keepOneCharset": {
+    "message": "Mindestens ein Zeichensatz muss aktiv bleiben."
+  },
+  "keepOpen": {
+    "message": "Offen lassen"
+  },
+  "keepWindowOpen": {
+    "message": "Dieses Fenster offen lassen"
+  },
+  "keyboardShortcuts": {
+    "message": "Tastenkürzel"
+  },
+  "lastUpdated": {
+    "message": "Zuletzt geändert $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "leaveBlankToKeep": {
+    "message": "Leer lassen, um das aktuelle zu behalten"
+  },
+  "light": {
+    "message": "Hell"
+  },
+  "linkedFieldNotSupported": {
+    "message": "Dieser Eintrag hat ein verknüpftes eigenes Feld, das dieser rbw-Host nicht unverändert zurückschreiben kann. Aktualisiere rbw und bearbeite den Eintrag dann."
+  },
+  "linkedFieldUnknown": {
+    "message": "Verknüpftes Feld (dieser rbw-Host nennt das Ziel nicht; es lässt sich nicht speichern)"
+  },
+  "linkedTo": {
+    "message": "Verknüpft mit $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "linkedToLogin": {
+    "message": "Mit Benutzername oder Passwort der Zugangsdaten verknüpft"
+  },
+  "loadingFolders": {
+    "message": "Ordner werden geladen…"
+  },
+  "loadingPolicy": {
+    "message": "Richtlinie wird geladen…"
+  },
+  "loadingSends": {
+    "message": "Sends werden geladen…"
+  },
+  "loadingSiteLogins": {
+    "message": "Zugangsdaten dieser Seite werden geladen…"
+  },
+  "lock": {
+    "message": "Sperren"
+  },
+  "lockVault": {
+    "message": "Tresor sperren"
+  },
+  "lockVaultText": {
+    "message": "Das sperrt rbw-agent für alles, was ihn verwendet, auch die Kommandozeile, bis du ihn wieder entsperrst."
+  },
+  "lockVaultTitle": {
+    "message": "Den Tresor sperren?"
+  },
+  "locked": {
+    "message": "Gesperrt"
+  },
+  "lockedParen": {
+    "message": "(gesperrt)"
+  },
+  "login": {
+    "message": "Zugangsdaten"
+  },
+  "loginCapture": {
+    "message": "Erfassen von Zugangsdaten"
+  },
+  "loginCount_one": {
+    "message": "$P1$ Zugangsdaten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginCount_other": {
+    "message": "$P1$ Zugangsdaten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginHasNoField": {
+    "message": "Diese Zugangsdaten haben kein Feld „$P1$“.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginSaved": {
+    "message": "Zugangsdaten gespeichert"
+  },
+  "loginUpdated": {
+    "message": "Zugangsdaten aktualisiert"
+  },
+  "logins": {
+    "message": "Zugangsdaten"
+  },
+  "loginsCheckedLocally_one": {
+    "message": "$P1$ Zugangsdaten lokal geprüft.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginsCheckedLocally_other": {
+    "message": "$P1$ Zugangsdaten lokal geprüft.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginsForThisSite": {
+    "message": "Zugangsdaten für diese Seite"
+  },
+  "loginsSharePasswords_one": {
+    "message": "$P2$ Zugangsdaten teilen sich $P1$ Passwort",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginsSharePasswords_other": {
+    "message": "$P2$ Zugangsdaten teilen sich $P1$ Passwörter",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "manageKeyboardShortcuts": {
+    "message": "Tastenkürzel verwalten"
+  },
+  "managedByYourBrowserConfiguration": {
+    "message": "Von deiner Browserkonfiguration verwaltet."
+  },
+  "markForRemoval": {
+    "message": "Zum Entfernen vormerken"
+  },
+  "markdown": {
+    "message": "Markdown"
+  },
+  "markdownSupported": {
+    "message": "Markdown wird unterstützt"
+  },
+  "masterPassword": {
+    "message": "Master-Passwort"
+  },
+  "masterPasswordFor": {
+    "message": "Master-Passwort für $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "masterPasswordReprompt": {
+    "message": "Hauptpasswort erneut abfragen"
+  },
+  "matchDetection": {
+    "message": "Abgleich"
+  },
+  "matchDetectionDecidesWhichPages": {
+    "message": "Der Abgleich legt fest, welche Seiten diese Zugangsdaten anbieten. „Beginnt mit“ und „Regulärer Ausdruck“ sind Expertenoptionen, die Zugangsdaten für unbeabsichtigte Seiten freigeben können."
+  },
+  "matchingLogins": {
+    "message": "Passende Zugangsdaten"
+  },
+  "maxViews": {
+    "message": "Max. Aufrufe"
+  },
+  "mode": {
+    "message": "Modus"
+  },
+  "moreActions": {
+    "message": "Weitere Aktionen"
+  },
+  "moreSettings": {
+    "message": "Weitere Einstellungen"
+  },
+  "move": {
+    "message": "Verschieben…"
+  },
+  "moveAction": {
+    "message": "Verschieben"
+  },
+  "moveItemToTrashTitle": {
+    "message": "„$P1$“ in den Papierkorb verschieben?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveItemsToTrashTitle_one": {
+    "message": "$P1$ Eintrag in den Papierkorb verschieben?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveItemsToTrashTitle_other": {
+    "message": "$P1$ Einträge in den Papierkorb verschieben?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveSuggestions": {
+    "message": "Vorschläge zum Ausfüllen verschieben"
+  },
+  "moveThisItemToTrash": {
+    "message": "Diesen Eintrag in den Papierkorb verschieben?"
+  },
+  "moveTitle": {
+    "message": "„$P1$“ verschieben?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveTo": {
+    "message": "Verschieben nach"
+  },
+  "moveToTrash": {
+    "message": "In den Papierkorb"
+  },
+  "movedPartial": {
+    "message": "$P1$ von $P2$ Einträgen in den Papierkorb verschoben. Nicht verschoben: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "movedToAccount": {
+    "message": "Nach $P1$ verschoben. Das Original liegt im Papierkorb von $P2$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "movedToCollection": {
+    "message": "Verschoben nach $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movedToTrash": {
+    "message": "In den Papierkorb verschoben."
+  },
+  "movedToTrashCount_one": {
+    "message": "$P1$ Eintrag in den Papierkorb verschoben.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movedToTrashCount_other": {
+    "message": "$P1$ Einträge in den Papierkorb verschoben.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movesIntoOrganization": {
+    "message": "Er verlässt deinen persönlichen Tresor und wandert in $P1$; dessen Mitglieder mit Zugriff auf $P2$ können ihn sehen. Zurückverschieben geht nur mit rbw collection assign --personal.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "movingProgress": {
+    "message": "$P1$ von $P2$ werden in den Papierkorb verschoben…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "name": {
+    "message": "Name"
+  },
+  "nativeBridge": {
+    "message": "Native Bridge"
+  },
+  "needMasterPassword_one": {
+    "message": "$P2$ braucht ein Master-Passwort: gib es im Kontomenü ein.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "needMasterPassword_other": {
+    "message": "$P2$ brauchen ein Master-Passwort: gib es im Kontomenü ein.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "needsMasterPassword": {
+    "message": "$P1$ braucht das Master-Passwort.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "never": {
+    "message": "Nie"
+  },
+  "newFolderName": {
+    "message": "Name des neuen Ordners"
+  },
+  "newFolderOption": {
+    "message": "Neuer Ordner…"
+  },
+  "newHint": {
+    "message": "„Neu“ speichert ein erzeugtes Passwort und füllt es dann aus."
+  },
+  "newItem": {
+    "message": "Neuer Eintrag"
+  },
+  "newLogin": {
+    "message": "Neue Zugangsdaten"
+  },
+  "newPasswordFilledIn": {
+    "message": "Neues Passwort eingetragen. Prüfe es und speichere, um diese Zugangsdaten zu aktualisieren."
+  },
+  "newSend": {
+    "message": "Neues Send"
+  },
+  "newShort": {
+    "message": "Neu"
+  },
+  "noAuthenticatorCode": {
+    "message": "Kein Authenticator-Code"
+  },
+  "noAuthenticatorCodeToFill": {
+    "message": "Kein Authenticator-Code zum Ausfüllen."
+  },
+  "noAutofillHintExisting": {
+    "message": "Vorschläge im Feld, automatisches Ausfüllen beim Laden und das Ausfüll-Kürzel überspringen diesen Eintrag."
+  },
+  "noAutofillHintNew": {
+    "message": "Speichere den Eintrag zuerst, um ihn vom Ausfüllen auszunehmen."
+  },
+  "noFavorites": {
+    "message": "Keine Favoriten oder Vorschläge."
+  },
+  "noFolder": {
+    "message": "Kein Ordner"
+  },
+  "noFoldersYet": {
+    "message": "Noch keine Ordner."
+  },
+  "noItems": {
+    "message": "Keine Einträge gefunden."
+  },
+  "noLoginsForSite": {
+    "message": "Keine Zugangsdaten für diese Seite. Durchsuche oben deinen Tresor."
+  },
+  "noLoginsForThisSite": {
+    "message": "Keine Zugangsdaten für diese Seite."
+  },
+  "noLoginsMatch": {
+    "message": "Keine passenden Zugangsdaten."
+  },
+  "noMatchingCards": {
+    "message": "Keine passenden Karten."
+  },
+  "noMatchingLogins": {
+    "message": "Keine passenden Zugangsdaten."
+  },
+  "noPasskeyFor": {
+    "message": "Kein Passkey für $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noSupportedFields": {
+    "message": "Auf dieser Seite wurden keine unterstützten Felder gefunden."
+  },
+  "noTotpNote": {
+    "message": "Sagt nichts über andere 2FA-Optionen der Seite aus"
+  },
+  "noTotpSaved": {
+    "message": "Bei $P1$ Passwort-Zugangsdaten ist kein TOTP gespeichert.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noUsername": {
+    "message": "Kein Benutzername"
+  },
+  "nobodyCanOpenItUntil": {
+    "message": "Niemand kann es öffnen, bis es wieder aktiviert wird"
+  },
+  "normal": {
+    "message": "Normal"
+  },
+  "notCheckedYet": {
+    "message": "Noch nicht geprüft"
+  },
+  "notNow": {
+    "message": "Nicht jetzt"
+  },
+  "notes": {
+    "message": "Notizen"
+  },
+  "noticeAutofillBlocked": {
+    "message": "Ausfüllen gesperrt"
+  },
+  "noticeAutofillFailed": {
+    "message": "Ausfüllen fehlgeschlagen"
+  },
+  "noticeAutofilled": {
+    "message": "rbw · Ausgefüllt"
+  },
+  "noticeCouldNotAutofill": {
+    "message": "Diese Seite ließ sich nicht ausfüllen."
+  },
+  "noticeCouldNotGenerate": {
+    "message": "Passwort konnte nicht erzeugt werden"
+  },
+  "noticeDismiss": {
+    "message": "Hinweis zum Ausfüllen schließen"
+  },
+  "noticeKept": {
+    "message": "Felder beibehalten"
+  },
+  "noticeKeptText": {
+    "message": "Die Felder haben sich geändert oder das Rückgängigmachen ist abgelaufen; deine Änderungen blieben erhalten."
+  },
+  "noticeLocked": {
+    "message": "rbw ist gesperrt"
+  },
+  "noticeNewPasswordOnClipboard": {
+    "message": "Ein neues Passwort liegt in der Zwischenablage."
+  },
+  "noticeNextLogin": {
+    "message": "Nächste passende Zugangsdaten ausfüllen"
+  },
+  "noticeNoAnswer": {
+    "message": "rbw hat nicht geantwortet."
+  },
+  "noticeNoMatches": {
+    "message": "Keine passenden Zugangsdaten"
+  },
+  "noticeNoMatchesText": {
+    "message": "Für diese Seite wurden keine passenden Zugangsdaten gefunden."
+  },
+  "noticeNoSecurityField": {
+    "message": "Kein Feld für die Prüfnummer gefunden."
+  },
+  "noticeOpenGenerator": {
+    "message": "Generator öffnen"
+  },
+  "noticePasswordCopied": {
+    "message": "Passwort kopiert"
+  },
+  "noticePasswordCopiedClipboard": {
+    "message": "Passwort in die Zwischenablage kopiert"
+  },
+  "noticePasswordNotFilled": {
+    "message": "Passwort nicht ausgefüllt"
+  },
+  "noticeRestoredText": {
+    "message": "Frühere Feldwerte wiederhergestellt. Spätere Änderungen blieben erhalten."
+  },
+  "noticeSecurityBlank": {
+    "message": "Prüfnummer nicht ausgefüllt (siehe Einstellungen)."
+  },
+  "noticeSecurityClipboard": {
+    "message": "Kartenprüfnummer in die Zwischenablage kopiert"
+  },
+  "noticeSecurityCopyFailed": {
+    "message": "Die Prüfnummer ließ sich nicht kopieren"
+  },
+  "noticeTotpClipboard": {
+    "message": "TOTP-Code in die Zwischenablage kopiert"
+  },
+  "noticeTotpCopyFailed": {
+    "message": "Der TOTP-Code ließ sich nicht kopieren"
+  },
+  "noticeTwoFaFilled": {
+    "message": "$P1$ · 2FA-Code ausgefüllt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeUndo": {
+    "message": "Ausfüllen rückgängig machen"
+  },
+  "noticeUndoUnavailable": {
+    "message": "Rückgängig nicht möglich"
+  },
+  "noticeUndone": {
+    "message": "Ausfüllen rückgängig gemacht"
+  },
+  "noticeUnlockToAutofill": {
+    "message": "Entsperre deinen Tresor, um diese Seite auszufüllen."
+  },
+  "off": {
+    "message": "Aus"
+  },
+  "offerRbwWhenSitesRequest": {
+    "message": "rbw anbieten, wenn Seiten einen Passkey anfordern"
+  },
+  "offerToSaveSubmittedLogins": {
+    "message": "Übermittelte Zugangsdaten zum Speichern anbieten."
+  },
+  "on": {
+    "message": "An"
+  },
+  "onTypesValuesQuicklyAnd": {
+    "message": "„An“ tippt Werte schnell ein und animiert die ausgefüllten Felder; „Plaid“ ergänzt den Krabben-Tippeffekt; „Aus“ füllt sofort aus."
+  },
+  "onTypesValuesQuicklyPlaid": {
+    "message": "„An“ tippt Werte schnell ein; „Plaid“ ergänzt den Krabbeneffekt."
+  },
+  "oneEntryPerLineA": {
+    "message": "Ein Eintrag pro Zeile. Eine Domain sperrt diese Domain und ihre Subdomains. Mit einer vollständigen URL sperrst du nur diesen Pfad und seine Unterpfade. Zeilen, die mit # beginnen, werden ignoriert."
+  },
+  "onlyVisibleToYou": {
+    "message": "Nur für dich sichtbar"
+  },
+  "openHttpPageFirst": {
+    "message": "Öffne zuerst eine HTTP- oder HTTPS-Seite."
+  },
+  "openSettings": {
+    "message": "Einstellungen öffnen"
+  },
+  "openVault": {
+    "message": "Tresor öffnen"
+  },
+  "optional": {
+    "message": "Optional"
+  },
+  "options": {
+    "message": "Optionen"
+  },
+  "orDropItHereEncrypted": {
+    "message": "oder hierher ziehen · wird vor dem Hochladen verschlüsselt"
+  },
+  "organization": {
+    "message": "Organisation"
+  },
+  "overwriteMatchingEntries": {
+    "message": "Übereinstimmende Einträge überschreiben"
+  },
+  "pageChangedChooseFill": {
+    "message": "Die Seite hat sich geändert. Wähle „Ausfüllen“ erneut."
+  },
+  "pairingApproved": {
+    "message": "Mit der Richtlinie $P1$ genehmigt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pairingCompare": {
+    "message": "Vergleiche den Code $P1$ mit rbw api pairing list und genehmige dann die Anfrage $P2$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pairingState": {
+    "message": "Der Kopplungsantrag hat den Status $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkey": {
+    "message": "Passkey"
+  },
+  "passkeyCompleted": {
+    "message": "Passkey-Anfrage abgeschlossen."
+  },
+  "passkeyDeclined": {
+    "message": "Passkey-Anfrage abgelehnt."
+  },
+  "passkeyExpired": {
+    "message": "Die Passkey-Anfrage ist abgelaufen oder abgeschlossen."
+  },
+  "passkeyLoginRequested": {
+    "message": "Passkey-Anmeldung angefordert"
+  },
+  "passkeyRegistrationRequested": {
+    "message": "Passkey-Registrierung angefordert"
+  },
+  "passkeyRequest": {
+    "message": "Passkey-Anfrage"
+  },
+  "passkeySaved": {
+    "message": "Passkey gespeichert."
+  },
+  "passkeySyncFailed": {
+    "message": "Der Tresor ließ sich nach der Anmeldung bei $P1$ mit einem Passkey nicht synchronisieren. Synchronisiere, bevor du diesen Passkey erneut verwendest.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeys": {
+    "message": "Passkeys"
+  },
+  "passkeysCount": {
+    "message": "Passkeys · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passphrase": {
+    "message": "Passphrase"
+  },
+  "password": {
+    "message": "Passwort"
+  },
+  "passwordFieldChanged": {
+    "message": "Das Passwortfeld hat sich geändert. Klicke erneut mit der rechten Maustaste darauf."
+  },
+  "passwordHistoryCount": {
+    "message": "Passwortverlauf · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passwordTooLong": {
+    "message": "Die Seite verlangt ein längeres Passwort, als rbw erzeugen kann."
+  },
+  "passwordWithinLimits": {
+    "message": "Es ließ sich kein Passwort innerhalb der Längenbeschränkungen der Seite erzeugen."
+  },
+  "passwordsNeverLeave": {
+    "message": "$P1$ Passwörter verlassen rbw nie.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passwordsNeverLeaveBreach": {
+    "message": "$P1$ Passwörter verlassen rbw nie, abgesehen von den Hash-Präfixen der Prüfung auf Datenlecks.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pasteTheSecretTextHere": {
+    "message": "Geheimen Text hier einfügen"
+  },
+  "paymentCardsHeader": {
+    "message": "rbw · Zahlungskarten"
+  },
+  "permissionsAndPrivacy": {
+    "message": "Berechtigungen und Datenschutz"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "plaid": {
+    "message": "Plaid"
+  },
+  "plainText": {
+    "message": "Klartext"
+  },
+  "policyAutoLock": {
+    "message": "Automatisches Sperren"
+  },
+  "policyGenLength": {
+    "message": "Standardlänge des Generators"
+  },
+  "policySync": {
+    "message": "Synchronisierung"
+  },
+  "policyUriMatching": {
+    "message": "URI-Abgleich"
+  },
+  "privateNotes": {
+    "message": "Private Notizen"
+  },
+  "promptAltered": {
+    "message": "Die Seite hat Aussehen oder Größe der rbw-Abfrage verändert. Lade die Seite neu und versuche es erneut."
+  },
+  "promptClipped": {
+    "message": "Ein Teil der rbw-Abfrage liegt außerhalb des Fensters. Vergrößere das Fenster und versuche es erneut."
+  },
+  "promptClosed": {
+    "message": "Die rbw-Abfrage wurde geschlossen. Öffne sie erneut."
+  },
+  "promptCoordinates": {
+    "message": "Der Klick lag außerhalb der rbw-Abfrage. Klicke erneut auf die Schaltfläche."
+  },
+  "promptCovered": {
+    "message": "Etwas verdeckt die rbw-Abfrage. Schließe Überlagerungen und versuche es erneut."
+  },
+  "promptHidden": {
+    "message": "Die rbw-Abfrage ist verborgen. Lade die Seite neu und versuche es erneut."
+  },
+  "promptTranslucent": {
+    "message": "Die rbw-Abfrage ist durchsichtig. Lade die Seite neu und versuche es erneut."
+  },
+  "promptUnavailable": {
+    "message": "rbw konnte die Abfrage auf dieser Seite nicht prüfen. Lade die Seite neu und versuche es erneut."
+  },
+  "putsTheCurrentCodeOn": {
+    "message": "Legt den aktuellen Code in die Zwischenablage, nachdem Zugangsdaten mit TOTP ausgefüllt wurden, für den nächsten Schritt der Seite."
+  },
+  "qrCaptureFailed": {
+    "message": "Die Seite ließ sich nicht erfassen, um nach einem QR-Code zu suchen."
+  },
+  "qrNotFound": {
+    "message": "Im sichtbaren Teil der Seite wurde kein QR-Code gefunden. Scrolle ihn ins Bild und versuche es erneut."
+  },
+  "qrNotTotp": {
+    "message": "Der QR-Code auf dieser Seite ist kein TOTP-Schlüssel (otpauth://totp/…)."
+  },
+  "qrOpenPageFirst": {
+    "message": "Öffne zuerst die Seite, die den QR-Code zeigt."
+  },
+  "rbwJsonPlaintext": {
+    "message": "rbw-JSON (Klartext)"
+  },
+  "rbwSettings": {
+    "message": "rbw · Einstellungen"
+  },
+  "rbwSettings2": {
+    "message": "rbw-Einstellungen"
+  },
+  "rbwUsesTheSameAgent": {
+    "message": "rbw nutzt denselben Agent, dieselben Konten und denselben Sperrzustand wie die Kommandozeile."
+  },
+  "rbwVault": {
+    "message": "rbw-Tresor"
+  },
+  "recipientsClickToRevealIt": {
+    "message": "Empfänger klicken, um ihn anzuzeigen"
+  },
+  "recipientsWonTSeeWho": {
+    "message": "Empfänger sehen nicht, wer ihn gesendet hat"
+  },
+  "refreshSends": {
+    "message": "Sends aktualisieren"
+  },
+  "regularExpression": {
+    "message": "Regulärer Ausdruck"
+  },
+  "remoteAgent": {
+    "message": "Remote-Agent"
+  },
+  "remotePolicyHint": {
+    "message": "Prüfe die Berechtigungen für den Fernzugriff auf dem Agent-Host mit rbw api policy list."
+  },
+  "removeAccessPasswordText": {
+    "message": "Jeder mit dem Link zu „$P1$“ kann es ohne Passwort öffnen.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "removeAccessPasswordTitle": {
+    "message": "Zugriffspasswort entfernen?"
+  },
+  "removeFavorite": {
+    "message": "Favorit entfernen"
+  },
+  "removeField": {
+    "message": "Feld entfernen"
+  },
+  "removePasskey": {
+    "message": "Passkey entfernen"
+  },
+  "removePasskeyText": {
+    "message": "Beim Speichern wird er aus deinem Tresor entfernt. Die Website führt ihn möglicherweise weiterhin in deinen Kontoeinstellungen auf."
+  },
+  "removePasskeyTitle": {
+    "message": "Diesen Passkey entfernen?"
+  },
+  "removePassword": {
+    "message": "Passwort entfernen"
+  },
+  "removeUri": {
+    "message": "URI entfernen"
+  },
+  "removedFromFavorites": {
+    "message": "Aus den Favoriten entfernt."
+  },
+  "renameFolder": {
+    "message": "„$P1$“ umbenennen",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "replaceExistingPasskey": {
+    "message": "Vorhandenen Passkey ersetzen"
+  },
+  "replaceItsPassword": {
+    "message": "Passwort ersetzen"
+  },
+  "replacePasskey": {
+    "message": "Passkey ersetzen"
+  },
+  "replacePasskeyText": {
+    "message": "Beim Speichern eines neuen Passkeys für $P1$ wird der vorhandene Passkey aus deinem Tresor entfernt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "replacePasskeyTextUser": {
+    "message": "Beim Speichern eines neuen Passkeys für $P1$ wird der vorhandene Passkey für $P2$ aus deinem Tresor entfernt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "replacePasskeyTitle": {
+    "message": "Diesen Passkey ersetzen?"
+  },
+  "repromptHint": {
+    "message": "Vor dem Anzeigen, Kopieren oder Ausfüllen dieses Eintrags das Hauptpasswort abfragen."
+  },
+  "requestApproval": {
+    "message": "Freigabe anfordern"
+  },
+  "requestFailed": {
+    "message": "Anfrage fehlgeschlagen."
+  },
+  "resetColor": {
+    "message": "Farbe aus der rbw-Konfiguration (oder den Standard) verwenden"
+  },
+  "restart": {
+    "message": "Neu starten"
+  },
+  "restartedFromCurrent": {
+    "message": "Mit dem aktuellen Tresorstand neu gestartet."
+  },
+  "restore": {
+    "message": "Wiederherstellen"
+  },
+  "restoreFromTrashView": {
+    "message": "Du kannst sie in der Papierkorb-Ansicht wiederherstellen."
+  },
+  "restoreItemFromTrashView": {
+    "message": "Du kannst ihn in der Papierkorb-Ansicht wiederherstellen."
+  },
+  "restoredFromTrash": {
+    "message": "Aus dem Papierkorb wiederhergestellt."
+  },
+  "restoredFromTrashCount_one": {
+    "message": "$P1$ Eintrag aus dem Papierkorb wiederhergestellt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoredFromTrashCount_other": {
+    "message": "$P1$ Einträge aus dem Papierkorb wiederhergestellt.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoredPartial": {
+    "message": "$P1$ von $P2$ Einträgen wiederhergestellt. Nicht wiederhergestellt: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "restoringProgress": {
+    "message": "$P1$ von $P2$ werden wiederhergestellt…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "retryConnection": {
+    "message": "Erneut verbinden"
+  },
+  "reusedPasswords": {
+    "message": "Mehrfach verwendete Passwörter"
+  },
+  "rightClickPasswordField": {
+    "message": "Klicke mit der rechten Maustaste auf ein bearbeitbares Passwortfeld und versuche es erneut."
+  },
+  "save": {
+    "message": "Speichern"
+  },
+  "saveAsANewVault": {
+    "message": "Als neuen Tresoreintrag speichern"
+  },
+  "saveAsNew": {
+    "message": "Als neu speichern"
+  },
+  "saveAsNewLogin": {
+    "message": "Als neue Zugangsdaten speichern"
+  },
+  "saveBeforeAttachments": {
+    "message": "Speichere diesen Eintrag, bevor du Anhänge hinzufügst."
+  },
+  "saveConnection": {
+    "message": "Verbindung speichern"
+  },
+  "saveForHost": {
+    "message": "Für $P1$ speichern",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saveFrameTitle": {
+    "message": "Zugangsdaten in rbw speichern"
+  },
+  "saveInYourVault": {
+    "message": "In deinem Tresor speichern"
+  },
+  "saveLogin": {
+    "message": "Zugangsdaten speichern"
+  },
+  "saveLoginHeader": {
+    "message": "rbw · Zugangsdaten speichern"
+  },
+  "saveNewLogin": {
+    "message": "Neue Zugangsdaten speichern"
+  },
+  "savePasskey": {
+    "message": "Passkey speichern"
+  },
+  "savePasskeyFor": {
+    "message": "Speichere einen Passkey für $P1$ in deinem Tresor.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savePasskeyOrigin": {
+    "message": "Passkey speichern · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saveSuggestionExpired": {
+    "message": "Der Speichervorschlag ist abgelaufen."
+  },
+  "saveThisLogin": {
+    "message": "Diese Zugangsdaten speichern?"
+  },
+  "saveToAccount": {
+    "message": "Im Konto speichern"
+  },
+  "savedAndSynced": {
+    "message": "Gespeichert und synchronisiert."
+  },
+  "savedButAutofill": {
+    "message": "Der Eintrag wurde gespeichert, aber seine Ausnahme vom Ausfüllen ließ sich nicht aktualisieren: $P1$. Behebe das und speichere erneut.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedButCollections": {
+    "message": "Der Eintrag wurde gespeichert, aber seine Sammlungen ließen sich nicht aktualisieren: $P1$. Behebe das und speichere erneut.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedGeneric": {
+    "message": "Gespeichert"
+  },
+  "savedLoginFor": {
+    "message": "Zugangsdaten für $P1$ gespeichert.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedTo": {
+    "message": "Gespeichert unter $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saving": {
+    "message": "Speichern…"
+  },
+  "savingAndSyncing": {
+    "message": "Speichern und synchronisieren…"
+  },
+  "savingNewPasswordTo": {
+    "message": "Neues Passwort wird in $P1$ gespeichert…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savingPasskey": {
+    "message": "Der Passkey wird in deinem Tresor gespeichert…"
+  },
+  "scanQrOnPage": {
+    "message": "QR-Code auf dieser Seite scannen"
+  },
+  "searchAllCards": {
+    "message": "Alle Karten durchsuchen"
+  },
+  "searchAndAutofillCoverThe": {
+    "message": "Suche und Ausfüllen umfassen die Konten, die <code>rbw search</code> durchsucht. Deaktivieren, um die Konten selbst zu wählen."
+  },
+  "searchLogins": {
+    "message": "Zugangsdaten durchsuchen"
+  },
+  "searchSiteLogins": {
+    "message": "Zugangsdaten dieser Seite durchsuchen"
+  },
+  "searchVault": {
+    "message": "Tresor durchsuchen"
+  },
+  "secondsRemaining": {
+    "message": "noch $P1$ s",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "secureNote": {
+    "message": "Sichere Notiz"
+  },
+  "secureNotes": {
+    "message": "Sichere Notizen"
+  },
+  "selectedCount": {
+    "message": "$P1$ ausgewählt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectedItemActions": {
+    "message": "Aktionen für die Auswahl"
+  },
+  "selectedState": {
+    "message": ", ausgewählt"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "sendAndHealthAreHidden": {
+    "message": "Send und Check sind standardmäßig ausgeblendet."
+  },
+  "sendFiles_one": {
+    "message": "$P1$ Datei",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendFiles_other": {
+    "message": "$P1$ Dateien",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendLinkCopied": {
+    "message": "Send-Link kopiert, mit den Zwischenablage-Einstellungen von rbw."
+  },
+  "sendSaved": {
+    "message": "Send gespeichert."
+  },
+  "sendSummary": {
+    "message": "$P1$ aktiv · $P2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "sendType": {
+    "message": "Send-Typ"
+  },
+  "setTheMatchDetectionOf": {
+    "message": "Abgleich aller URIs festlegen"
+  },
+  "settings": {
+    "message": "Einstellungen"
+  },
+  "settingsSaved": {
+    "message": "Einstellungen gespeichert."
+  },
+  "shareSecurely": {
+    "message": "Etwas sicher teilen"
+  },
+  "shareSecurelyText": {
+    "message": "Sende Text oder Dateien Ende-zu-Ende-verschlüsselt mit einem Link, der von selbst abläuft."
+  },
+  "sharedByLogins": {
+    "message": "Von $P1$ Zugangsdaten gemeinsam genutzt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sharedWithTheCommandLine": {
+    "message": "<strong>Mit der Kommandozeile geteilt.</strong> Konten, Server, Sperrzustand, Entsperrrichtlinie und Löschen der Zwischenablage verwaltet rbw-agent; konfiguriere sie mit <code>rbw config</code> und <code>rbw account</code>."
+  },
+  "shiftClickToSelect": {
+    "message": "Mit Umschalt-Klick mehrere Einträge auswählen"
+  },
+  "shortPasswords": {
+    "message": "Kurze Passwörter"
+  },
+  "show": {
+    "message": "Anzeigen"
+  },
+  "showAllItems": {
+    "message": "Alle Einträge anzeigen"
+  },
+  "showFavicons": {
+    "message": "Favicons anzeigen"
+  },
+  "showMatchingLoginsOrCards": {
+    "message": "Passende Zugangsdaten oder Karten beim Fokussieren eines Formularfelds anzeigen."
+  },
+  "showMoreLeft": {
+    "message": "$P1$ weitere anzeigen · $P2$ übrig",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingCards": {
+    "message": "$P1$ von $P2$ Karten angezeigt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingLogins": {
+    "message": "$P1$ von $P2$ Zugangsdaten angezeigt",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingMoreCards": {
+    "message": "$P1$ von $P2$ Karten angezeigt · Suche nach weiteren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingMoreLogins": {
+    "message": "$P1$ von $P2$ Zugangsdaten angezeigt · Suche nach weiteren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "signInOrigin": {
+    "message": "Anmelden · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "signInWithPasskey": {
+    "message": "Mit einem Passkey anmelden"
+  },
+  "signedIn": {
+    "message": "Angemeldet."
+  },
+  "signingIn": {
+    "message": "Anmeldung…"
+  },
+  "signingInAs": {
+    "message": "Anmeldung als $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteAdded": {
+    "message": "Seite hinzugefügt"
+  },
+  "slow": {
+    "message": "Langsam"
+  },
+  "someNotChecked": {
+    "message": "Einige Passwörter ließen sich nicht prüfen"
+  },
+  "sshKey": {
+    "message": "SSH-Schlüssel"
+  },
+  "sshKeys": {
+    "message": "SSH-Schlüssel"
+  },
+  "staleHostNote": {
+    "message": "rbw-agent ist $P1$, aber der rbw-Host dieses Browsers ist noch $P2$: Sein Native-Messaging-Manifest verweist auf ein älteres rbw. Aktualisiere das Manifest (oder installiere rbw-browser neu) und öffne dieses Fenster erneut.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "startsWith": {
+    "message": "Beginnt mit"
+  },
+  "stopAutoClose": {
+    "message": "Automatisches Schließen stoppen"
+  },
+  "strengthExcellent": {
+    "message": "Hervorragend"
+  },
+  "strengthFair": {
+    "message": "Mittel"
+  },
+  "strengthStrong": {
+    "message": "Stark"
+  },
+  "strengthWeak": {
+    "message": "Schwach"
+  },
+  "suggestSavingLogins": {
+    "message": "Speichern von Zugangsdaten vorschlagen"
+  },
+  "suggestSavingOrUpdatingSubmitted": {
+    "message": "Speichern oder Aktualisieren übermittelter Zugangsdaten vorschlagen"
+  },
+  "suggestionsFrameTitle": {
+    "message": "rbw-Vorschläge"
+  },
+  "supportsRbwAndBitwardenJson": {
+    "message": "Unterstützt rbw- und Bitwarden-JSON, verschlüsseltes JSON und ZIP-Exporte. Vorhandene Treffer werden standardmäßig übersprungen."
+  },
+  "switchVaultView": {
+    "message": "Tresoransicht wechseln"
+  },
+  "switchingAuthenticator": {
+    "message": "Wechsel zu einem anderen Authenticator…"
+  },
+  "syncEvery": {
+    "message": "alle $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "syncNotAvailable": {
+    "message": "In diesem Browser nicht verfügbar."
+  },
+  "syncNow": {
+    "message": "Jetzt synchronisieren"
+  },
+  "syncTheseSettingsAcrossBrowsers": {
+    "message": "Diese Einstellungen browserübergreifend synchronisieren"
+  },
+  "syncTooLarge": {
+    "message": "Zu groß zum Synchronisieren: $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "syncTurnedOff": {
+    "message": "Synchronisierung der Einstellungen deaktiviert."
+  },
+  "syncVault": {
+    "message": "Tresor synchronisieren"
+  },
+  "system": {
+    "message": "System"
+  },
+  "tabShowsOrHidesThe": {
+    "message": "Tab zeigt oder verbirgt die eingegebenen Zeichen"
+  },
+  "tabs": {
+    "message": "Reiter"
+  },
+  "technicalDetails": {
+    "message": "Technische Details"
+  },
+  "text": {
+    "message": "Text"
+  },
+  "theAttachment": {
+    "message": "Der Anhang"
+  },
+  "theOrganization": {
+    "message": "die Organisation"
+  },
+  "theSitesInYourVault": {
+    "message": "Die Seiten in deinem Tresor (und dein Netzwerk) können sehen, welche du gespeichert hast."
+  },
+  "theme": {
+    "message": "Design"
+  },
+  "theseSettingsAreSharedWith": {
+    "message": "Diese Einstellungen teilt sich die CLI mit der Erweiterung; sie werden in der Konfiguration von rbw verwaltet, bei Aktivierung auch über Home Manager."
+  },
+  "thisAccount": {
+    "message": "dieses Konto"
+  },
+  "thisItem": {
+    "message": "diesen Eintrag"
+  },
+  "thisSiteAsksYouTo": {
+    "message": "Diese Seite möchte, dass du dich bestätigst. Gib dein Master-Passwort ein, um fortzufahren."
+  },
+  "tileExposed": {
+    "message": "Offengelegt"
+  },
+  "tileNoTotp": {
+    "message": "Kein TOTP"
+  },
+  "tileReused": {
+    "message": "Mehrfach"
+  },
+  "tileShort": {
+    "message": "Kurz"
+  },
+  "tileUnsecured": {
+    "message": "Ungesichert"
+  },
+  "tileWeak": {
+    "message": "Schwach"
+  },
+  "toggleFilters": {
+    "message": "Filter ein- oder ausblenden"
+  },
+  "totpKeyRead": {
+    "message": "TOTP-Schlüssel aus dem QR-Code der Seite gelesen. Speichern, um ihn zu behalten."
+  },
+  "totpValidity": {
+    "message": "Gültigkeit des TOTP"
+  },
+  "touchSensor": {
+    "message": "Berühre den Fingerabdrucksensor…"
+  },
+  "touchSensorToUnlock": {
+    "message": "Berühre den Fingerabdrucksensor, um $P1$ zu entsperren…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "traceCopied": {
+    "message": "Diagnoseprotokoll kopiert."
+  },
+  "traceCopyFailed": {
+    "message": "Kopieren fehlgeschlagen. Markiere das Protokoll oben und kopiere es von Hand."
+  },
+  "transferringImport": {
+    "message": "Import wird an rbw übertragen…"
+  },
+  "trash": {
+    "message": "Papierkorb"
+  },
+  "tryAgain": {
+    "message": "Erneut versuchen"
+  },
+  "tryAnotherAccount": {
+    "message": "Probiere ein anderes Tresorkonto oder verwende einen anderen Authenticator."
+  },
+  "type": {
+    "message": "Typ"
+  },
+  "typeFilter": {
+    "message": "Typ"
+  },
+  "unarchive": {
+    "message": "Aus dem Archiv holen"
+  },
+  "unarchived": {
+    "message": "Aus dem Archiv geholt."
+  },
+  "unavailable": {
+    "message": "Nicht verfügbar"
+  },
+  "uncheckedOfTotal": {
+    "message": "$P1$ von $P2$ Passwörtern ließen sich nicht prüfen.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "undo": {
+    "message": "Rückgängig"
+  },
+  "undoRemoval": {
+    "message": "Entfernen rückgängig machen"
+  },
+  "unfavorite": {
+    "message": "Favorit entfernen"
+  },
+  "unknownSite": {
+    "message": "Unbekannte Seite"
+  },
+  "unlimited": {
+    "message": "Unbegrenzt"
+  },
+  "unlock": {
+    "message": "Entsperren"
+  },
+  "unlockAllAccounts": {
+    "message": "Alle $P1$ Konten entsperren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockOnAgentHost": {
+    "message": "Entsperre diesen Tresor auf dem Agent-Host."
+  },
+  "unlockToManageFolders": {
+    "message": "Entsperre den Tresor, um Ordner zu verwalten."
+  },
+  "unlockToSave": {
+    "message": "Entsperre den Tresor, um ihn zu speichern."
+  },
+  "unlockWithConfiguredMethod": {
+    "message": "$P1$ mit der konfigurierten Methode entsperren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockWithFingerprintReader": {
+    "message": "$P1$ mit dem Fingerabdruckleser entsperren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockWithMasterPassword": {
+    "message": "Mit Master-Passwort entsperren"
+  },
+  "unlocked": {
+    "message": "Entsperrt"
+  },
+  "unlockedShared": {
+    "message": "Entsperrt · gemeinsamer rbw-agent"
+  },
+  "unlockingAccount": {
+    "message": "$P1$ wird entsperrt…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockingState": {
+    "message": "Wird entsperrt…"
+  },
+  "unsavedChangedPassword": {
+    "message": "$P1$ · geändertes Passwort für $P2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "unsavedLoginsCount": {
+    "message": "Nicht gespeicherte Zugangsdaten · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unsavedNewLogin": {
+    "message": "$P1$ · neue Zugangsdaten",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unsecuredNote": {
+    "message": "Mit einer http://-Adresse gespeichert, das Passwort wird also unverschlüsselt übertragen"
+  },
+  "unsecuredWebsites": {
+    "message": "Ungesicherte Websites"
+  },
+  "updateALogin": {
+    "message": "Zugangsdaten aktualisieren"
+  },
+  "updateExisting": {
+    "message": "Bestehende aktualisieren"
+  },
+  "updateLogin": {
+    "message": "Zugangsdaten aktualisieren"
+  },
+  "updateName": {
+    "message": "$P1$ aktualisieren",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "updatePassword": {
+    "message": "Passwort aktualisieren"
+  },
+  "updatePasswordFor": {
+    "message": "Passwort für $P1$ aktualisieren?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "updatedName": {
+    "message": "$P1$ aktualisiert.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uploadAttachment": {
+    "message": "Anhang hochladen"
+  },
+  "uploadingFile": {
+    "message": "Datei wird zu rbw hochgeladen…"
+  },
+  "uriAlreadyListed": {
+    "message": "Diese URI steht schon in der Liste."
+  },
+  "uriDefaultOverride": {
+    "message": "Standard ist $P1$ (Überschreibung dieses Browsers).",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uriDefaultRbw": {
+    "message": "Standard ist $P1$ (rbw-Einstellung).",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uriWithMatch": {
+    "message": "URI · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uris": {
+    "message": "URIs"
+  },
+  "useBrowserPreference": {
+    "message": "Browsereinstellung verwenden"
+  },
+  "usePassword": {
+    "message": "Passwort verwenden"
+  },
+  "useRbwDefault": {
+    "message": "rbw-Standard verwenden"
+  },
+  "useRbwDefaultWith": {
+    "message": "rbw-Standard verwenden ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "useRbwForPasskeys": {
+    "message": "rbw für Passkeys verwenden"
+  },
+  "useTheRbwCommandLine": {
+    "message": "Konten der rbw-Kommandozeile verwenden"
+  },
+  "usesYourBrowserAccountFirefox": {
+    "message": "Nutzt dein Browserkonto (Firefox Sync mit aktivierten „Add-ons“ oder Chrome-Synchronisierung). Konten und ihre Farben bleiben pro Rechner; die Kommandozeile von rbw verwaltet sie."
+  },
+  "value": {
+    "message": "Wert"
+  },
+  "vault": {
+    "message": "Tresor"
+  },
+  "vaultConnection": {
+    "message": "Tresorverbindung"
+  },
+  "vaultExportFile": {
+    "message": "Tresor-Exportdatei"
+  },
+  "vaultHealth": {
+    "message": "Tresor-Check"
+  },
+  "vaultLocked": {
+    "message": "Tresor gesperrt"
+  },
+  "vaultLocked2": {
+    "message": "Tresor gesperrt!"
+  },
+  "vaultLockedByAgent": {
+    "message": "Tresor von rbw-agent gesperrt."
+  },
+  "vaultLockedDone": {
+    "message": "Tresor gesperrt."
+  },
+  "vaultState": {
+    "message": "Tresorstatus"
+  },
+  "vaultSynced": {
+    "message": "Tresor synchronisiert."
+  },
+  "vaultSynchronized": {
+    "message": "Tresor synchronisiert."
+  },
+  "vaultUnlocked": {
+    "message": "Tresor entsperrt."
+  },
+  "vaultViews": {
+    "message": "Tresoransichten"
+  },
+  "verifyAndContinue": {
+    "message": "Bestätigen und fortfahren"
+  },
+  "verifyItIsYou": {
+    "message": "Bestätige dich, um $P1$ zu verwenden.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewFilter": {
+    "message": "Ansicht"
+  },
+  "viewItem": {
+    "message": "Eintrag ansehen"
+  },
+  "viewsLimit": {
+    "message": "$P1$/$P2$ Aufrufe",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "views_one": {
+    "message": "$P1$ Aufruf",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "views_other": {
+    "message": "$P1$ Aufrufe",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "visitWebsite": {
+    "message": "Website öffnen"
+  },
+  "waitBeforeSaving": {
+    "message": "Warte, bis der Anhang-Vorgang abgeschlossen ist, bevor du speicherst."
+  },
+  "waitForAttachment": {
+    "message": "Warte, bis der laufende Anhang-Vorgang abgeschlossen ist."
+  },
+  "weakNote": {
+    "message": "Leicht zu erraten: gängige Wörter, Muster oder zu wenig Abwechslung"
+  },
+  "weakPasswords": {
+    "message": "Schwache Passwörter"
+  },
+  "websiteAccessEnablesPasskeysLogin": {
+    "message": "Der Zugriff auf Websites ermöglicht Passkeys, das Erfassen von Zugangsdaten und das Ausfüllen. Tresorschlüssel bleiben bei rbw-agent. Diese Erweiterung sendet keine Telemetrie und legt deinen Tresor nicht im Browserspeicher ab."
+  },
+  "websiteUri": {
+    "message": "Website-URI"
+  },
+  "websiteUris": {
+    "message": "Website-URIs"
+  },
+  "whatAreYouSharing": {
+    "message": "Was möchtest du teilen?"
+  },
+  "whereTheFormatSupportsThem": {
+    "message": "Wo das Format sie unterstützt."
+  },
+  "willBeRemoved": {
+    "message": "Wird beim Speichern entfernt."
+  },
+  "withSeveralAccountsSelectedItems": {
+    "message": "Bei mehreren gewählten Konten werden die Einträge aller Konten gemeinsam aufgelistet und ausgefüllt."
+  },
+  "withinTheHour": {
+    "message": "innerhalb einer Stunde"
+  },
+  "words": {
+    "message": "Wörter"
+  },
+  "working": {
+    "message": "Wird ausgeführt…"
+  },
+  "yourBlocklistAndTheItems": {
+    "message": "Deine Sperrliste und die vom Ausfüllen ausgenommenen Einträge werden bei Mozilla oder Google gespeichert. Es werden keine Tresorinhalte oder Geheimnisse synchronisiert."
+  }
+}

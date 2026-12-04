@@ -1,0 +1,3365 @@
+{
+  "accessPassword": {
+    "message": "Access password"
+  },
+  "account": {
+    "message": "Account"
+  },
+  "accountFilter": {
+    "message": "Account"
+  },
+  "accountForImportExportAnd": {
+    "message": "Account for import, export and folders"
+  },
+  "accountLabel": {
+    "message": "Account $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountLockedHint": {
+    "message": "Locked: run rbw -a $P1$ unlock, or unlock it in the popup",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountMenu": {
+    "message": "Account menu"
+  },
+  "accountMenuDoubleClickTo": {
+    "message": "Account menu · Double-click to open in a window"
+  },
+  "accountPrimary": {
+    "message": "$P1$ (primary)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountStateTitleLocked": {
+    "message": "$P1$: locked",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountStateTitleUnlocked": {
+    "message": "$P1$: unlocked",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accounts": {
+    "message": "Accounts"
+  },
+  "accountsGroup": {
+    "message": "Accounts"
+  },
+  "accountsLockedBanner_one": {
+    "message": "$P2$ is locked; its items aren't listed.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsLockedBanner_other": {
+    "message": "$P2$ are locked; their items aren't listed.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsLockedByAgent": {
+    "message": "$P1$ locked by rbw-agent.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountsSaved": {
+    "message": "Accounts saved."
+  },
+  "accountsUnlockedBanner": {
+    "message": "$P1$ unlocked",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accountsUnlockedCount": {
+    "message": "$P1$ of $P2$ accounts unlocked",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "accountsUnlockedShared": {
+    "message": "$P1$ of $P2$ accounts unlocked · shared rbw-agent",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "actionTitleApproval": {
+    "message": "rbw — Passkey approval waiting. Click to continue."
+  },
+  "actionTitleLocked": {
+    "message": "rbw — Vault is locked. Click to unlock."
+  },
+  "actionTitleMatches_one": {
+    "message": "rbw — $P1$ matching login",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleMatches_other": {
+    "message": "rbw — $P1$ matching logins",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleOffer": {
+    "message": "rbw — Login save suggestion is on this page."
+  },
+  "actionTitlePartial": {
+    "message": "rbw — $P1$ locked. Click to unlock.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionTitleSyncFailed": {
+    "message": "rbw — Vault sync after passkey sign-in failed. Click to sync."
+  },
+  "actionsFor": {
+    "message": "Actions for $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "activePageChanged": {
+    "message": "The active page changed."
+  },
+  "add": {
+    "message": "Add"
+  },
+  "addAttachment": {
+    "message": "Add attachment"
+  },
+  "addCurrentUri": {
+    "message": "Add current URI"
+  },
+  "addField": {
+    "message": "Add field"
+  },
+  "addItem": {
+    "message": "Add item"
+  },
+  "addSite": {
+    "message": "Add site"
+  },
+  "addSiteTo": {
+    "message": "Add this site to $P1$?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addToThisLogin": {
+    "message": "Add to this login"
+  },
+  "addUri": {
+    "message": "Add URI"
+  },
+  "addedHostFilled_one": {
+    "message": "Added $P2$; filled $P1$ field",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "addedHostFilled_other": {
+    "message": "Added $P2$; filled $P1$ fields",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "addedToFavorites": {
+    "message": "Added to favorites."
+  },
+  "advanced": {
+    "message": "Advanced"
+  },
+  "agentHttpsUrl": {
+    "message": "Agent HTTPS URL"
+  },
+  "agentPolicy": {
+    "message": "Agent policy"
+  },
+  "allAccounts": {
+    "message": "All accounts"
+  },
+  "allClear": {
+    "message": "All clear"
+  },
+  "allCollections": {
+    "message": "All collections"
+  },
+  "allFolders": {
+    "message": "All folders"
+  },
+  "allItems": {
+    "message": "All items"
+  },
+  "allTypes": {
+    "message": "All types"
+  },
+  "allowAutofillOnHttpSites": {
+    "message": "Allow autofill on HTTP sites"
+  },
+  "anOverlayOffersToSave": {
+    "message": "An overlay offers to save a new login, update an existing one, or dismiss. Captured credentials expire after two minutes and are never saved to browser storage."
+  },
+  "andFriends": {
+    "message": "! # % & * @ ^ ~ and friends"
+  },
+  "androidApp": {
+    "message": "Android app"
+  },
+  "animationSpeed": {
+    "message": "Animation speed"
+  },
+  "animations": {
+    "message": "Animations"
+  },
+  "anotherAuthenticator": {
+    "message": "Another authenticator"
+  },
+  "appearance": {
+    "message": "Appearance"
+  },
+  "archive": {
+    "message": "Archive"
+  },
+  "archiveView": {
+    "message": "Archive"
+  },
+  "archived": {
+    "message": "Archived."
+  },
+  "archivedStatus": {
+    "message": "Archived"
+  },
+  "asksForMasterPassword": {
+    "message": "Asks for the master password"
+  },
+  "asksForMasterPasswordSr": {
+    "message": ", asks for the master password"
+  },
+  "attachment": {
+    "message": "Attachment"
+  },
+  "attachmentChangesImmediate": {
+    "message": "Attachment changes are saved immediately."
+  },
+  "attachmentRemovedPermanently": {
+    "message": "$P1$ is removed permanently.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "attachmentUploaded": {
+    "message": "Attachment uploaded."
+  },
+  "attachments": {
+    "message": "Attachments"
+  },
+  "attachmentsAreSavedByThe": {
+    "message": "Attachments are saved by the native host into your configured Downloads directory. The agent controls copied-value clearing."
+  },
+  "attachmentsCount": {
+    "message": "Attachments · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "autoFillOnPageLoad": {
+    "message": "Auto-fill on page load"
+  },
+  "autofill": {
+    "message": "Autofill"
+  },
+  "autofillAndSave": {
+    "message": "Autofill and save"
+  },
+  "autofillBlockedSite": {
+    "message": "Autofill is blocked for this site in rbw settings."
+  },
+  "autofillBlocklist": {
+    "message": "Autofill blocklist"
+  },
+  "autofillHeader": {
+    "message": "rbw · Autofill"
+  },
+  "autofillOff": {
+    "message": "Autofill off"
+  },
+  "autofillSuggestions": {
+    "message": "Autofill suggestions"
+  },
+  "autofillTotpCodes": {
+    "message": "Autofill TOTP codes"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "backgroundUnavailable": {
+    "message": "Extension background unavailable."
+  },
+  "backgroundUnavailableShort": {
+    "message": "Background unavailable."
+  },
+  "baseDomain": {
+    "message": "Base domain"
+  },
+  "baseDomainBitwarden": {
+    "message": "Base domain (Bitwarden)"
+  },
+  "bitwardenCsvPlaintextLoginsAnd": {
+    "message": "Bitwarden CSV (plaintext, logins and notes)"
+  },
+  "bitwardenEncryptedJson": {
+    "message": "Bitwarden encrypted JSON"
+  },
+  "bitwardenJsonPlaintext": {
+    "message": "Bitwarden JSON (plaintext)"
+  },
+  "bitwardenZipWithAttachmentsPlaintext": {
+    "message": "Bitwarden ZIP with attachments (plaintext)"
+  },
+  "blockedDomainsAndUrls": {
+    "message": "Blocked domains and URLs"
+  },
+  "browserName": {
+    "message": "Browser name"
+  },
+  "browserSync": {
+    "message": "Browser sync"
+  },
+  "bulkEditMatchDetection": {
+    "message": "Bulk edit match detection"
+  },
+  "bytes": {
+    "message": "$P1$ bytes",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "cancelingPasskey": {
+    "message": "Canceling the passkey request…"
+  },
+  "cannotBeUndone": {
+    "message": "This cannot be undone."
+  },
+  "card": {
+    "message": "Card"
+  },
+  "cardBrand": {
+    "message": "Brand"
+  },
+  "cardCloseInFive": {
+    "message": "Card autofill window closes in five seconds"
+  },
+  "cardCount_one": {
+    "message": "$P1$ card",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cardCount_other": {
+    "message": "$P1$ cards",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "cardNumber": {
+    "message": "Card number"
+  },
+  "cardSecurityCode": {
+    "message": "Card security code"
+  },
+  "cardTypeIsFilledWhen": {
+    "message": "Card type is filled when the page exposes a recognized card-type field. Forms are never submitted automatically."
+  },
+  "cardholder": {
+    "message": "Cardholder"
+  },
+  "cards": {
+    "message": "Cards"
+  },
+  "changeShortcutsInYourBrowser": {
+    "message": "Change shortcuts in your browser’s extension settings."
+  },
+  "characters": {
+    "message": "Characters"
+  },
+  "checkAgain": {
+    "message": "Check again"
+  },
+  "checkApproval": {
+    "message": "Check approval"
+  },
+  "checkExposed": {
+    "message": "Check for exposed passwords"
+  },
+  "checkThatRbwBrowserRbw": {
+    "message": "Check that <code>rbw-browser</code>, <code>rbw</code>, and <code>rbw-agent</code> are installed together, and that this extension is listed under <code>browser.clients</code>."
+  },
+  "checkTheVaultAgain": {
+    "message": "Check the vault again"
+  },
+  "checkedLocally": {
+    "message": "Checked locally."
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "checkingYourVault": {
+    "message": "Checking your vault"
+  },
+  "checkingYourVaultText": {
+    "message": "Looking for reused, weak and short passwords and unsecured sites. This stays on this device."
+  },
+  "chooseAFile": {
+    "message": "Choose a file"
+  },
+  "chooseALogin": {
+    "message": "Choose a login…"
+  },
+  "chooseAccountToContinue": {
+    "message": "Choose an account to continue."
+  },
+  "chooseAnAccount": {
+    "message": "Choose an account"
+  },
+  "chooseExistingLogin": {
+    "message": "Choose an existing login"
+  },
+  "chooseExportFile": {
+    "message": "Choose an export file."
+  },
+  "chooseFileToSend": {
+    "message": "Choose a file to send."
+  },
+  "clear": {
+    "message": "Clear"
+  },
+  "clipboard": {
+    "message": "Clipboard"
+  },
+  "clipboardWriteFailed": {
+    "message": "Could not write to the clipboard."
+  },
+  "closesInSeconds_one": {
+    "message": "Closes in $P1$ second",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "closesInSeconds_other": {
+    "message": "Closes in $P1$ seconds",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "collectionFilter": {
+    "message": "Collection"
+  },
+  "collections": {
+    "message": "Collections"
+  },
+  "collectionsLabel": {
+    "message": "Collections"
+  },
+  "colorFor": {
+    "message": "Color for $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "colorSaved": {
+    "message": "Color saved."
+  },
+  "commandFillLogin": {
+    "message": "Fill matching login"
+  },
+  "commandGeneratePassword": {
+    "message": "Generate a password and copy it"
+  },
+  "commandOpenVault": {
+    "message": "Open rbw vault"
+  },
+  "confirm": {
+    "message": "Confirm"
+  },
+  "conflictingLimits": {
+    "message": "The password fields have conflicting length limits."
+  },
+  "connectedNative": {
+    "message": "Connected to rbw native messaging"
+  },
+  "connectedRemote": {
+    "message": "Connected to remote rbw agent"
+  },
+  "connecting": {
+    "message": "Connecting…"
+  },
+  "connection": {
+    "message": "Connection"
+  },
+  "connectionDetails": {
+    "message": "Connection details"
+  },
+  "connectionProblem": {
+    "message": "Connection problem"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "copiedBetweenAccounts": {
+    "message": "It is copied from $P1$ to $P2$; the original goes to $P1$'s trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "copiedValue": {
+    "message": "Copied $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "copiedValuesAreClearedFrom": {
+    "message": "Copied values are cleared from the clipboard by rbw. Generated values never leave this popup unless you copy them."
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copyDiagnosticTrace": {
+    "message": "Copy diagnostic trace"
+  },
+  "copyFieldForItem": {
+    "message": "Copy $P1$ for $P2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "copyLink": {
+    "message": "Copy link"
+  },
+  "copyPassword": {
+    "message": "Copy password"
+  },
+  "copySuffix": {
+    "message": "$P1$ (copy)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyToClipboard": {
+    "message": "Copy to clipboard"
+  },
+  "copyTotp": {
+    "message": "Copy TOTP"
+  },
+  "copyTotpAfterFilling": {
+    "message": "Copy TOTP after filling"
+  },
+  "copyUsername": {
+    "message": "Copy username"
+  },
+  "copyValueLabel": {
+    "message": "Copy $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "couldNotConnectToRbw": {
+    "message": "Could not connect to rbw"
+  },
+  "couldNotCopy": {
+    "message": "Could not copy."
+  },
+  "couldNotFillPage": {
+    "message": "Could not fill this page."
+  },
+  "couldNotGenerateTotp": {
+    "message": "Could not generate the TOTP."
+  },
+  "couldNotReachHibp": {
+    "message": "Could not reach Have I Been Pwned. Check your connection and try again."
+  },
+  "couldNotSaveLogin": {
+    "message": "Could not save login."
+  },
+  "couldnTOpenTheShortcut": {
+    "message": "Couldn’t open the shortcut settings. In Firefox: about:addons → ⚙ → Manage Extension Shortcuts; in Chromium: chrome://extensions/shortcuts."
+  },
+  "createNewLogin": {
+    "message": "Create a new login"
+  },
+  "createNewSendForFile": {
+    "message": "Create a new Send to share another file"
+  },
+  "createdOn": {
+    "message": "Created $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "creationDateUnknown": {
+    "message": "Creation date unknown"
+  },
+  "ctrlShiftYOpenThe": {
+    "message": "<kbd>Ctrl Shift Y</kbd> Open the vault<br><kbd>Ctrl Shift L</kbd> Fill a matching login<br><kbd>Ctrl Shift 9</kbd> Generate a password and copy it"
+  },
+  "customField": {
+    "message": "Custom field"
+  },
+  "customFieldName": {
+    "message": "Custom field name"
+  },
+  "customFieldType": {
+    "message": "Custom field type"
+  },
+  "customFieldValue": {
+    "message": "Custom field value"
+  },
+  "customFields": {
+    "message": "Custom fields"
+  },
+  "customTypeBoolean": {
+    "message": "Boolean"
+  },
+  "customTypeHidden": {
+    "message": "Hidden"
+  },
+  "cvvCvcClipboardCopiesFollow": {
+    "message": "CVV/CVC. Clipboard copies follow rbw’s clipboard timeout."
+  },
+  "cvvCvcIsLeftUntouched": {
+    "message": "CVV/CVC is left untouched by default. Clipboard copies follow rbw’s configured timeout."
+  },
+  "dark": {
+    "message": "Dark"
+  },
+  "daysLabel_one": {
+    "message": "$P1$ day",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "daysLabel_other": {
+    "message": "$P1$ days",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "daysShort": {
+    "message": "$P1$d",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "decryptionPasswordIfEncrypted": {
+    "message": "Decryption password (if encrypted)"
+  },
+  "default": {
+    "message": "Default"
+  },
+  "defaultUriMatchDetection": {
+    "message": "Default URI match detection"
+  },
+  "delete": {
+    "message": "Delete"
+  },
+  "deleteAfter": {
+    "message": "Delete after"
+  },
+  "deleteAttachmentTitle": {
+    "message": "Delete this attachment?"
+  },
+  "deleteFolder": {
+    "message": "Delete folder"
+  },
+  "deleteFolderNamed": {
+    "message": "Delete “$P1$”",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteFolderTitle": {
+    "message": "Delete the folder “$P1$”?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteItemPermanentlyTitle": {
+    "message": "Delete “$P1$” permanently?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletePermanently": {
+    "message": "Delete permanently"
+  },
+  "deleteSend": {
+    "message": "Delete Send"
+  },
+  "deleteSendText": {
+    "message": "The link stops working immediately. This can’t be undone."
+  },
+  "deleteSendTitle": {
+    "message": "Delete “$P1$”?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletedPermanently": {
+    "message": "Deleted permanently."
+  },
+  "deletesIn": {
+    "message": "Deletes $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "deletingAFolderKeepsIts": {
+    "message": "Deleting a folder keeps its items; they just lose the folder."
+  },
+  "details": {
+    "message": "Details"
+  },
+  "digits": {
+    "message": "Digits"
+  },
+  "disableThisSend": {
+    "message": "Disable this Send"
+  },
+  "disabledChip": {
+    "message": "Disabled"
+  },
+  "discard": {
+    "message": "Discard"
+  },
+  "discardChanges": {
+    "message": "Discard your unsaved changes?"
+  },
+  "dismiss": {
+    "message": "Dismiss"
+  },
+  "dismissNotification": {
+    "message": "Dismiss notification"
+  },
+  "doNotAutofillThisItem": {
+    "message": "Do not autofill this item"
+  },
+  "domainAndSubdomains": {
+    "message": "Domain and subdomains"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "draftNotResumed": {
+    "message": "Your unsaved edit could not be resumed: the item is no longer in the vault."
+  },
+  "draftResumed": {
+    "message": "Resumed your unsaved edit."
+  },
+  "draftResumedChanged": {
+    "message": "Resumed your unsaved edit. The item changed in the vault since; restart to edit the current version."
+  },
+  "dragToMove": {
+    "message": "Drag to move · Arrow keys to adjust · Home to reset"
+  },
+  "duplicate": {
+    "message": "Duplicate"
+  },
+  "durationDays_one": {
+    "message": "$P1$ day",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationDays_other": {
+    "message": "$P1$ days",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationHours_one": {
+    "message": "$P1$ hour",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationHours_other": {
+    "message": "$P1$ hours",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationMinutes_one": {
+    "message": "$P1$ minute",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationMinutes_other": {
+    "message": "$P1$ minutes",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationSeconds_one": {
+    "message": "$P1$ second",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "durationSeconds_other": {
+    "message": "$P1$ seconds",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "eachOperationAsksForApproval": {
+    "message": "Each operation asks for approval in the toolbar popup; private keys remain in rbw. “Use another authenticator” falls back to a security key or the browser’s own provider. Refresh open site tabs after changing this."
+  },
+  "edit": {
+    "message": "Edit"
+  },
+  "editItem": {
+    "message": "Edit item"
+  },
+  "editItemE": {
+    "message": "Edit item (e)"
+  },
+  "editSend": {
+    "message": "Edit Send"
+  },
+  "enterExportPassword": {
+    "message": "Enter an export password."
+  },
+  "entropyBits": {
+    "message": "$P1$ bits",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "exact": {
+    "message": "Exact"
+  },
+  "excludedFromSearch": {
+    "message": "Excluded from search"
+  },
+  "existingMatchesAreSkippedOtherwise": {
+    "message": "Existing matches are skipped otherwise."
+  },
+  "expires": {
+    "message": "Expires"
+  },
+  "expiryAccess": {
+    "message": "Expiry & access"
+  },
+  "expiryMonth": {
+    "message": "Expiry month"
+  },
+  "expiryYear": {
+    "message": "Expiry year"
+  },
+  "exportAction": {
+    "message": "Export"
+  },
+  "exportPassword": {
+    "message": "Export password"
+  },
+  "exportSavedTo": {
+    "message": "Export saved to $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "exportToDownloads": {
+    "message": "Export to Downloads"
+  },
+  "exportUnencryptedText": {
+    "message": "This export contains your passwords and private keys in plain text. It will be saved to your Downloads directory."
+  },
+  "exportUnencryptedTitle": {
+    "message": "Export unencrypted secrets?"
+  },
+  "exportVault": {
+    "message": "Export vault"
+  },
+  "exportingVault": {
+    "message": "Exporting vault…"
+  },
+  "exposedNote": {
+    "message": "Looks your passwords up in Have I Been Pwned’s list of known data breaches. For each password only the first 5 characters of its SHA-1 hash are sent to api.pwnedpasswords.com, so neither the password nor the rest of the hash leaves this device. Nothing else about your vault is sent."
+  },
+  "exposedPasswords": {
+    "message": "Exposed passwords"
+  },
+  "extDescription": {
+    "message": "Use your existing rbw-agent vault in the browser."
+  },
+  "extensionVersionTitle": {
+    "message": "Loaded rbw extension version"
+  },
+  "fast": {
+    "message": "Fast"
+  },
+  "favorite": {
+    "message": "Favorite"
+  },
+  "favoriteCards": {
+    "message": "Favorite cards"
+  },
+  "favoriteIdentities": {
+    "message": "Favorite identities"
+  },
+  "favoriteLogins": {
+    "message": "Favorite logins"
+  },
+  "favoriteSecureNotes": {
+    "message": "Favorite secure notes"
+  },
+  "favoriteSshKeys": {
+    "message": "Favorite SSH keys"
+  },
+  "favorites": {
+    "message": "Favorites"
+  },
+  "favoritesAndSuggestions": {
+    "message": "Favorites + suggestions"
+  },
+  "fetchedDirectlyFromEachSite": {
+    "message": "Fetched directly from each site, without cookies or a referrer; no third-party icon service."
+  },
+  "fetchesEachSiteSFavicon": {
+    "message": "Fetches each site’s favicon directly, so the sites in your vault (and your network) can see which ones you have saved."
+  },
+  "fewerThan12": {
+    "message": "Fewer than 12 characters"
+  },
+  "fieldAuthCode": {
+    "message": "authenticator code"
+  },
+  "fieldCardNumber": {
+    "message": "card number"
+  },
+  "fieldEmail": {
+    "message": "email"
+  },
+  "fieldGeneric": {
+    "message": "field"
+  },
+  "fieldLabelAddress1": {
+    "message": "Address 1"
+  },
+  "fieldLabelAddress2": {
+    "message": "Address 2"
+  },
+  "fieldLabelAddress3": {
+    "message": "Address 3"
+  },
+  "fieldLabelCity": {
+    "message": "City"
+  },
+  "fieldLabelCompany": {
+    "message": "Company"
+  },
+  "fieldLabelCountry": {
+    "message": "Country"
+  },
+  "fieldLabelEmail": {
+    "message": "Email"
+  },
+  "fieldLabelFirstName": {
+    "message": "First name"
+  },
+  "fieldLabelLastName": {
+    "message": "Last name"
+  },
+  "fieldLabelLicenseNumber": {
+    "message": "License number"
+  },
+  "fieldLabelMiddleName": {
+    "message": "Middle name"
+  },
+  "fieldLabelPassportNumber": {
+    "message": "Passport number"
+  },
+  "fieldLabelPhone": {
+    "message": "Phone"
+  },
+  "fieldLabelPostalCode": {
+    "message": "Postal code"
+  },
+  "fieldLabelPrivateKey": {
+    "message": "Private key"
+  },
+  "fieldLabelPublicKey": {
+    "message": "Public key"
+  },
+  "fieldLabelSsn": {
+    "message": "Social security number"
+  },
+  "fieldLabelState": {
+    "message": "State"
+  },
+  "fieldLabelTitle": {
+    "message": "Title"
+  },
+  "fieldLabelUsername": {
+    "message": "Username"
+  },
+  "fieldNameKey": {
+    "message": "Field name / key"
+  },
+  "fieldNamePlaceholder": {
+    "message": "e.g. PIN, ID Number, Secret"
+  },
+  "fieldNotes": {
+    "message": "notes"
+  },
+  "fieldPassword": {
+    "message": "password"
+  },
+  "fieldPublicKey": {
+    "message": "public key"
+  },
+  "fieldUsername": {
+    "message": "username"
+  },
+  "file": {
+    "message": "File"
+  },
+  "fileCannotBeReplaced": {
+    "message": "File can’t be replaced"
+  },
+  "fileSizeEncrypted": {
+    "message": "$P1$ MB · encrypted before upload",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fill": {
+    "message": "Fill"
+  },
+  "fillAMatchingLogin": {
+    "message": "Fill a matching login"
+  },
+  "fillAnimations": {
+    "message": "Fill animations"
+  },
+  "fillItem": {
+    "message": "Fill $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fillTheField": {
+    "message": "Fill the field"
+  },
+  "fillWithRbw": {
+    "message": "Fill with rbw…"
+  },
+  "filled": {
+    "message": "Filled"
+  },
+  "filledFields_one": {
+    "message": "Filled $P1$ field",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filledFields_other": {
+    "message": "Filled $P1$ fields",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filledName": {
+    "message": "Filled $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "filling": {
+    "message": "Filling…"
+  },
+  "fillingName": {
+    "message": "Filling $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "fillsAMatchingLoginAs": {
+    "message": "Fills a matching login as soon as a page loads, without any interaction. Off by default for safety."
+  },
+  "fillsTheCurrentCodeInto": {
+    "message": "Fills the current code into a site’s authenticator-code field, on 2FA pages (with auto-fill on page load) and when filling a login. The code is handed to the page like a password."
+  },
+  "filters": {
+    "message": "Filters"
+  },
+  "fingerprint": {
+    "message": "Fingerprint"
+  },
+  "folder": {
+    "message": "Folder"
+  },
+  "folderFilter": {
+    "message": "Folder"
+  },
+  "folderName": {
+    "message": "Folder name"
+  },
+  "folders": {
+    "message": "Folders"
+  },
+  "format": {
+    "message": "Format"
+  },
+  "foundInBreaches": {
+    "message": "Found in known data breaches"
+  },
+  "foundInBreachesUnchecked": {
+    "message": "Found in known data breaches; $P1$ could not be checked",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "genAmbiguous": {
+    "message": "Avoid ambiguous characters"
+  },
+  "genAmbiguousHint": {
+    "message": "Leaves out I l 1 O 0"
+  },
+  "genCapitalize": {
+    "message": "Capitalize"
+  },
+  "genCapitalizeHint": {
+    "message": "Each word starts with a capital"
+  },
+  "genIncludeNumber": {
+    "message": "Include number"
+  },
+  "genIncludeNumberHint": {
+    "message": "Adds a digit to one word"
+  },
+  "genLowercase": {
+    "message": "Lowercase"
+  },
+  "genMinNumbers": {
+    "message": "Minimum numbers"
+  },
+  "genMinSpecial": {
+    "message": "Minimum special"
+  },
+  "genNumbers": {
+    "message": "Numbers"
+  },
+  "genSpecial": {
+    "message": "Special characters"
+  },
+  "genUppercase": {
+    "message": "Uppercase"
+  },
+  "genWordSeparator": {
+    "message": "Word separator"
+  },
+  "generateAPasswordAndCopy": {
+    "message": "Generate a password and copy it"
+  },
+  "generateAnother": {
+    "message": "Generate another"
+  },
+  "generateFirst": {
+    "message": "Generate a value first."
+  },
+  "generatePassword": {
+    "message": "Generate password"
+  },
+  "generateSaveFill": {
+    "message": "Generate a new password, save it to $P1$ and fill it",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "generatedFilledIn": {
+    "message": "Generated password filled in. Add a username and save."
+  },
+  "generatedPassword": {
+    "message": "Generated password"
+  },
+  "generatedPasswordAdded": {
+    "message": "Generated password added to this form. Save to keep it."
+  },
+  "generatingCode": {
+    "message": "Generating code…"
+  },
+  "generator": {
+    "message": "Generator"
+  },
+  "health": {
+    "message": "Health"
+  },
+  "hide": {
+    "message": "Hide"
+  },
+  "hideMyEmailAddress": {
+    "message": "Hide my email address"
+  },
+  "hideTextByDefault": {
+    "message": "Hide text by default"
+  },
+  "host": {
+    "message": "Host"
+  },
+  "hostOutOfDate": {
+    "message": "Browser host out of date"
+  },
+  "howLoginUrisWithoutTheir": {
+    "message": "How login URIs without their own match setting are compared with the current page. rbw’s default comes from <code>rbw config set defaultUriMatch</code>; choose another value to override it in this browser only. Domain and subdomains (rbw’s default) matches the saved host and hosts below it: a login for example.com also fills login.example.com. Base domain matches every host of the same registered domain, as Bitwarden does: login.example.com also fills www.example.com. Starts with and Regular expression are advanced options that can expose logins to unintended pages."
+  },
+  "httpSendsPasswordsUnencryptedOnly": {
+    "message": "HTTP sends passwords unencrypted; only for trusted local sites."
+  },
+  "httpSendsPasswordsWithoutEncryption": {
+    "message": "HTTP sends passwords without encryption; enable only for trusted local or private network sites."
+  },
+  "httpUnencrypted": {
+    "message": "HTTP is unencrypted. Change this in rbw settings."
+  },
+  "identities": {
+    "message": "Identities"
+  },
+  "identity": {
+    "message": "Identity"
+  },
+  "importAction": {
+    "message": "Import"
+  },
+  "importCompleted": {
+    "message": "Vault import completed."
+  },
+  "importIntoSelectedAccount": {
+    "message": "Import into selected account"
+  },
+  "importThisFileText": {
+    "message": "$P1$ is imported into the selected account.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "importThisFileTitle": {
+    "message": "Import this file?"
+  },
+  "importVault": {
+    "message": "Import vault"
+  },
+  "importingAndSyncing": {
+    "message": "Importing and synchronizing…"
+  },
+  "inDays_one": {
+    "message": "in $P1$ day",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inDays_other": {
+    "message": "in $P1$ days",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inHours_one": {
+    "message": "in $P1$ hour",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "inHours_other": {
+    "message": "in $P1$ hours",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "includeAttachments": {
+    "message": "Include attachments"
+  },
+  "inlineCovered": {
+    "message": "The rbw prompt may be covered. Close any overlays and try again."
+  },
+  "inlineNotForeground": {
+    "message": "This page is not in the foreground. Focus it and click again."
+  },
+  "inlineStillOpening": {
+    "message": "The rbw prompt is still opening. Click again in a moment."
+  },
+  "inlineSuggestions": {
+    "message": "Inline suggestions"
+  },
+  "item": {
+    "message": "Item"
+  },
+  "itemCannotFill": {
+    "message": "This item cannot fill a form."
+  },
+  "itemChangedElsewhere": {
+    "message": "This item changed elsewhere. Reload it before saving your edits."
+  },
+  "itemCount_one": {
+    "message": "$P1$ item",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "itemCount_other": {
+    "message": "$P1$ items",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "itemInTrash": {
+    "message": "This item is in the trash."
+  },
+  "itemNotAutofilled": {
+    "message": "This item is marked Do not autofill."
+  },
+  "itemsOfTotal": {
+    "message": "$P1$ of $P2$ items. Narrow your search to see more.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "itemsStayInVault": {
+    "message": "Its items stay in your vault."
+  },
+  "justNow": {
+    "message": "just now"
+  },
+  "keepEach": {
+    "message": "Keep each"
+  },
+  "keepOneCharset": {
+    "message": "Keep at least one character set on."
+  },
+  "keepOpen": {
+    "message": "Keep open"
+  },
+  "keepWindowOpen": {
+    "message": "Keep this window open"
+  },
+  "keyboardShortcuts": {
+    "message": "Keyboard shortcuts"
+  },
+  "lastUpdated": {
+    "message": "Last updated $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "leaveBlankToKeep": {
+    "message": "Leave blank to keep the current one"
+  },
+  "light": {
+    "message": "Light"
+  },
+  "linkedFieldNotSupported": {
+    "message": "This item has a linked custom field that this rbw host cannot round-trip. Update rbw, then edit the item."
+  },
+  "linkedFieldUnknown": {
+    "message": "Linked field (this rbw host does not say to which; it cannot be saved)"
+  },
+  "linkedTo": {
+    "message": "Linked to $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "linkedToLogin": {
+    "message": "Linked to the login's username or password"
+  },
+  "loadingFolders": {
+    "message": "Loading folders…"
+  },
+  "loadingPolicy": {
+    "message": "Loading policy…"
+  },
+  "loadingSends": {
+    "message": "Loading Sends…"
+  },
+  "loadingSiteLogins": {
+    "message": "Loading this site's logins…"
+  },
+  "lock": {
+    "message": "Lock"
+  },
+  "lockVault": {
+    "message": "Lock vault"
+  },
+  "lockVaultText": {
+    "message": "This locks rbw-agent for everything using it, including the command line, until you unlock it again."
+  },
+  "lockVaultTitle": {
+    "message": "Lock the vault?"
+  },
+  "locked": {
+    "message": "Locked"
+  },
+  "lockedParen": {
+    "message": "(locked)"
+  },
+  "login": {
+    "message": "Login"
+  },
+  "loginCapture": {
+    "message": "Login capture"
+  },
+  "loginCount_one": {
+    "message": "$P1$ login",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginCount_other": {
+    "message": "$P1$ logins",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginHasNoField": {
+    "message": "This login has no $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginSaved": {
+    "message": "Login saved"
+  },
+  "loginUpdated": {
+    "message": "Login updated"
+  },
+  "logins": {
+    "message": "Logins"
+  },
+  "loginsCheckedLocally_one": {
+    "message": "$P1$ login checked locally.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginsCheckedLocally_other": {
+    "message": "$P1$ logins checked locally.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "loginsForThisSite": {
+    "message": "Logins for this site"
+  },
+  "loginsSharePasswords_one": {
+    "message": "$P2$ logins share $P1$ password",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginsSharePasswords_other": {
+    "message": "$P2$ logins share $P1$ passwords",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "manageKeyboardShortcuts": {
+    "message": "Manage keyboard shortcuts"
+  },
+  "managedByYourBrowserConfiguration": {
+    "message": "Managed by your browser configuration."
+  },
+  "markForRemoval": {
+    "message": "Mark for removal"
+  },
+  "markdown": {
+    "message": "Markdown"
+  },
+  "markdownSupported": {
+    "message": "Markdown supported"
+  },
+  "masterPassword": {
+    "message": "Master password"
+  },
+  "masterPasswordFor": {
+    "message": "Master password for $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "masterPasswordReprompt": {
+    "message": "Master password re-prompt"
+  },
+  "matchDetection": {
+    "message": "Match detection"
+  },
+  "matchDetectionDecidesWhichPages": {
+    "message": "Match detection decides which pages offer this login. Starts with and Regular expression are advanced options that can expose logins to unintended pages."
+  },
+  "matchingLogins": {
+    "message": "Matching logins"
+  },
+  "maxViews": {
+    "message": "Max views"
+  },
+  "mode": {
+    "message": "Mode"
+  },
+  "moreActions": {
+    "message": "More actions"
+  },
+  "moreSettings": {
+    "message": "More settings"
+  },
+  "move": {
+    "message": "Move…"
+  },
+  "moveAction": {
+    "message": "Move"
+  },
+  "moveItemToTrashTitle": {
+    "message": "Move “$P1$” to trash?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveItemsToTrashTitle_one": {
+    "message": "Move $P1$ item to trash?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveItemsToTrashTitle_other": {
+    "message": "Move $P1$ items to trash?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveSuggestions": {
+    "message": "Move autofill suggestions"
+  },
+  "moveThisItemToTrash": {
+    "message": "Move this item to trash?"
+  },
+  "moveTitle": {
+    "message": "Move “$P1$”?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveTo": {
+    "message": "Move to"
+  },
+  "moveToTrash": {
+    "message": "Move to trash"
+  },
+  "movedPartial": {
+    "message": "Moved $P1$ of $P2$ items to trash. Could not move: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "movedToAccount": {
+    "message": "Moved to $P1$. The original is in $P2$'s trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "movedToCollection": {
+    "message": "Moved to $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movedToTrash": {
+    "message": "Moved to trash."
+  },
+  "movedToTrashCount_one": {
+    "message": "Moved $P1$ item to trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movedToTrashCount_other": {
+    "message": "Moved $P1$ items to trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "movesIntoOrganization": {
+    "message": "It leaves your personal vault and moves into $P1$, whose members with access to $P2$ can see it. Moving it back takes rbw collection assign --personal.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "movingProgress": {
+    "message": "Moving $P1$ of $P2$ to trash…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "name": {
+    "message": "Name"
+  },
+  "nativeBridge": {
+    "message": "Native bridge"
+  },
+  "needMasterPassword_one": {
+    "message": "$P2$ needs a master password: enter it in the account menu.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "needMasterPassword_other": {
+    "message": "$P2$ need a master password: enter it in the account menu.",
+    "placeholders": {
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "needsMasterPassword": {
+    "message": "$P1$ needs its master password.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "never": {
+    "message": "Never"
+  },
+  "newFolderName": {
+    "message": "New folder name"
+  },
+  "newFolderOption": {
+    "message": "New folder…"
+  },
+  "newHint": {
+    "message": "“New” saves a generated password, then fills it."
+  },
+  "newItem": {
+    "message": "New item"
+  },
+  "newLogin": {
+    "message": "New login"
+  },
+  "newPasswordFilledIn": {
+    "message": "New password filled in. Review and save to update this login."
+  },
+  "newSend": {
+    "message": "New Send"
+  },
+  "newShort": {
+    "message": "New"
+  },
+  "noAuthenticatorCode": {
+    "message": "No authenticator code"
+  },
+  "noAuthenticatorCodeToFill": {
+    "message": "No authenticator code to fill."
+  },
+  "noAutofillHintExisting": {
+    "message": "Inline suggestions, on-load autofill and the fill shortcut skip this item."
+  },
+  "noAutofillHintNew": {
+    "message": "Save the item first to exclude it from autofill."
+  },
+  "noFavorites": {
+    "message": "No favorites or suggestions."
+  },
+  "noFolder": {
+    "message": "No folder"
+  },
+  "noFoldersYet": {
+    "message": "No folders yet."
+  },
+  "noItems": {
+    "message": "No items found."
+  },
+  "noLoginsForSite": {
+    "message": "No logins for this site. Search your vault above."
+  },
+  "noLoginsForThisSite": {
+    "message": "No logins for this site."
+  },
+  "noLoginsMatch": {
+    "message": "No logins match."
+  },
+  "noMatchingCards": {
+    "message": "No matching cards."
+  },
+  "noMatchingLogins": {
+    "message": "No matching logins."
+  },
+  "noPasskeyFor": {
+    "message": "No passkey for $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noSupportedFields": {
+    "message": "No supported fields found on this page."
+  },
+  "noTotpNote": {
+    "message": "Says nothing about the site’s other 2FA options"
+  },
+  "noTotpSaved": {
+    "message": "$P1$ password logins have no TOTP saved.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noUsername": {
+    "message": "No username"
+  },
+  "nobodyCanOpenItUntil": {
+    "message": "Nobody can open it until re-enabled"
+  },
+  "normal": {
+    "message": "Normal"
+  },
+  "notCheckedYet": {
+    "message": "Not checked yet"
+  },
+  "notNow": {
+    "message": "Not now"
+  },
+  "notes": {
+    "message": "Notes"
+  },
+  "noticeAutofillBlocked": {
+    "message": "Autofill blocked"
+  },
+  "noticeAutofillFailed": {
+    "message": "Autofill failed"
+  },
+  "noticeAutofilled": {
+    "message": "rbw · Autofilled"
+  },
+  "noticeCouldNotAutofill": {
+    "message": "Could not autofill this page."
+  },
+  "noticeCouldNotGenerate": {
+    "message": "Could not generate a password"
+  },
+  "noticeDismiss": {
+    "message": "Dismiss autofill notification"
+  },
+  "noticeKept": {
+    "message": "Fields kept"
+  },
+  "noticeKeptText": {
+    "message": "The fields changed or undo expired; your edits were preserved."
+  },
+  "noticeLocked": {
+    "message": "rbw is locked"
+  },
+  "noticeNewPasswordOnClipboard": {
+    "message": "A new password is on the clipboard."
+  },
+  "noticeNextLogin": {
+    "message": "Fill the next matching login"
+  },
+  "noticeNoAnswer": {
+    "message": "rbw did not answer."
+  },
+  "noticeNoMatches": {
+    "message": "No matching logins"
+  },
+  "noticeNoMatchesText": {
+    "message": "No matching logins found for this page."
+  },
+  "noticeNoSecurityField": {
+    "message": "No security-code field found."
+  },
+  "noticeOpenGenerator": {
+    "message": "Open generator"
+  },
+  "noticePasswordCopied": {
+    "message": "Password copied"
+  },
+  "noticePasswordCopiedClipboard": {
+    "message": "Password copied to clipboard"
+  },
+  "noticePasswordNotFilled": {
+    "message": "Password not filled"
+  },
+  "noticeRestoredText": {
+    "message": "Previous field values restored. Later edits were preserved."
+  },
+  "noticeSecurityBlank": {
+    "message": "Security code left blank (see settings)."
+  },
+  "noticeSecurityClipboard": {
+    "message": "Card security code copied to clipboard"
+  },
+  "noticeSecurityCopyFailed": {
+    "message": "Security code could not be copied"
+  },
+  "noticeTotpClipboard": {
+    "message": "TOTP code copied to clipboard"
+  },
+  "noticeTotpCopyFailed": {
+    "message": "TOTP code could not be copied"
+  },
+  "noticeTwoFaFilled": {
+    "message": "$P1$ · 2FA code filled",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeUndo": {
+    "message": "Undo autofill"
+  },
+  "noticeUndoUnavailable": {
+    "message": "Undo unavailable"
+  },
+  "noticeUndone": {
+    "message": "Autofill undone"
+  },
+  "noticeUnlockToAutofill": {
+    "message": "Unlock your vault to autofill this page."
+  },
+  "off": {
+    "message": "Off"
+  },
+  "offerRbwWhenSitesRequest": {
+    "message": "Offer rbw when sites request a passkey"
+  },
+  "offerToSaveSubmittedLogins": {
+    "message": "Offer to save submitted logins."
+  },
+  "on": {
+    "message": "On"
+  },
+  "onTypesValuesQuicklyAnd": {
+    "message": "On types values quickly and animates the filled fields; Plaid adds the crab typing effect; Off fills immediately."
+  },
+  "onTypesValuesQuicklyPlaid": {
+    "message": "On types values quickly; Plaid adds the crab effect."
+  },
+  "oneEntryPerLineA": {
+    "message": "One entry per line. A domain blocks that domain and its subdomains. Use a full URL to block only that path and its subpaths. Lines starting with # are ignored."
+  },
+  "onlyVisibleToYou": {
+    "message": "Only visible to you"
+  },
+  "openHttpPageFirst": {
+    "message": "Open an HTTP or HTTPS page first."
+  },
+  "openSettings": {
+    "message": "Open settings"
+  },
+  "openVault": {
+    "message": "Open vault"
+  },
+  "optional": {
+    "message": "Optional"
+  },
+  "options": {
+    "message": "Options"
+  },
+  "orDropItHereEncrypted": {
+    "message": "or drop it here · encrypted before upload"
+  },
+  "organization": {
+    "message": "Organization"
+  },
+  "overwriteMatchingEntries": {
+    "message": "Overwrite matching entries"
+  },
+  "pageChangedChooseFill": {
+    "message": "Page changed. Choose Fill again."
+  },
+  "pairingApproved": {
+    "message": "Approved with the $P1$ policy.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pairingCompare": {
+    "message": "Compare code $P1$ with rbw api pairing list, then approve request $P2$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pairingState": {
+    "message": "Pairing request is $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkey": {
+    "message": "Passkey"
+  },
+  "passkeyCompleted": {
+    "message": "Passkey request completed."
+  },
+  "passkeyDeclined": {
+    "message": "Passkey request declined."
+  },
+  "passkeyExpired": {
+    "message": "Passkey request expired or completed."
+  },
+  "passkeyLoginRequested": {
+    "message": "Passkey login requested"
+  },
+  "passkeyRegistrationRequested": {
+    "message": "Passkey registration requested"
+  },
+  "passkeyRequest": {
+    "message": "Passkey request"
+  },
+  "passkeySaved": {
+    "message": "Passkey saved."
+  },
+  "passkeySyncFailed": {
+    "message": "The vault could not sync after signing in to $P1$ with a passkey. Sync before using that passkey again.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeys": {
+    "message": "Passkeys"
+  },
+  "passkeysCount": {
+    "message": "Passkeys · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passphrase": {
+    "message": "Passphrase"
+  },
+  "password": {
+    "message": "Password"
+  },
+  "passwordFieldChanged": {
+    "message": "The password field changed. Right-click it and try again."
+  },
+  "passwordHistoryCount": {
+    "message": "Password history · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passwordTooLong": {
+    "message": "The site requires a password longer than rbw can generate."
+  },
+  "passwordWithinLimits": {
+    "message": "Could not generate a password within the site's length limits."
+  },
+  "passwordsNeverLeave": {
+    "message": "$P1$ Passwords never leave rbw.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passwordsNeverLeaveBreach": {
+    "message": "$P1$ Passwords never leave rbw, apart from the hash prefixes of the breach check.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pasteTheSecretTextHere": {
+    "message": "Paste the secret text here"
+  },
+  "paymentCardsHeader": {
+    "message": "rbw · Payment cards"
+  },
+  "permissionsAndPrivacy": {
+    "message": "Permissions and privacy"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "plaid": {
+    "message": "Plaid"
+  },
+  "plainText": {
+    "message": "Plain text"
+  },
+  "policyAutoLock": {
+    "message": "Automatic lock"
+  },
+  "policyGenLength": {
+    "message": "Generator default length"
+  },
+  "policySync": {
+    "message": "Sync"
+  },
+  "policyUriMatching": {
+    "message": "URI matching"
+  },
+  "privateNotes": {
+    "message": "Private notes"
+  },
+  "promptAltered": {
+    "message": "The page changed the appearance or size of the rbw prompt. Reload the page and try again."
+  },
+  "promptClipped": {
+    "message": "Part of the rbw prompt is outside the window. Enlarge the window and try again."
+  },
+  "promptClosed": {
+    "message": "The rbw prompt closed. Open it again."
+  },
+  "promptCoordinates": {
+    "message": "The click was outside the rbw prompt. Click the button again."
+  },
+  "promptCovered": {
+    "message": "Something is covering the rbw prompt. Close any overlays and try again."
+  },
+  "promptHidden": {
+    "message": "The rbw prompt is hidden. Reload the page and try again."
+  },
+  "promptTranslucent": {
+    "message": "The rbw prompt is transparent. Reload the page and try again."
+  },
+  "promptUnavailable": {
+    "message": "rbw could not check the prompt on this page. Reload the page and try again."
+  },
+  "putsTheCurrentCodeOn": {
+    "message": "Puts the current code on the clipboard after filling a login that has one, for the site’s next step."
+  },
+  "qrCaptureFailed": {
+    "message": "Could not capture the page to look for a QR code."
+  },
+  "qrNotFound": {
+    "message": "No QR code found on the visible part of the page. Scroll it into view and try again."
+  },
+  "qrNotTotp": {
+    "message": "The QR code on this page is not a TOTP key (otpauth://totp/…)."
+  },
+  "qrOpenPageFirst": {
+    "message": "Open the page that shows the QR code first."
+  },
+  "rbwJsonPlaintext": {
+    "message": "rbw JSON (plaintext)"
+  },
+  "rbwSettings": {
+    "message": "rbw · Settings"
+  },
+  "rbwSettings2": {
+    "message": "rbw settings"
+  },
+  "rbwUsesTheSameAgent": {
+    "message": "rbw uses the same agent, accounts and lock state as the command line."
+  },
+  "rbwVault": {
+    "message": "rbw vault"
+  },
+  "recipientsClickToRevealIt": {
+    "message": "Recipients click to reveal it"
+  },
+  "recipientsWonTSeeWho": {
+    "message": "Recipients won’t see who sent it"
+  },
+  "refreshSends": {
+    "message": "Refresh Sends"
+  },
+  "regularExpression": {
+    "message": "Regular expression"
+  },
+  "remoteAgent": {
+    "message": "Remote agent"
+  },
+  "remotePolicyHint": {
+    "message": "Review remote permissions with rbw api policy list on the agent host."
+  },
+  "removeAccessPasswordText": {
+    "message": "Anyone with the link to “$P1$” can open it without a password.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "removeAccessPasswordTitle": {
+    "message": "Remove the access password?"
+  },
+  "removeFavorite": {
+    "message": "Remove favorite"
+  },
+  "removeField": {
+    "message": "Remove field"
+  },
+  "removePasskey": {
+    "message": "Remove passkey"
+  },
+  "removePasskeyText": {
+    "message": "Saving will remove it from your vault. The website may still list it in your account settings."
+  },
+  "removePasskeyTitle": {
+    "message": "Remove this passkey?"
+  },
+  "removePassword": {
+    "message": "Remove password"
+  },
+  "removeUri": {
+    "message": "Remove URI"
+  },
+  "removedFromFavorites": {
+    "message": "Removed from favorites."
+  },
+  "renameFolder": {
+    "message": "Rename “$P1$”",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "replaceExistingPasskey": {
+    "message": "Replace existing passkey"
+  },
+  "replaceItsPassword": {
+    "message": "Replace its password"
+  },
+  "replacePasskey": {
+    "message": "Replace passkey"
+  },
+  "replacePasskeyText": {
+    "message": "Saving a new passkey for $P1$ will remove the existing passkey from your vault.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "replacePasskeyTextUser": {
+    "message": "Saving a new passkey for $P1$ will remove the existing passkey for $P2$ from your vault.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "replacePasskeyTitle": {
+    "message": "Replace this passkey?"
+  },
+  "repromptHint": {
+    "message": "Ask for the master password before this item is shown, copied or filled."
+  },
+  "requestApproval": {
+    "message": "Request approval"
+  },
+  "requestFailed": {
+    "message": "Request failed."
+  },
+  "resetColor": {
+    "message": "Use the color from the rbw config (or the default)"
+  },
+  "restart": {
+    "message": "Restart"
+  },
+  "restartedFromCurrent": {
+    "message": "Restarted from the current vault state."
+  },
+  "restore": {
+    "message": "Restore"
+  },
+  "restoreFromTrashView": {
+    "message": "You can restore them from the Trash view."
+  },
+  "restoreItemFromTrashView": {
+    "message": "You can restore it from the Trash view."
+  },
+  "restoredFromTrash": {
+    "message": "Restored from the trash."
+  },
+  "restoredFromTrashCount_one": {
+    "message": "Restored $P1$ item from trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoredFromTrashCount_other": {
+    "message": "Restored $P1$ items from trash.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "restoredPartial": {
+    "message": "Restored $P1$ of $P2$ items. Could not restore: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "restoringProgress": {
+    "message": "Restoring $P1$ of $P2$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "retryConnection": {
+    "message": "Retry connection"
+  },
+  "reusedPasswords": {
+    "message": "Reused passwords"
+  },
+  "rightClickPasswordField": {
+    "message": "Right-click an editable password field and try again."
+  },
+  "save": {
+    "message": "Save"
+  },
+  "saveAsANewVault": {
+    "message": "Save as a new vault item"
+  },
+  "saveAsNew": {
+    "message": "Save as new"
+  },
+  "saveAsNewLogin": {
+    "message": "Save as a new login"
+  },
+  "saveBeforeAttachments": {
+    "message": "Save this item before adding attachments."
+  },
+  "saveConnection": {
+    "message": "Save connection"
+  },
+  "saveForHost": {
+    "message": "Save for $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saveFrameTitle": {
+    "message": "Save login in rbw"
+  },
+  "saveInYourVault": {
+    "message": "Save in your vault"
+  },
+  "saveLogin": {
+    "message": "Save login"
+  },
+  "saveLoginHeader": {
+    "message": "rbw · Save login"
+  },
+  "saveNewLogin": {
+    "message": "Save new login"
+  },
+  "savePasskey": {
+    "message": "Save a passkey"
+  },
+  "savePasskeyFor": {
+    "message": "Save a passkey for $P1$ in your vault.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savePasskeyOrigin": {
+    "message": "Save passkey · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saveSuggestionExpired": {
+    "message": "Save suggestion expired."
+  },
+  "saveThisLogin": {
+    "message": "Save this login?"
+  },
+  "saveToAccount": {
+    "message": "Save to account"
+  },
+  "savedAndSynced": {
+    "message": "Saved and synchronized."
+  },
+  "savedButAutofill": {
+    "message": "The item was saved, but its autofill exclusion could not be updated: $P1$. Fix it and save again.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedButCollections": {
+    "message": "The item was saved, but its collections could not be updated: $P1$. Fix it and save again.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedGeneric": {
+    "message": "Saved"
+  },
+  "savedLoginFor": {
+    "message": "Saved a login for $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savedTo": {
+    "message": "Saved to $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "saving": {
+    "message": "Saving…"
+  },
+  "savingAndSyncing": {
+    "message": "Saving and syncing…"
+  },
+  "savingNewPasswordTo": {
+    "message": "Saving a new password to $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "savingPasskey": {
+    "message": "Saving the passkey to your vault…"
+  },
+  "scanQrOnPage": {
+    "message": "Scan QR code on this page"
+  },
+  "searchAllCards": {
+    "message": "Search all cards"
+  },
+  "searchAndAutofillCoverThe": {
+    "message": "Search and autofill cover the accounts <code>rbw search</code> does. Turn off to pick the accounts yourself."
+  },
+  "searchLogins": {
+    "message": "Search logins"
+  },
+  "searchSiteLogins": {
+    "message": "Search this site's logins"
+  },
+  "searchVault": {
+    "message": "Search vault"
+  },
+  "secondsRemaining": {
+    "message": "$P1$s remaining",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "secureNote": {
+    "message": "Secure note"
+  },
+  "secureNotes": {
+    "message": "Secure notes"
+  },
+  "selectedCount": {
+    "message": "$P1$ selected",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectedItemActions": {
+    "message": "Selected item actions"
+  },
+  "selectedState": {
+    "message": ", selected"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "sendAndHealthAreHidden": {
+    "message": "Send and Health are hidden by default."
+  },
+  "sendFiles_one": {
+    "message": "$P1$ file",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendFiles_other": {
+    "message": "$P1$ files",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendLinkCopied": {
+    "message": "Send link copied using rbw clipboard settings."
+  },
+  "sendSaved": {
+    "message": "Send saved."
+  },
+  "sendSummary": {
+    "message": "$P1$ active · $P2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "sendType": {
+    "message": "Send type"
+  },
+  "setTheMatchDetectionOf": {
+    "message": "Set the match detection of every URI"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "settingsSaved": {
+    "message": "Settings saved."
+  },
+  "shareSecurely": {
+    "message": "Share something securely"
+  },
+  "shareSecurelyText": {
+    "message": "Send end-to-end encrypted text or files with a link that expires on its own."
+  },
+  "sharedByLogins": {
+    "message": "Shared by $P1$ logins",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sharedWithTheCommandLine": {
+    "message": "<strong>Shared with the command line.</strong> Accounts, server, lock state, unlock policy and clipboard clearing are managed by rbw-agent; configure them with <code>rbw config</code> and <code>rbw account</code>."
+  },
+  "shiftClickToSelect": {
+    "message": "Shift-click to select multiple items"
+  },
+  "shortPasswords": {
+    "message": "Short passwords"
+  },
+  "show": {
+    "message": "Show"
+  },
+  "showAllItems": {
+    "message": "Show all items"
+  },
+  "showFavicons": {
+    "message": "Show favicons"
+  },
+  "showMatchingLoginsOrCards": {
+    "message": "Show matching logins or cards when focusing a form field."
+  },
+  "showMoreLeft": {
+    "message": "Show $P1$ more · $P2$ left",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingCards": {
+    "message": "Showing $P1$ of $P2$ cards",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingLogins": {
+    "message": "Showing $P1$ of $P2$ logins",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingMoreCards": {
+    "message": "Showing $P1$ of $P2$ cards · Search to find another",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "showingMoreLogins": {
+    "message": "Showing $P1$ of $P2$ logins · Search to find another",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "signInOrigin": {
+    "message": "Sign in · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "signInWithPasskey": {
+    "message": "Sign in with a passkey"
+  },
+  "signedIn": {
+    "message": "Signed in."
+  },
+  "signingIn": {
+    "message": "Signing in…"
+  },
+  "signingInAs": {
+    "message": "Signing in as $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteAdded": {
+    "message": "Site added"
+  },
+  "slow": {
+    "message": "Slow"
+  },
+  "someNotChecked": {
+    "message": "Some passwords could not be checked"
+  },
+  "sshKey": {
+    "message": "SSH key"
+  },
+  "sshKeys": {
+    "message": "SSH keys"
+  },
+  "staleHostNote": {
+    "message": "rbw-agent is $P1$, but this browser's rbw host is still $P2$: its native messaging manifest points to an older rbw. Update the manifest (or reinstall rbw-browser), then reopen this window.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "startsWith": {
+    "message": "Starts with"
+  },
+  "stopAutoClose": {
+    "message": "Stop the auto-close timer"
+  },
+  "strengthExcellent": {
+    "message": "Excellent"
+  },
+  "strengthFair": {
+    "message": "Fair"
+  },
+  "strengthStrong": {
+    "message": "Strong"
+  },
+  "strengthWeak": {
+    "message": "Weak"
+  },
+  "suggestSavingLogins": {
+    "message": "Suggest saving logins"
+  },
+  "suggestSavingOrUpdatingSubmitted": {
+    "message": "Suggest saving or updating submitted logins"
+  },
+  "suggestionsFrameTitle": {
+    "message": "rbw suggestions"
+  },
+  "supportsRbwAndBitwardenJson": {
+    "message": "Supports rbw and Bitwarden JSON, encrypted JSON and ZIP exports. Existing matches are skipped by default."
+  },
+  "switchVaultView": {
+    "message": "Switch vault view"
+  },
+  "switchingAuthenticator": {
+    "message": "Switching to another authenticator…"
+  },
+  "syncEvery": {
+    "message": "every $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "syncNotAvailable": {
+    "message": "Not available in this browser."
+  },
+  "syncNow": {
+    "message": "Sync now"
+  },
+  "syncTheseSettingsAcrossBrowsers": {
+    "message": "Sync these settings across browsers"
+  },
+  "syncTooLarge": {
+    "message": "Too large to sync: $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "syncTurnedOff": {
+    "message": "Settings sync turned off."
+  },
+  "syncVault": {
+    "message": "Sync vault"
+  },
+  "system": {
+    "message": "System"
+  },
+  "tabShowsOrHidesThe": {
+    "message": "Tab shows or hides the typed characters"
+  },
+  "tabs": {
+    "message": "Tabs"
+  },
+  "technicalDetails": {
+    "message": "Technical details"
+  },
+  "text": {
+    "message": "Text"
+  },
+  "theAttachment": {
+    "message": "The attachment"
+  },
+  "theOrganization": {
+    "message": "the organization"
+  },
+  "theSitesInYourVault": {
+    "message": "The sites in your vault (and your network) can see which ones you have saved."
+  },
+  "theme": {
+    "message": "Theme"
+  },
+  "theseSettingsAreSharedWith": {
+    "message": "These settings are shared with the CLI and managed in rbw’s configuration, including Home Manager when enabled."
+  },
+  "thisAccount": {
+    "message": "this account"
+  },
+  "thisItem": {
+    "message": "this item"
+  },
+  "thisSiteAsksYouTo": {
+    "message": "This site asks you to verify it is you. Enter your master password to continue."
+  },
+  "tileExposed": {
+    "message": "Exposed"
+  },
+  "tileNoTotp": {
+    "message": "No TOTP"
+  },
+  "tileReused": {
+    "message": "Reused"
+  },
+  "tileShort": {
+    "message": "Short"
+  },
+  "tileUnsecured": {
+    "message": "Unsecured"
+  },
+  "tileWeak": {
+    "message": "Weak"
+  },
+  "toggleFilters": {
+    "message": "Toggle filters"
+  },
+  "totpKeyRead": {
+    "message": "TOTP key read from the page's QR code. Save to keep it."
+  },
+  "totpValidity": {
+    "message": "TOTP validity"
+  },
+  "touchSensor": {
+    "message": "Touch the fingerprint sensor…"
+  },
+  "touchSensorToUnlock": {
+    "message": "Touch the fingerprint sensor to unlock $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "traceCopied": {
+    "message": "Diagnostic trace copied."
+  },
+  "traceCopyFailed": {
+    "message": "Copy failed. Select the trace above and copy it manually."
+  },
+  "transferringImport": {
+    "message": "Transferring import to rbw…"
+  },
+  "trash": {
+    "message": "Trash"
+  },
+  "tryAgain": {
+    "message": "Try again"
+  },
+  "tryAnotherAccount": {
+    "message": "Try another vault account or use a different authenticator."
+  },
+  "type": {
+    "message": "Type"
+  },
+  "typeFilter": {
+    "message": "Type"
+  },
+  "unarchive": {
+    "message": "Unarchive"
+  },
+  "unarchived": {
+    "message": "Unarchived."
+  },
+  "unavailable": {
+    "message": "Unavailable"
+  },
+  "uncheckedOfTotal": {
+    "message": "$P1$ of $P2$ passwords could not be checked.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "undoRemoval": {
+    "message": "Undo removal"
+  },
+  "unfavorite": {
+    "message": "Unfavorite"
+  },
+  "unknownSite": {
+    "message": "Unknown site"
+  },
+  "unlimited": {
+    "message": "Unlimited"
+  },
+  "unlock": {
+    "message": "Unlock"
+  },
+  "unlockAllAccounts": {
+    "message": "Unlock all $P1$ accounts",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockOnAgentHost": {
+    "message": "Unlock this vault on the agent host."
+  },
+  "unlockToManageFolders": {
+    "message": "Unlock the vault to manage folders."
+  },
+  "unlockToSave": {
+    "message": "Unlock the vault to save it."
+  },
+  "unlockWithConfiguredMethod": {
+    "message": "Unlock $P1$ with its configured unlock method",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockWithFingerprintReader": {
+    "message": "Unlock $P1$ with the fingerprint reader",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockWithMasterPassword": {
+    "message": "Unlock with a master password"
+  },
+  "unlocked": {
+    "message": "Unlocked"
+  },
+  "unlockedShared": {
+    "message": "Unlocked · shared rbw-agent"
+  },
+  "unlockingAccount": {
+    "message": "Unlocking $P1$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unlockingState": {
+    "message": "Unlocking…"
+  },
+  "unsavedChangedPassword": {
+    "message": "$P1$ · changed password for $P2$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "unsavedLoginsCount": {
+    "message": "Unsaved logins · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unsavedNewLogin": {
+    "message": "$P1$ · new login",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "unsecuredNote": {
+    "message": "Saved with an http:// address, so the password travels unencrypted"
+  },
+  "unsecuredWebsites": {
+    "message": "Unsecured websites"
+  },
+  "updateALogin": {
+    "message": "Update a login"
+  },
+  "updateExisting": {
+    "message": "Update existing"
+  },
+  "updateLogin": {
+    "message": "Update login"
+  },
+  "updateName": {
+    "message": "Update $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "updatePassword": {
+    "message": "Update password"
+  },
+  "updatePasswordFor": {
+    "message": "Update password for $P1$?",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "updatedName": {
+    "message": "Updated $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uploadAttachment": {
+    "message": "Upload attachment"
+  },
+  "uploadingFile": {
+    "message": "Uploading file to rbw…"
+  },
+  "uriAlreadyListed": {
+    "message": "This URI is already in the list."
+  },
+  "uriDefaultOverride": {
+    "message": "Default is $P1$ (this browser's override).",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uriDefaultRbw": {
+    "message": "Default is $P1$ (rbw setting).",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uriWithMatch": {
+    "message": "URI · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "uris": {
+    "message": "URIs"
+  },
+  "useBrowserPreference": {
+    "message": "Use browser preference"
+  },
+  "usePassword": {
+    "message": "Use password"
+  },
+  "useRbwDefault": {
+    "message": "Use rbw default"
+  },
+  "useRbwDefaultWith": {
+    "message": "Use rbw default ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "useRbwForPasskeys": {
+    "message": "Use rbw for passkeys"
+  },
+  "useTheRbwCommandLine": {
+    "message": "Use the rbw command line's accounts"
+  },
+  "usesYourBrowserAccountFirefox": {
+    "message": "Uses your browser account (Firefox Sync with “Add-ons” enabled, or Chrome sync). Accounts and their colors stay per machine; rbw’s command line owns them."
+  },
+  "value": {
+    "message": "Value"
+  },
+  "vault": {
+    "message": "Vault"
+  },
+  "vaultConnection": {
+    "message": "Vault connection"
+  },
+  "vaultExportFile": {
+    "message": "Vault export file"
+  },
+  "vaultHealth": {
+    "message": "Vault health"
+  },
+  "vaultLocked": {
+    "message": "Vault locked"
+  },
+  "vaultLocked2": {
+    "message": "Vault locked!"
+  },
+  "vaultLockedByAgent": {
+    "message": "Vault locked by rbw-agent."
+  },
+  "vaultLockedDone": {
+    "message": "Vault locked."
+  },
+  "vaultState": {
+    "message": "Vault state"
+  },
+  "vaultSynced": {
+    "message": "Vault synced."
+  },
+  "vaultSynchronized": {
+    "message": "Vault synchronized."
+  },
+  "vaultUnlocked": {
+    "message": "Vault unlocked."
+  },
+  "vaultViews": {
+    "message": "Vault views"
+  },
+  "verifyAndContinue": {
+    "message": "Verify and continue"
+  },
+  "verifyItIsYou": {
+    "message": "Verify it is you to use $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewFilter": {
+    "message": "View"
+  },
+  "viewItem": {
+    "message": "View item"
+  },
+  "viewsLimit": {
+    "message": "$P1$/$P2$ views",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "views_one": {
+    "message": "$P1$ view",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "views_other": {
+    "message": "$P1$ views",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "visitWebsite": {
+    "message": "Visit website"
+  },
+  "waitBeforeSaving": {
+    "message": "Wait for the attachment operation to finish before saving."
+  },
+  "waitForAttachment": {
+    "message": "Wait for the current attachment operation to finish."
+  },
+  "weakNote": {
+    "message": "Easy to guess: common words, patterns or too little variety"
+  },
+  "weakPasswords": {
+    "message": "Weak passwords"
+  },
+  "websiteAccessEnablesPasskeysLogin": {
+    "message": "Website access enables passkeys, login capture, and autofill. Vault keys stay with rbw-agent. This extension has no telemetry and does not cache your vault in browser storage."
+  },
+  "websiteUri": {
+    "message": "Website URI"
+  },
+  "websiteUris": {
+    "message": "Website URIs"
+  },
+  "whatAreYouSharing": {
+    "message": "What are you sharing?"
+  },
+  "whereTheFormatSupportsThem": {
+    "message": "Where the format supports them."
+  },
+  "willBeRemoved": {
+    "message": "Will be removed when you save."
+  },
+  "withSeveralAccountsSelectedItems": {
+    "message": "With several accounts selected, items from all of them are listed and autofilled together."
+  },
+  "withinTheHour": {
+    "message": "within the hour"
+  },
+  "words": {
+    "message": "Words"
+  },
+  "working": {
+    "message": "Working…"
+  },
+  "yourBlocklistAndTheItems": {
+    "message": "Your blocklist and the items excluded from autofill are stored with Mozilla or Google. No vault contents or secrets are synced."
+  }
+}

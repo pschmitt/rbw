@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import vm from "node:vm";
+import {english} from "./i18n-helper.mjs";
 
 const background = readFileSync(new URL("../extension/background.js", import.meta.url), "utf8");
 const copySource = background.slice(background.indexOf("async function copyToClipboard("), background.indexOf("async function fill("));
@@ -16,7 +17,7 @@ function harness({url = "https://login.example/", token = "fill-token", document
     const injected = vm.runInContext(`(${func.toString()})`, page);
     return [{result: await injected(...args)}];
   }}};
-  const context = vm.createContext({api});
+  const context = vm.createContext({api, ...english});
   vm.runInContext(copySource, context);
   return {writes, targets, copy: () => context.copyToClipboard({id: 1, url: "https://login.example/"}, "fill-token", documentId, "test-code")};
 }
@@ -51,7 +52,7 @@ test("document IDs pin Chromium injection without a frame-ID fallback", async ()
 
 test("filling the top document establishes a token even when only a subframe has fields", async () => {
   const timers = [];
-  const context = vm.createContext({location: {href: "https://login.example/"},
+  const context = vm.createContext({...english, location: {href: "https://login.example/"},
     document: {querySelectorAll: () => []},
     setTimeout: fn => { timers.push(fn); },
   });

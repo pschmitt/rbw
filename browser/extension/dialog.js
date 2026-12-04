@@ -1,7 +1,7 @@
 /* In-page confirmation sheet for the popup and options pages, replacing
    window.confirm(). Resolves true only when the confirm button is used;
    Escape, Cancel and clicking the backdrop all resolve false. */
-function confirmDialog({ title, text = "", confirm = "Confirm", choices = null, choiceLabel = "", danger = false, icon: iconName = danger ? "trash" : "check", buttonIcon = null } = {}) {
+function confirmDialog({ title, text = "", confirm = t("confirm"), choices = null, choiceLabel = "", danger = false, icon: iconName = danger ? "trash" : "check", buttonIcon = null } = {}) {
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
     dialog.className = `confirm-dialog${danger ? " is-danger" : ""}`;
@@ -30,7 +30,7 @@ function confirmDialog({ title, text = "", confirm = "Confirm", choices = null, 
       choiceRow = document.createElement("label"); choiceRow.className = "confirm-dialog-choice"; choiceRow.append(choiceLabel, select);
     }
     const actions = document.createElement("div"); actions.className = "confirm-dialog-actions";
-    const cancel = document.createElement("button"); cancel.value = "cancel"; cancel.textContent = "Cancel";
+    const cancel = document.createElement("button"); cancel.value = "cancel"; cancel.textContent = t("cancel");
     const ok = document.createElement("button"); ok.value = "ok"; ok.className = danger ? "danger-solid" : "primary";
     if (buttonIcon) { ok.classList.add("with-icon"); ok.append(icon(buttonIcon)); }
     ok.append(confirm);
@@ -45,9 +45,9 @@ function confirmDialog({ title, text = "", confirm = "Confirm", choices = null, 
 // Locking rbw-agent affects every client of it, not just this browser.
 function confirmLock() {
   return confirmDialog({
-    title: "Lock the vault?",
-    text: "This locks rbw-agent for everything using it, including the command line, until you unlock it again.",
-    confirm: "Lock vault",
+    title: t("lockVaultTitle"),
+    text: t("lockVaultText"),
+    confirm: t("lockVault"),
     icon: "lock",
     buttonIcon: "lock",
     danger: true,
@@ -63,7 +63,7 @@ function lockManagedControls(managed, controls) {
     control.disabled = true;
     const label = control.closest(".switch-row")?.querySelector("span");
     if (label && !label.querySelector(".managed-note")) {
-      const note = document.createElement("small"); note.className = "managed-note"; note.textContent = "Managed by your browser configuration.";
+      const note = document.createElement("small"); note.className = "managed-note"; note.textContent = t("managedByYourBrowserConfiguration");
       label.append(note);
     }
   }

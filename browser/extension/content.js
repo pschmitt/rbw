@@ -381,21 +381,21 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
     const header = document.createElement("div"); header.className = "header";
     const title = document.createElement("span"); title.className = "title";
     if (appIcon) { const image = document.createElement("img"); image.className = "app-icon"; image.alt = ""; image.src = appIcon; title.append(image); }
-    const titleText = document.createElement("span"); titleText.textContent = kind === "card" ? "rbw · Payment cards" : "rbw · Autofill"; title.append(titleText);
-    const progress = document.createElement("div"); progress.className = "autoclose-progress"; progress.hidden = true; progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", "Card autofill window closes in five seconds");
+    const titleText = document.createElement("span"); titleText.textContent = kind === "card" ? t("paymentCardsHeader") : t("autofillHeader"); title.append(titleText);
+    const progress = document.createElement("div"); progress.className = "autoclose-progress"; progress.hidden = true; progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", t("cardCloseInFive"));
     const progressFill = document.createElement("span"); progressFill.className = "autoclose-progress-fill"; progress.append(progressFill);
-    const keepOpen = document.createElement("button"); keepOpen.className = "timer-stop-btn"; keepOpen.type = "button"; keepOpen.textContent = "Keep open"; keepOpen.title = "Stop the auto-close timer"; keepOpen.setAttribute("aria-label", "Keep this window open"); keepOpen.hidden = true;
+    const keepOpen = document.createElement("button"); keepOpen.className = "timer-stop-btn"; keepOpen.type = "button"; keepOpen.textContent = t("keepOpen"); keepOpen.title = t("stopAutoClose"); keepOpen.setAttribute("aria-label", t("keepWindowOpen")); keepOpen.hidden = true;
     keepOpen.addEventListener("click", event => { if (event.isTrusted) stopCardCloseCountdown(); });
-    const dismiss = document.createElement("button"); dismiss.className = "dismiss-btn"; dismiss.type = "button"; dismiss.title = "Dismiss"; dismiss.setAttribute("aria-label", "Dismiss");
+    const dismiss = document.createElement("button"); dismiss.className = "dismiss-btn"; dismiss.type = "button"; dismiss.title = t("dismiss"); dismiss.setAttribute("aria-label", t("dismiss"));
     const closeIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg"); closeIcon.setAttribute("viewBox", "0 0 24 24"); closeIcon.setAttribute("aria-hidden", "true");
     const closePath = document.createElementNS(closeIcon.namespaceURI, "path"); closePath.setAttribute("d", "M18 6 6 18M6 6l12 12"); closeIcon.append(closePath); dismiss.append(closeIcon);
     dismiss.addEventListener("click", event => { if (event.isTrusted) dismissSuggestions(); });
     const handle = document.createElement("button"); handle.type = "button"; handle.className = "drag-handle";
-    handle.setAttribute("aria-label", "Move autofill suggestions"); handle.title = "Drag to move · Arrow keys to adjust · Home to reset";
+    handle.setAttribute("aria-label", t("moveSuggestions")); handle.title = t("dragToMove");
     const grip = document.createElementNS(closeIcon.namespaceURI, "svg"); grip.setAttribute("viewBox", "0 0 12 16"); grip.setAttribute("class", "grip"); grip.setAttribute("aria-hidden", "true");
     for (const x of [3, 9]) for (const y of [3, 8, 13]) { const dot = document.createElementNS(closeIcon.namespaceURI, "circle"); dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("r", "1"); grip.append(dot); }
     handle.append(grip, title); header.append(handle, keepOpen, dismiss, progress);
-    const frame = document.createElement("iframe"); frame.title = "rbw suggestions"; frame.src = api.runtime.getURL("inline.html");
+    const frame = document.createElement("iframe"); frame.title = t("suggestionsFrameTitle"); frame.src = api.runtime.getURL("inline.html");
     box.append(header, frame); shadow.append(style, box);
     for (const type of ["pointerenter", "pointerdown", "focusin", "keydown"]) box.addEventListener(type, event => { if (event.isTrusted) undim(); });
     const rect = input.getBoundingClientRect();
@@ -449,7 +449,7 @@ function rbwFrameMessage(state, message, respond, { onSize, onClose, onRefocus }
     const shadow = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent = ":host{all:initial}iframe{display:block;width:380px;max-width:calc(100vw - 32px);height:0;border:0;border-radius:10px;box-shadow:0 6px 20px #0006;background:#282828;color-scheme:dark}";
-    const frame = document.createElement("iframe"); frame.title = "Save login in rbw"; frame.src = api.runtime.getURL("inline.html");
+    const frame = document.createElement("iframe"); frame.title = t("saveFrameTitle"); frame.src = api.runtime.getURL("inline.html");
     shadow.append(style, frame);
     host.style.cssText = `all:initial!important;position:fixed!important;inset:16px 16px auto auto!important;z-index:2147483647!important;max-width:calc(100vw - 32px)!important;visibility:hidden!important;pointer-events:auto!important;${rbwHardenCss}`;
     rbwMount(host);

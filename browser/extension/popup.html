@@ -1,192 +1,192 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>rbw vault</title><link rel="stylesheet" href="popup.css?v=3"><link rel="stylesheet" href="feedback.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title data-i18n="rbwVault">rbw vault</title><link rel="stylesheet" href="popup.css?v=3"><link rel="stylesheet" href="feedback.css"></head>
 <body>
 <header>
-<button id="account-toggle" class="avatar" aria-label="Account menu" title="Account menu · Double-click to open in a window"><span id="back" data-icon="chevron-left" hidden></span><img src="icons/rbw-64.png" width="40" height="40" alt="rbw" style="image-rendering:pixelated"><svg class="shut-eyes" viewBox="0 0 30 25" shape-rendering="crispEdges" aria-hidden="true"><path fill="#071435" d="M9 15h4v4h-4zM17 15h4v4h-4z"/><path fill="#ff4455" d="M9 15h2v1h-2zM10 16h2v1h-2zM11 17h2v1h-2zM19 15h2v1h-2zM18 16h2v1h-2zM17 17h2v1h-2z"/></svg><svg class="rage" viewBox="0 0 12 12" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff3b4e" d="M3 0h1v1h-1zM4 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM10 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM1 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1z"/></svg></button>
+<button id="account-toggle" class="avatar" aria-label="Account menu" title="Account menu · Double-click to open in a window" data-i18n-title="accountMenuDoubleClickTo" data-i18n-aria-label="accountMenu"><span id="back" data-icon="chevron-left" hidden></span><img src="icons/rbw-64.png" width="40" height="40" alt="rbw" style="image-rendering:pixelated"><svg class="shut-eyes" viewBox="0 0 30 25" shape-rendering="crispEdges" aria-hidden="true"><path fill="#071435" d="M9 15h4v4h-4zM17 15h4v4h-4z"/><path fill="#ff4455" d="M9 15h2v1h-2zM10 16h2v1h-2zM11 17h2v1h-2zM19 15h2v1h-2zM18 16h2v1h-2zM17 17h2v1h-2z"/></svg><svg class="rage" viewBox="0 0 12 12" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff3b4e" d="M3 0h1v1h-1zM4 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM10 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM1 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1z"/></svg></button>
 <div class="heading">
   <details id="title-menu" class="title-menu">
-    <summary id="title-summary" aria-label="Switch vault view">
-      <h1 id="title">Vault</h1>
+    <summary id="title-summary" aria-label="Switch vault view" data-i18n-aria-label="switchVaultView">
+      <h1 id="title" data-i18n="vault">Vault</h1>
       <span id="title-chevron" data-icon="chevron-down"></span>
     </summary>
-    <div id="title-dropdown" class="title-dropdown" role="menu" aria-label="Vault views">
-      <button type="button" role="menuitem" data-tab="vault"><span data-icon="vault"></span> Vault</button>
-      <button type="button" role="menuitem" data-tab="generator"><span data-icon="generator"></span> Generator</button>
-      <button type="button" role="menuitem" data-tab="send" hidden><span data-icon="send"></span> Send</button>
-      <button type="button" role="menuitem" data-tab="health" hidden><span data-icon="health"></span> Vault health</button>
+    <div id="title-dropdown" class="title-dropdown" role="menu" aria-label="Vault views" data-i18n-aria-label="vaultViews">
+      <button type="button" role="menuitem" data-tab="vault" data-i18n-text="vault"><span data-icon="vault"></span> Vault</button>
+      <button type="button" role="menuitem" data-tab="generator" data-i18n-text="generator"><span data-icon="generator"></span> Generator</button>
+      <button type="button" role="menuitem" data-tab="send" hidden data-i18n-text="send"><span data-icon="send"></span> Send</button>
+      <button type="button" role="menuitem" data-tab="health" hidden data-i18n-text="vaultHealth"><span data-icon="health"></span> Vault health</button>
     </div>
   </details>
   <span class="version" data-extension-version></span>
 </div>
 <div id="header-actions">
 <div id="health-header-actions" class="header-group" hidden>
-  <button id="audit" type="button" class="icon" title="Check again" aria-label="Check the vault again"><span data-icon="refresh"></span></button>
+  <button id="audit" type="button" class="icon" title="Check again" aria-label="Check the vault again" data-i18n-title="checkAgain" data-i18n-aria-label="checkTheVaultAgain"><span data-icon="refresh"></span></button>
 </div>
 <div id="send-list-header-actions" class="header-group" hidden>
-  <button id="refresh-sends" type="button" class="icon" title="Refresh Sends" aria-label="Refresh Sends"><span data-icon="refresh"></span></button>
+  <button id="refresh-sends" type="button" class="icon" title="Refresh Sends" aria-label="Refresh Sends" data-i18n-title="refreshSends" data-i18n-aria-label="refreshSends"><span data-icon="refresh"></span></button>
 </div>
-<button id="open-options" class="icon" title="Settings" aria-label="Settings"><span data-icon="settings"></span></button>
+<button id="open-options" class="icon" title="Settings" aria-label="Settings" data-i18n-title="settings" data-i18n-aria-label="settings"><span data-icon="settings"></span></button>
 <div id="detail-header-actions" class="header-group" hidden>
-  <button id="header-edit" class="icon" title="Edit item (e)" aria-label="Edit item" aria-keyshortcuts="e"><span data-icon="edit"></span></button>
+  <button id="header-edit" class="icon" title="Edit item (e)" aria-label="Edit item" aria-keyshortcuts="e" data-i18n-title="editItemE" data-i18n-aria-label="editItem"><span data-icon="edit"></span></button>
   <details id="detail-menu" class="menu">
-    <summary class="icon" aria-label="More actions" title="More actions"><span data-icon="more"></span></summary>
+    <summary class="icon" aria-label="More actions" title="More actions" data-i18n-title="moreActions" data-i18n-aria-label="moreActions"><span data-icon="more"></span></summary>
     <div class="menu-dropdown">
-      <button id="header-favorite" type="button"><span data-icon="star"></span> <span id="header-favorite-label">Favorite</span></button>
-      <button id="header-archive" type="button"><span data-icon="archive"></span> <span id="header-archive-label">Archive</span></button>
-      <button id="header-duplicate" type="button"><span data-icon="copy"></span> Duplicate</button>
-      <button id="header-autofill" type="button" hidden><span data-icon="fill"></span> Autofill</button>
-      <button id="header-autofill-save" type="button" hidden><span data-icon="plus"></span> Autofill and save</button>
-      <button id="header-move" type="button" hidden><span data-icon="upload"></span> Move…</button>
-      <button id="header-delete" type="button" class="danger"><span data-icon="trash"></span> Move to trash</button>
+      <button id="header-favorite" type="button"><span data-icon="star"></span> <span id="header-favorite-label" data-i18n="favorite">Favorite</span></button>
+      <button id="header-archive" type="button"><span data-icon="archive"></span> <span id="header-archive-label" data-i18n="archive">Archive</span></button>
+      <button id="header-duplicate" type="button" data-i18n-text="duplicate"><span data-icon="copy"></span> Duplicate</button>
+      <button id="header-autofill" type="button" hidden data-i18n-text="autofill"><span data-icon="fill"></span> Autofill</button>
+      <button id="header-autofill-save" type="button" hidden data-i18n-text="autofillAndSave"><span data-icon="plus"></span> Autofill and save</button>
+      <button id="header-move" type="button" hidden data-i18n-text="move"><span data-icon="upload"></span> Move…</button>
+      <button id="header-delete" type="button" class="danger" data-i18n-text="moveToTrash"><span data-icon="trash"></span> Move to trash</button>
     </div>
   </details>
 </div>
 <div id="edit-header-actions" class="header-group" hidden>
-  <button id="header-cancel-edit" type="button" class="icon" title="Cancel" aria-label="Cancel"><span data-icon="close"></span></button>
-  <button id="header-save-edit" type="button" class="primary" title="Save" aria-label="Save"><span data-icon="check"></span> Save</button>
+  <button id="header-cancel-edit" type="button" class="icon" title="Cancel" aria-label="Cancel" data-i18n-title="cancel" data-i18n-aria-label="cancel"><span data-icon="close"></span></button>
+  <button id="header-save-edit" type="button" class="primary" title="Save" aria-label="Save" data-i18n-title="save" data-i18n-aria-label="save" data-i18n-text="save"><span data-icon="check"></span> Save</button>
 </div>
 <div id="settings-header-actions" class="header-group" hidden>
-  <button id="header-lock" type="button" class="icon" title="Lock vault" aria-label="Lock vault"><span data-icon="lock"></span></button>
-  <button id="header-sync" type="button" class="icon" title="Sync vault" aria-label="Sync vault"><span data-icon="refresh"></span></button>
+  <button id="header-lock" type="button" class="icon" title="Lock vault" aria-label="Lock vault" data-i18n-title="lockVault" data-i18n-aria-label="lockVault"><span data-icon="lock"></span></button>
+  <button id="header-sync" type="button" class="icon" title="Sync vault" aria-label="Sync vault" data-i18n-title="syncVault" data-i18n-aria-label="syncVault"><span data-icon="refresh"></span></button>
 </div>
 <div id="send-header-actions" class="header-group" hidden>
-  <button id="header-cancel-send" type="button" class="icon" title="Cancel" aria-label="Cancel"><span data-icon="close"></span></button>
-  <button id="header-save-send" type="button" class="primary" title="Save" aria-label="Save"><span data-icon="check"></span> Save</button>
+  <button id="header-cancel-send" type="button" class="icon" title="Cancel" aria-label="Cancel" data-i18n-title="cancel" data-i18n-aria-label="cancel"><span data-icon="close"></span></button>
+  <button id="header-save-send" type="button" class="primary" title="Save" aria-label="Save" data-i18n-title="save" data-i18n-aria-label="save" data-i18n-text="save"><span data-icon="check"></span> Save</button>
 </div>
 </div>
 </header>
-<section id="account-menu" hidden><label>Account<select id="account"></select></label><p id="state">Connecting…</p><details id="account-details" class="account-details" hidden><summary id="account-summary"></summary><ul id="account-states" class="account-states"></ul></details><div id="account-bulk" class="account-bulk" hidden></div><div class="actions"><button id="unlock"><span data-icon="unlock"></span>Unlock</button><button id="lock"><span data-icon="lock"></span>Lock</button><button id="sync"><span data-icon="refresh"></span>Sync now</button></div></section>
+<section id="account-menu" hidden><label data-i18n-text="account">Account<select id="account"></select></label><p id="state" data-i18n="connecting">Connecting…</p><details id="account-details" class="account-details" hidden><summary id="account-summary"></summary><ul id="account-states" class="account-states"></ul></details><div id="account-bulk" class="account-bulk" hidden></div><div class="actions"><button id="unlock" data-i18n-text="unlock"><span data-icon="unlock"></span>Unlock</button><button id="lock" data-i18n-text="lock"><span data-icon="lock"></span>Lock</button><button id="sync" data-i18n-text="syncNow"><span data-icon="refresh"></span>Sync now</button></div></section>
 <!-- Live regions stay rendered (an inserted or unhidden one is often not announced); message() fills them. -->
 <div id="live-polite" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div><div id="live-alert" class="sr-only" role="alert" aria-atomic="true"></div>
-<div id="message" class="popup-notification" data-kind="info" hidden><span id="message-icon" class="notification-icon" data-icon="info" aria-hidden="true"></span><div id="message-body"><span id="message-text"></span><details id="message-details" hidden><summary>Details</summary><pre id="message-detail" tabindex="0" aria-label="Technical details"></pre></details></div><button id="message-action" type="button" hidden></button><button id="dismiss-message" aria-label="Dismiss notification" title="Dismiss"><span data-icon="close"></span></button></div>
+<div id="message" class="popup-notification" data-kind="info" hidden><span id="message-icon" class="notification-icon" data-icon="info" aria-hidden="true"></span><div id="message-body"><span id="message-text"></span><details id="message-details" hidden><summary data-i18n="details">Details</summary><pre id="message-detail" tabindex="0" aria-label="Technical details" data-i18n-aria-label="technicalDetails"></pre></details></div><button id="message-action" type="button" hidden></button><button id="dismiss-message" aria-label="Dismiss notification" title="Dismiss" data-i18n-title="dismiss" data-i18n-aria-label="dismissNotification"><span data-icon="close"></span></button></div>
 <main>
-<section id="locked" hidden><div class="lock-art" data-icon="lock"></div><h2>Vault locked</h2><p hidden></p></section>
-<section id="unlock-panel" hidden><p id="unlock-title" class="unlock-title">Vault locked!</p><form id="unlock-form"><div class="unlock-password-row"><input id="unlock-password" data-no-echo title="Tab shows or hides the typed characters" aria-label="Master password" placeholder="Master password" maxlength="4096" type="password" autocomplete="off" spellcheck="false" required autofocus><button type="submit" class="primary"><span data-icon="unlock"></span>Unlock</button></div></form><button type="button" id="unlock-fingerprint" class="unlock-fingerprint" hidden><span data-icon="fingerprint"></span><span id="unlock-fingerprint-label">Fingerprint</span></button></section>
+<section id="locked" hidden><div class="lock-art" data-icon="lock"></div><h2 data-i18n="vaultLocked">Vault locked</h2><p hidden></p></section>
+<section id="unlock-panel" hidden><p id="unlock-title" class="unlock-title" data-i18n="vaultLocked2">Vault locked!</p><form id="unlock-form"><div class="unlock-password-row"><input id="unlock-password" data-no-echo title="Tab shows or hides the typed characters" aria-label="Master password" placeholder="Master password" maxlength="4096" type="password" autocomplete="off" spellcheck="false" required autofocus data-i18n-title="tabShowsOrHidesThe" data-i18n-aria-label="masterPassword" data-i18n-placeholder="masterPassword"><button type="submit" class="primary" data-i18n-text="unlock"><span data-icon="unlock"></span>Unlock</button></div></form><button type="button" id="unlock-fingerprint" class="unlock-fingerprint" hidden><span data-icon="fingerprint"></span><span id="unlock-fingerprint-label" data-i18n="fingerprint">Fingerprint</span></button></section>
 <section id="diagnostic" class="diagnostic-page" hidden>
   <div class="diagnostic-emblem" data-icon="health"></div>
-  <h2>Could not connect to rbw</h2>
+  <h2 data-i18n="couldNotConnectToRbw">Could not connect to rbw</h2>
   <p id="diagnostic-summary" class="diagnostic-summary"></p>
   <details class="diagnostic-details" open>
-    <summary>Connection details</summary>
+    <summary data-i18n="connectionDetails">Connection details</summary>
     <pre id="diagnostic-trace"></pre>
   </details>
   <div id="diagnostic-actions" class="actions">
-    <button id="diagnostic-copy"><span data-icon="copy"></span>Copy diagnostic trace</button>
-    <button id="diagnostic-retry" class="primary"><span data-icon="refresh"></span>Retry connection</button>
+    <button id="diagnostic-copy" data-i18n-text="copyDiagnosticTrace"><span data-icon="copy"></span>Copy diagnostic trace</button>
+    <button id="diagnostic-retry" class="primary" data-i18n-text="retryConnection"><span data-icon="refresh"></span>Retry connection</button>
   </div>
   <p id="diagnostic-copy-status" class="hint" aria-live="polite"></p>
-  <p class="hint">Check that <code>rbw-browser</code>, <code>rbw</code>, and <code>rbw-agent</code> are installed together, and that this extension is listed under <code>browser.clients</code>.</p>
+  <p class="hint" data-i18n-html="checkThatRbwBrowserRbw">Check that <code>rbw-browser</code>, <code>rbw</code>, and <code>rbw-agent</code> are installed together, and that this extension is listed under <code>browser.clients</code>.</p>
 </section>
 <section id="approval" hidden>
 <div id="approval-intro" class="passkey-intro"><span id="approval-emblem" class="passkey-emblem" data-icon="key"></span><div><h2 id="approval-title"></h2><p id="approval-origin"></p></div></div>
 <p id="approval-description" class="hint" role="status" aria-live="polite"></p>
-<div id="approval-items" class="passkey-choices" role="group" aria-label="Choose an account"></div>
+<div id="approval-items" class="passkey-choices" role="group" aria-label="Choose an account" data-i18n-aria-label="chooseAnAccount"></div>
 <form id="approval-verification" class="field" hidden>
-<p class="hint">This site asks you to verify it is you. Enter your master password to continue.</p>
-<label>Master password<div class="editor-secret"><input id="approval-password" type="password" autocomplete="off" maxlength="4096" spellcheck="false" required><button type="button" id="approval-reveal" class="icon" aria-label="Show" title="Show"><span data-icon="eye"></span></button></div></label>
-<div class="actions"><button type="submit" class="primary"><span data-icon="check"></span>Verify and continue</button><button type="button" id="approval-verify-back"><span data-icon="back"></span>Back</button></div>
+<p class="hint" data-i18n="thisSiteAsksYouTo">This site asks you to verify it is you. Enter your master password to continue.</p>
+<label data-i18n-text="masterPassword">Master password<div class="editor-secret"><input id="approval-password" type="password" autocomplete="off" maxlength="4096" spellcheck="false" required><button type="button" id="approval-reveal" class="icon" aria-label="Show" title="Show" data-i18n-title="show" data-i18n-aria-label="show"><span data-icon="eye"></span></button></div></label>
+<div class="actions"><button type="submit" class="primary" data-i18n-text="verifyAndContinue"><span data-icon="check"></span>Verify and continue</button><button type="button" id="approval-verify-back" data-i18n-text="back"><span data-icon="back"></span>Back</button></div>
 </form>
 <div id="approval-alternatives" class="passkey-alternatives">
-  <button id="use-device"><span data-icon="key"></span>Another authenticator</button>
-  <button id="cancel-passkey"><span data-icon="close"></span>Cancel</button>
+  <button id="use-device" data-i18n-text="anotherAuthenticator"><span data-icon="key"></span>Another authenticator</button>
+  <button id="cancel-passkey" data-i18n-text="cancel"><span data-icon="close"></span>Cancel</button>
 </div>
 </section>
 <section id="vault" hidden>
-<div class="search-row"><div class="search"><span data-icon="search"></span><input id="query" type="search" autocomplete="off" placeholder="Search vault" aria-label="Search vault"><button id="filter-toggle" class="icon filter-toggle-btn" aria-label="Toggle filters" aria-expanded="false" aria-controls="filters" title="Filters"><span data-icon="filters"></span></button></div>
+<div class="search-row"><div class="search"><span data-icon="search"></span><input id="query" type="search" autocomplete="off" placeholder="Search vault" aria-label="Search vault" data-i18n-aria-label="searchVault" data-i18n-placeholder="searchVault"><button id="filter-toggle" class="icon filter-toggle-btn" aria-label="Toggle filters" aria-expanded="false" aria-controls="filters" title="Filters" data-i18n-title="filters" data-i18n-aria-label="toggleFilters"><span data-icon="filters"></span></button></div>
 <div id="filters" class="filters" hidden>
 <button type="button" class="chip" data-filter="view" aria-haspopup="listbox" aria-expanded="false"><span data-icon="star"></span><span class="chip-text"></span></button>
 <button type="button" class="chip" data-filter="account" aria-haspopup="listbox" aria-expanded="false" hidden><span data-icon="vault"></span><span class="chip-text"></span></button>
 <button type="button" class="chip" data-filter="collection" aria-haspopup="listbox" aria-expanded="false"><span data-icon="collections"></span><span class="chip-text"></span></button>
 <button type="button" class="chip" data-filter="folder" aria-haspopup="listbox" aria-expanded="false"><span data-icon="folder"></span><span class="chip-text"></span></button>
 <button type="button" class="chip" data-filter="kind" aria-haspopup="listbox" aria-expanded="false"><span data-icon="filters"></span><span class="chip-text"></span></button>
-<button type="button" id="filters-clear" class="chip-clear" hidden>Clear</button>
+<button type="button" id="filters-clear" class="chip-clear" hidden data-i18n="clear">Clear</button>
 <input type="hidden" id="view" value="home"><input type="hidden" id="account-filter" value=""><input type="hidden" id="collection" value=""><input type="hidden" id="folder" value=""><input type="hidden" id="kind" value="">
 </div>
 </div>
-<div id="locked-accounts" class="locked-banner" role="status" hidden></div><div id="suggestions"></div><div id="selection-bar" class="selection-bar" hidden><span id="selection-progress-icon" class="selection-progress-icon" data-icon="refresh" hidden></span><span id="selection-count" role="status" aria-live="polite"></span><button id="selection-clear" type="button">Clear</button><details id="selection-menu" class="menu"><summary aria-label="Selected item actions" title="Selected item actions"><span data-icon="more"></span></summary><div><button id="selection-trash" type="button" class="danger"><span data-icon="trash"></span>Move to trash</button></div></details></div><div id="items"></div><p id="count" class="hint"></p>
+<div id="locked-accounts" class="locked-banner" role="status" hidden></div><div id="suggestions"></div><div id="selection-bar" class="selection-bar" hidden><span id="selection-progress-icon" class="selection-progress-icon" data-icon="refresh" hidden></span><span id="selection-count" role="status" aria-live="polite"></span><button id="selection-clear" type="button" data-i18n="clear">Clear</button><details id="selection-menu" class="menu"><summary aria-label="Selected item actions" title="Selected item actions" data-i18n-title="selectedItemActions" data-i18n-aria-label="selectedItemActions"><span data-icon="more"></span></summary><div><button id="selection-trash" type="button" class="danger" data-i18n-text="moveToTrash"><span data-icon="trash"></span>Move to trash</button></div></details></div><div id="items"></div><p id="count" class="hint"></p>
 </section>
 <section id="detail" hidden><div id="detail-content"></div></section>
-<section id="editor" hidden><form id="edit-form"><label>Name<input id="edit-name" required maxlength="1024" autocomplete="off"></label><label>Type<select id="edit-type"><option value="login">Login</option><option value="card">Card</option><option value="identity">Identity</option><option value="secure_note">Secure note</option><option value="ssh_key">SSH key</option></select></label><label id="edit-account-row" hidden>Save to account<select id="edit-account"></select></label><label>Folder<select id="edit-folder-select"></select></label><label id="edit-folder-new" hidden>New folder name<input id="edit-folder" autocomplete="off" maxlength="1024"></label><datalist id="folder-list"></datalist><div id="edit-fields"></div><div id="uri-label" class="uri-editor"><span>Website URIs</span><div id="edit-uris"></div><div class="uri-tools"><button type="button" id="add-uri"><span data-icon="plus"></span>Add URI</button><button type="button" id="add-current-uri">Add current URI</button><label class="uri-apply">Bulk edit match detection<select id="uri-apply-all" aria-label="Set the match detection of every URI"><option value="keep">Keep each</option></select></label></div><p class="hint"><span id="uri-default"></span> Match detection decides which pages offer this login. Starts with and Regular expression are advanced options that can expose logins to unintended pages.</p></div><label>Notes <small class="hint">Markdown supported</small><textarea id="edit-notes" rows="8" spellcheck="false"></textarea></label><h3>Custom fields</h3><div id="custom-fields"></div><button type="button" id="add-custom"><span data-icon="plus"></span> Add field</button><div id="edit-passkeys"></div><div id="edit-collections"></div><div id="edit-attachments"></div><div id="edit-advanced"><h3>Advanced</h3><div class="settings-card switch-list item-autofill-setting"><label class="switch-row"><span><strong>Master password re-prompt</strong><small>Ask for the master password before this item is shown, copied or filled.</small></span><input id="edit-reprompt" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Do not autofill this item</strong><small id="edit-no-autofill-hint"></small></span><input id="edit-no-autofill" type="checkbox" class="switch"></label></div></div></form></section>
+<section id="editor" hidden><form id="edit-form"><label data-i18n-text="name">Name<input id="edit-name" required maxlength="1024" autocomplete="off"></label><label data-i18n-text="type">Type<select id="edit-type"><option value="login" data-i18n="login">Login</option><option value="card" data-i18n="card">Card</option><option value="identity" data-i18n="identity">Identity</option><option value="secure_note" data-i18n="secureNote">Secure note</option><option value="ssh_key" data-i18n="sshKey">SSH key</option></select></label><label id="edit-account-row" hidden data-i18n-text="saveToAccount">Save to account<select id="edit-account"></select></label><label data-i18n-text="folder">Folder<select id="edit-folder-select"></select></label><label id="edit-folder-new" hidden data-i18n-text="newFolderName">New folder name<input id="edit-folder" autocomplete="off" maxlength="1024"></label><datalist id="folder-list"></datalist><div id="edit-fields"></div><div id="uri-label" class="uri-editor"><span data-i18n="websiteUris">Website URIs</span><div id="edit-uris"></div><div class="uri-tools"><button type="button" id="add-uri" data-i18n-text="addUri"><span data-icon="plus"></span>Add URI</button><button type="button" id="add-current-uri" data-i18n="addCurrentUri">Add current URI</button><label class="uri-apply" data-i18n-text="bulkEditMatchDetection">Bulk edit match detection<select id="uri-apply-all" aria-label="Set the match detection of every URI" data-i18n-aria-label="setTheMatchDetectionOf"><option value="keep" data-i18n="keepEach">Keep each</option></select></label></div><p class="hint" data-i18n-text="matchDetectionDecidesWhichPages"><span id="uri-default"></span> Match detection decides which pages offer this login. Starts with and Regular expression are advanced options that can expose logins to unintended pages.</p></div><label data-i18n-text="notes">Notes <small class="hint" data-i18n="markdownSupported">Markdown supported</small><textarea id="edit-notes" rows="8" spellcheck="false"></textarea></label><h3 data-i18n="customFields">Custom fields</h3><div id="custom-fields"></div><button type="button" id="add-custom" data-i18n-text="addField"><span data-icon="plus"></span> Add field</button><div id="edit-passkeys"></div><div id="edit-collections"></div><div id="edit-attachments"></div><div id="edit-advanced"><h3 data-i18n="advanced">Advanced</h3><div class="settings-card switch-list item-autofill-setting"><label class="switch-row"><span><strong data-i18n="masterPasswordReprompt">Master password re-prompt</strong><small data-i18n="repromptHint">Ask for the master password before this item is shown, copied or filled.</small></span><input id="edit-reprompt" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="doNotAutofillThisItem">Do not autofill this item</strong><small id="edit-no-autofill-hint"></small></span><input id="edit-no-autofill" type="checkbox" class="switch"></label></div></div></form></section>
 <section id="generator" hidden>
 <div class="gen-card">
-  <output id="generated" class="gen-value" aria-live="polite" aria-label="Generated password"></output>
+  <output id="generated" class="gen-value" aria-live="polite" aria-label="Generated password" data-i18n-aria-label="generatedPassword"></output>
   <div class="gen-strength"><div class="gen-meter" aria-hidden="true"><span id="gen-meter-fill"></span></div><span id="gen-strength-label"></span><span id="gen-entropy"></span></div>
   <div class="gen-card-actions">
-    <button id="generate" type="button" class="gen-regenerate" title="Generate another" aria-label="Generate another"><span data-icon="refresh"></span></button>
-    <button id="copy-generated" type="button" class="primary gen-copy"><span data-icon="copy"></span><span id="copy-generated-label">Copy</span></button>
+    <button id="generate" type="button" class="gen-regenerate" title="Generate another" aria-label="Generate another" data-i18n-title="generateAnother" data-i18n-aria-label="generateAnother"><span data-icon="refresh"></span></button>
+    <button id="copy-generated" type="button" class="primary gen-copy"><span data-icon="copy"></span><span id="copy-generated-label" data-i18n="copy">Copy</span></button>
   </div>
 </div>
 <div class="gen-save">
-  <button id="gen-save-new" type="button"><span data-icon="plus"></span><span><strong>New login</strong><small id="gen-save-site">Save as a new vault item</small></span></button>
-  <button id="gen-save-existing" type="button" aria-expanded="false" aria-controls="gen-picker"><span data-icon="edit"></span><span><strong>Update a login</strong><small>Replace its password</small></span></button>
+  <button id="gen-save-new" type="button"><span data-icon="plus"></span><span><strong data-i18n="newLogin">New login</strong><small id="gen-save-site" data-i18n="saveAsANewVault">Save as a new vault item</small></span></button>
+  <button id="gen-save-existing" type="button" aria-expanded="false" aria-controls="gen-picker"><span data-icon="edit"></span><span><strong data-i18n="updateALogin">Update a login</strong><small data-i18n="replaceItsPassword">Replace its password</small></span></button>
 </div>
 <div id="gen-picker" class="gen-panel gen-picker" hidden>
-  <div class="search"><span data-icon="search"></span><input id="gen-picker-query" type="search" autocomplete="off" placeholder="Search logins" aria-label="Search logins"></div>
+  <div class="search"><span data-icon="search"></span><input id="gen-picker-query" type="search" autocomplete="off" placeholder="Search logins" aria-label="Search logins" data-i18n-aria-label="searchLogins" data-i18n-placeholder="searchLogins"></div>
   <div id="gen-picker-items"></div>
 </div>
-<div id="gen-type" class="segmented" role="radiogroup" aria-label="Type">
-  <button type="button" role="radio" data-type="password">Password</button>
-  <button type="button" role="radio" data-type="passphrase">Passphrase</button>
-  <button type="button" role="radio" data-type="pin">PIN</button>
+<div id="gen-type" class="segmented" role="radiogroup" aria-label="Type" data-i18n-aria-label="type">
+  <button type="button" role="radio" data-type="password" data-i18n="password">Password</button>
+  <button type="button" role="radio" data-type="passphrase" data-i18n="passphrase">Passphrase</button>
+  <button type="button" role="radio" data-type="pin" data-i18n="pin">PIN</button>
 </div>
 <div class="gen-panel">
-  <div class="gen-slider-head"><label for="length" id="gen-length-label">Characters</label><output id="gen-length-value" for="length"></output></div>
+  <div class="gen-slider-head"><label for="length" id="gen-length-label" data-i18n="characters">Characters</label><output id="gen-length-value" for="length"></output></div>
   <input id="length" class="gen-range" type="range" min="8" max="128" step="1" value="40">
   <div class="gen-range-scale"><span id="gen-range-min"></span><span id="gen-range-max"></span></div>
 </div>
 <div id="gen-password-options" class="gen-panel switch-list">
-  <label class="switch-row"><span><strong>Uppercase</strong><small>A-Z</small></span><input id="gen-uppercase" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Lowercase</strong><small>a-z</small></span><input id="gen-lowercase" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Numbers</strong><small>0-9</small></span><input id="gen-numbers" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Special characters</strong><small>! # % &amp; * @ ^ ~ and friends</small></span><input id="gen-special" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Minimum numbers</strong></span><input id="gen-min-numbers" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
-  <label class="switch-row"><span><strong>Minimum special</strong></span><input id="gen-min-special" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
-  <label class="switch-row"><span><strong>Avoid ambiguous characters</strong><small>Leaves out I l 1 O 0</small></span><input id="gen-ambiguous" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong data-i18n="genUppercase">Uppercase</strong><small>A-Z</small></span><input id="gen-uppercase" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong data-i18n="genLowercase">Lowercase</strong><small>a-z</small></span><input id="gen-lowercase" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong data-i18n="genNumbers">Numbers</strong><small>0-9</small></span><input id="gen-numbers" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong data-i18n="genSpecial">Special characters</strong><small data-i18n="andFriends">! # % &amp; * @ ^ ~ and friends</small></span><input id="gen-special" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong data-i18n="genMinNumbers">Minimum numbers</strong></span><input id="gen-min-numbers" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
+  <label class="switch-row"><span><strong data-i18n="genMinSpecial">Minimum special</strong></span><input id="gen-min-special" class="gen-number" type="number" min="0" max="128" step="1" value="0" inputmode="numeric"></label>
+  <label class="switch-row"><span><strong data-i18n="genAmbiguous">Avoid ambiguous characters</strong><small data-i18n="genAmbiguousHint">Leaves out I l 1 O 0</small></span><input id="gen-ambiguous" class="switch" type="checkbox"></label>
 </div>
 <div id="gen-passphrase-options" class="gen-panel switch-list" hidden>
-  <label class="switch-row"><span><strong>Word separator</strong></span><input id="gen-separator" class="gen-text" type="text" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Word separator"></label>
-  <label class="switch-row"><span><strong>Capitalize</strong><small>Each word starts with a capital</small></span><input id="gen-capitalize" class="switch" type="checkbox"></label>
-  <label class="switch-row"><span><strong>Include number</strong><small>Adds a digit to one word</small></span><input id="gen-include-number" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong data-i18n="genWordSeparator">Word separator</strong></span><input id="gen-separator" class="gen-text" type="text" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Word separator" data-i18n-aria-label="genWordSeparator"></label>
+  <label class="switch-row"><span><strong data-i18n="genCapitalize">Capitalize</strong><small data-i18n="genCapitalizeHint">Each word starts with a capital</small></span><input id="gen-capitalize" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong data-i18n="genIncludeNumber">Include number</strong><small data-i18n="genIncludeNumberHint">Adds a digit to one word</small></span><input id="gen-include-number" class="switch" type="checkbox"></label>
 </div>
-<p class="hint gen-hint">Copied values are cleared from the clipboard by rbw. Generated values never leave this popup unless you copy them.</p>
+<p class="hint gen-hint" data-i18n="copiedValuesAreClearedFrom">Copied values are cleared from the clipboard by rbw. Generated values never leave this popup unless you copy them.</p>
 </section>
 <section id="send" hidden>
 <p id="send-summary" class="hint send-summary"></p>
 <div id="send-items"></div>
 </section>
 <section id="send-editor" hidden><form id="send-form">
-<div id="send-type" class="segmented" role="radiogroup" aria-label="Send type">
-  <button type="button" role="radio" data-type="text"><span data-icon="note"></span>Text</button>
-  <button type="button" role="radio" data-type="file"><span data-icon="upload"></span>File</button>
+<div id="send-type" class="segmented" role="radiogroup" aria-label="Send type" data-i18n-aria-label="sendType">
+  <button type="button" role="radio" data-type="text" data-i18n-text="text"><span data-icon="note"></span>Text</button>
+  <button type="button" role="radio" data-type="file" data-i18n-text="file"><span data-icon="upload"></span>File</button>
 </div>
 <div class="send-card">
-  <label>Name<input id="send-name" required maxlength="1024" placeholder="What are you sharing?"></label>
-  <label id="send-text-field">Text<textarea id="send-text" rows="5" maxlength="100000" spellcheck="false" placeholder="Paste the secret text here"></textarea></label>
-  <label id="send-file-field" class="send-drop"><input id="send-file" type="file"><span class="send-drop-icon" data-icon="upload"></span><strong id="send-file-name">Choose a file</strong><small id="send-file-hint">or drop it here · encrypted before upload</small></label>
+  <label data-i18n-text="name">Name<input id="send-name" required maxlength="1024" placeholder="What are you sharing?" data-i18n-placeholder="whatAreYouSharing"></label>
+  <label id="send-text-field" data-i18n-text="text">Text<textarea id="send-text" rows="5" maxlength="100000" spellcheck="false" placeholder="Paste the secret text here" data-i18n-placeholder="pasteTheSecretTextHere"></textarea></label>
+  <label id="send-file-field" class="send-drop"><input id="send-file" type="file"><span class="send-drop-icon" data-icon="upload"></span><strong id="send-file-name" data-i18n="chooseAFile">Choose a file</strong><small id="send-file-hint" data-i18n="orDropItHereEncrypted">or drop it here · encrypted before upload</small></label>
 </div>
-<h3 class="send-section">Expiry &amp; access</h3>
+<h3 class="send-section" data-i18n="expiryAccess">Expiry &amp; access</h3>
 <div class="send-card">
-  <div class="send-field-label">Delete after</div>
-  <div id="send-days-chips" class="chips" role="radiogroup" aria-label="Delete after"></div>
+  <div class="send-field-label" data-i18n="deleteAfter">Delete after</div>
+  <div id="send-days-chips" class="chips" role="radiogroup" aria-label="Delete after" data-i18n-aria-label="deleteAfter"></div>
   <input id="send-days" type="number" min="1" max="30" value="7" hidden>
   <div class="send-grid">
-    <label>Expires<input id="send-expiration" type="datetime-local"></label>
-    <label>Max views<input id="send-max" type="number" min="1" placeholder="Unlimited"></label>
+    <label data-i18n-text="expires">Expires<input id="send-expiration" type="datetime-local"></label>
+    <label data-i18n-text="maxViews">Max views<input id="send-max" type="number" min="1" placeholder="Unlimited" data-i18n-placeholder="unlimited"></label>
   </div>
-  <label>Access password<div class="editor-secret"><input id="send-password" type="password" autocomplete="new-password" placeholder="Optional"><button type="button" id="send-password-reveal" class="icon" aria-label="Show" title="Show"><span data-icon="eye"></span></button></div></label>
+  <label data-i18n-text="accessPassword">Access password<div class="editor-secret"><input id="send-password" type="password" autocomplete="new-password" placeholder="Optional" data-i18n-placeholder="optional"><button type="button" id="send-password-reveal" class="icon" aria-label="Show" title="Show" data-i18n-title="show" data-i18n-aria-label="show"><span data-icon="eye"></span></button></div></label>
 </div>
-<h3 class="send-section">Options</h3>
+<h3 class="send-section" data-i18n="options">Options</h3>
 <div class="send-card switch-list">
-  <label class="switch-row"><span><strong>Hide text by default</strong><small>Recipients click to reveal it</small></span><input id="send-hidden" class="switch" type="checkbox"></label>
-  <label class="switch-row"><span><strong>Hide my email address</strong><small>Recipients won’t see who sent it</small></span><input id="send-hide-email" class="switch" type="checkbox" checked></label>
-  <label class="switch-row"><span><strong>Disable this Send</strong><small>Nobody can open it until re-enabled</small></span><input id="send-disabled" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong data-i18n="hideTextByDefault">Hide text by default</strong><small data-i18n="recipientsClickToRevealIt">Recipients click to reveal it</small></span><input id="send-hidden" class="switch" type="checkbox"></label>
+  <label class="switch-row"><span><strong data-i18n="hideMyEmailAddress">Hide my email address</strong><small data-i18n="recipientsWonTSeeWho">Recipients won’t see who sent it</small></span><input id="send-hide-email" class="switch" type="checkbox" checked></label>
+  <label class="switch-row"><span><strong data-i18n="disableThisSend">Disable this Send</strong><small data-i18n="nobodyCanOpenItUntil">Nobody can open it until re-enabled</small></span><input id="send-disabled" class="switch" type="checkbox"></label>
 </div>
-<label class="send-notes">Private notes<textarea id="send-notes" rows="2" placeholder="Only visible to you"></textarea></label>
+<label class="send-notes" data-i18n-text="privateNotes">Private notes<textarea id="send-notes" rows="2" placeholder="Only visible to you" data-i18n-placeholder="onlyVisibleToYou"></textarea></label>
 </form></section>
 <section id="health" hidden><div id="audit-results"></div></section>
-<section id="settings" hidden><h3>Autofill</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong>Auto-fill on page load</strong></span><input id="setting-autofill" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Allow autofill on HTTP sites</strong><small>HTTP sends passwords unencrypted; only for trusted local sites.</small><small id="setting-http-fill-managed" hidden>Managed by your browser configuration.</small></span><input id="setting-http-fill" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Copy TOTP after filling</strong><small>Puts the current code on the clipboard after filling a login that has one, for the site’s next step.</small></span><input id="setting-copy-totp" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Autofill TOTP codes</strong><small>Fills the current code into a site’s authenticator-code field, on 2FA pages (with auto-fill on page load) and when filling a login. The code is handed to the page like a password.</small></span><input id="setting-autofill-totp" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Card security code</strong><small>CVV/CVC. Clipboard copies follow rbw’s clipboard timeout.</small></span><select id="setting-card-code"><option value="off">Off</option><option value="fill">Fill</option><option value="clipboard">Clipboard</option></select></label><label class="switch-row"><span><strong>Use rbw for passkeys</strong></span><input id="setting-passkeys" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Suggest saving logins</strong><small>Offer to save submitted logins.</small></span><input id="setting-save" type="checkbox" class="switch"></label></div><h3>Appearance</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong>Theme</strong></span><select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label><label class="switch-row"><span><strong>Show favicons</strong><small class="setting-warning">Fetches each site’s favicon directly, so the sites in your vault (and your network) can see which ones you have saved.</small></span><input id="setting-favicons" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Animations</strong><small>On types values quickly; Plaid adds the crab effect.</small></span><select id="setting-animations"><option value="off">Off</option><option value="on">On</option><option value="plaid">Plaid</option></select></label><label class="switch-row"><span><strong>Animation speed</strong></span><select id="setting-animation-speed"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label></div><h3>Tabs</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong>Generator</strong></span><input id="setting-generator" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Send</strong></span><input id="setting-send" type="checkbox" class="switch"></label><label class="switch-row"><span><strong>Health</strong></span><input id="setting-health" type="checkbox" class="switch"></label></div><h3>Keyboard shortcuts</h3><div class="settings-card switch-list"><div class="switch-row"><span><strong>Fill a matching login</strong></span><kbd>Ctrl Shift L</kbd></div><div class="switch-row"><span><strong>Open vault</strong></span><kbd>Ctrl Shift Y</kbd></div><div class="switch-row"><span><strong>Generate a password and copy it</strong></span><kbd>Ctrl Shift 9</kbd></div></div><p class="hint">Change shortcuts in your browser’s extension settings.</p><button id="settings-open-options" class="more-settings"><span data-icon="popout"></span>More settings</button></section>
+<section id="settings" hidden><h3 data-i18n="autofill">Autofill</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong data-i18n="autoFillOnPageLoad">Auto-fill on page load</strong></span><input id="setting-autofill" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="allowAutofillOnHttpSites">Allow autofill on HTTP sites</strong><small data-i18n="httpSendsPasswordsUnencryptedOnly">HTTP sends passwords unencrypted; only for trusted local sites.</small><small id="setting-http-fill-managed" hidden data-i18n="managedByYourBrowserConfiguration">Managed by your browser configuration.</small></span><input id="setting-http-fill" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="copyTotpAfterFilling">Copy TOTP after filling</strong><small data-i18n="putsTheCurrentCodeOn">Puts the current code on the clipboard after filling a login that has one, for the site’s next step.</small></span><input id="setting-copy-totp" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="autofillTotpCodes">Autofill TOTP codes</strong><small data-i18n="fillsTheCurrentCodeInto">Fills the current code into a site’s authenticator-code field, on 2FA pages (with auto-fill on page load) and when filling a login. The code is handed to the page like a password.</small></span><input id="setting-autofill-totp" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="cardSecurityCode">Card security code</strong><small data-i18n="cvvCvcClipboardCopiesFollow">CVV/CVC. Clipboard copies follow rbw’s clipboard timeout.</small></span><select id="setting-card-code"><option value="off" data-i18n="off">Off</option><option value="fill" data-i18n="fill">Fill</option><option value="clipboard" data-i18n="clipboard">Clipboard</option></select></label><label class="switch-row"><span><strong data-i18n="useRbwForPasskeys">Use rbw for passkeys</strong></span><input id="setting-passkeys" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="suggestSavingLogins">Suggest saving logins</strong><small data-i18n="offerToSaveSubmittedLogins">Offer to save submitted logins.</small></span><input id="setting-save" type="checkbox" class="switch"></label></div><h3 data-i18n="appearance">Appearance</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong data-i18n="theme">Theme</strong></span><select id="theme"><option value="dark" data-i18n="dark">Dark</option><option value="light" data-i18n="light">Light</option><option value="system" data-i18n="system">System</option></select></label><label class="switch-row"><span><strong data-i18n="showFavicons">Show favicons</strong><small class="setting-warning" data-i18n="fetchesEachSiteSFavicon">Fetches each site’s favicon directly, so the sites in your vault (and your network) can see which ones you have saved.</small></span><input id="setting-favicons" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="animations">Animations</strong><small data-i18n="onTypesValuesQuicklyPlaid">On types values quickly; Plaid adds the crab effect.</small></span><select id="setting-animations"><option value="off" data-i18n="off">Off</option><option value="on" data-i18n="on">On</option><option value="plaid" data-i18n="plaid">Plaid</option></select></label><label class="switch-row"><span><strong data-i18n="animationSpeed">Animation speed</strong></span><select id="setting-animation-speed"><option value="slow" data-i18n="slow">Slow</option><option value="normal" data-i18n="normal">Normal</option><option value="fast" data-i18n="fast">Fast</option></select></label></div><h3 data-i18n="tabs">Tabs</h3><div class="settings-card switch-list"><label class="switch-row"><span><strong data-i18n="generator">Generator</strong></span><input id="setting-generator" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="send">Send</strong></span><input id="setting-send" type="checkbox" class="switch"></label><label class="switch-row"><span><strong data-i18n="health">Health</strong></span><input id="setting-health" type="checkbox" class="switch"></label></div><h3 data-i18n="keyboardShortcuts">Keyboard shortcuts</h3><div class="settings-card switch-list"><div class="switch-row"><span><strong data-i18n="fillAMatchingLogin">Fill a matching login</strong></span><kbd>Ctrl Shift L</kbd></div><div class="switch-row"><span><strong data-i18n="openVault">Open vault</strong></span><kbd>Ctrl Shift Y</kbd></div><div class="switch-row"><span><strong data-i18n="generateAPasswordAndCopy">Generate a password and copy it</strong></span><kbd>Ctrl Shift 9</kbd></div></div><p class="hint" data-i18n="changeShortcutsInYourBrowser">Change shortcuts in your browser’s extension settings.</p><button id="settings-open-options" class="more-settings" data-i18n-text="moreSettings"><span data-icon="popout"></span>More settings</button></section>
 </main>
-<button id="add" class="fab primary" title="Add" aria-label="Add item" hidden><span data-icon="plus"></span><span class="fab-label">Add</span></button>
-<script src="icons.js"></script><script src="feedback.js"></script><script src="accounts.js"></script><script src="dialog.js"></script><script src="vendor/marked.js"></script><script src="vendor/purify.js"></script><script src="vendor/jsQR.js"></script><script src="qr-scan.js"></script><script src="popup-audit.js"></script><script src="popup.js"></script>
+<button id="add" class="fab primary" title="Add" aria-label="Add item" hidden data-i18n-title="add" data-i18n-aria-label="addItem"><span data-icon="plus"></span><span class="fab-label" data-i18n="add">Add</span></button>
+<script src="i18n.js"></script><script src="icons.js"></script><script src="feedback.js"></script><script src="accounts.js"></script><script src="dialog.js"></script><script src="vendor/marked.js"></script><script src="vendor/purify.js"></script><script src="vendor/jsQR.js"></script><script src="qr-scan.js"></script><script src="popup-audit.js"></script><script src="popup.js"></script>
 </body></html>

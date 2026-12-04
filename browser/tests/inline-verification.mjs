@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import vm from "node:vm";
+import {english} from "./i18n-helper.mjs";
 
 const source = readFileSync(new URL("../extension/content.js", import.meta.url), "utf8");
 const verify = source.slice(source.indexOf("function rbwVerifyFrame"), source.indexOf("// The token reaches"));
@@ -13,7 +14,7 @@ const rect = {width: 380, height: 150, left: 10, top: 10, right: 390, bottom: 16
 const frame = {offsetWidth: 380, offsetHeight: 150, getBoundingClientRect: () => rect};
 const document = {visibilityState: "visible", hasFocus: () => true, elementsFromPoint: () => [host]};
 class DOMMatrixReadOnly { constructor(value) { this.isIdentity = value === "matrix(1, 0, 0, 1, 0, 0)"; } }
-const context = vm.createContext({document, performance: {now: () => 1000}, getComputedStyle: () => style, innerWidth: 800, innerHeight: 600, DOMMatrixReadOnly});
+const context = vm.createContext({...english, document, performance: {now: () => 1000}, getComputedStyle: () => style, innerWidth: 800, innerHeight: 600, DOMMatrixReadOnly});
 vm.runInContext(verify, context);
 vm.runInContext(`${errors}\nglobalThis.verificationErrors = inlineVerificationErrors;`, context);
 const check = () => context.rbwVerifyFrame({host, frame, shownAt: 0}, 20, 20);

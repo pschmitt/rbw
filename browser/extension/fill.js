@@ -330,6 +330,7 @@ function undoPageFill(expectedUrl, token, restore) {
 /* Render a transient notice without publishing vault metadata in the page DOM. */
 function showFillNotice(expectedUrl, notice) {
   if (location.href !== expectedUrl || window !== window.top) return;
+  const L = notice.labels || {};
   const speedFor = value => value === "slow" ? 0.65 : value === "fast" ? 1.5 : 1;
   const speedFactor = speedFor(notice.animationSpeed);
   const enterDuration = Math.round(360 / speedFactor);
@@ -367,18 +368,18 @@ function showFillNotice(expectedUrl, notice) {
     title.textContent = notice.title;
   } else {
     const cycle = Number.isInteger(notice.position) && Number.isInteger(notice.total) && notice.total > 1 ? ` · (${notice.position}/${notice.total})` : "";
-    title.textContent = `rbw · Autofilled${cycle}`;
+    title.textContent = `${L.autofilled || "rbw · Autofilled"}${cycle}`;
   }
   const account = document.createElement("small");
   if (notice.message) {
     account.textContent = notice.message;
   } else {
-    account.textContent = [String(notice.name || "Item").slice(0, 256), notice.username ? String(notice.username).slice(0, 256) : ""].filter(Boolean).join(" · ");
+    account.textContent = [String(notice.name || L.item || "Item").slice(0, 256), notice.username ? String(notice.username).slice(0, 256) : ""].filter(Boolean).join(" · ");
   }
   account.title = account.textContent;
   text.append(title, account);
   const close = document.createElement("button"); close.type = "button"; const closeIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg"); closeIcon.setAttribute("viewBox", "0 0 24 24"); closeIcon.setAttribute("width", "16"); closeIcon.setAttribute("height", "16"); closeIcon.setAttribute("aria-hidden", "true");
-  const closePath = document.createElementNS(closeIcon.namespaceURI, "path"); closePath.setAttribute("d", "M18 6 6 18M6 6l12 12"); closePath.setAttribute("stroke", "currentColor"); closePath.setAttribute("stroke-width", "1.8"); closeIcon.append(closePath); close.append(closeIcon); close.setAttribute("aria-label", "Dismiss autofill notification");
+  const closePath = document.createElementNS(closeIcon.namespaceURI, "path"); closePath.setAttribute("d", "M18 6 6 18M6 6l12 12"); closePath.setAttribute("stroke", "currentColor"); closePath.setAttribute("stroke-width", "1.8"); closeIcon.append(closePath); close.append(closeIcon); close.setAttribute("aria-label", L.dismiss || "Dismiss autofill notification");
   let timer;
   const undo = !notice.error && !notice.title ? notice.undoToken : null;
   const api = globalThis.browser || chrome;
@@ -441,19 +442,19 @@ function showFillNotice(expectedUrl, notice) {
     }
   }
   if (notice.settingsAction) {
-    const settings = document.createElement("button"); settings.type = "button"; settings.className = "settings"; settings.textContent = "Settings";
+    const settings = document.createElement("button"); settings.type = "button"; settings.className = "settings"; settings.textContent = L.settings || "Settings";
     settings.addEventListener("click", () => { api.runtime.sendMessage({ action: "open_settings" }).catch(() => {}); dismiss(); });
     box.append(settings);
   }
   if (notice.generatorAction) {
-    const generator = document.createElement("button"); generator.type = "button"; generator.className = "settings"; generator.textContent = "Open generator";
+    const generator = document.createElement("button"); generator.type = "button"; generator.className = "settings"; generator.textContent = L.openGenerator || "Open generator";
     generator.addEventListener("click", event => { if (!event.isTrusted) return; api.runtime.sendMessage({ action: "open_generator" }).catch(() => {}); dismiss(); });
     box.append(generator);
   }
   // With several matching logins: a button for the next one (what the fill
   // shortcut does); the next notice replaces this one.
   if (Number.isInteger(notice.position) && Number.isInteger(notice.total) && notice.total > 1 && !notice.error && !notice.title) {
-    const nextButton = document.createElement("button"); nextButton.type = "button"; nextButton.setAttribute("aria-label", "Fill the next matching login"); nextButton.title = "Fill the next matching login";
+    const nextButton = document.createElement("button"); nextButton.type = "button"; nextButton.setAttribute("aria-label", L.nextLogin || "Fill the next matching login"); nextButton.title = L.nextLogin || "Fill the next matching login";
     const nextIcon = document.createElementNS(closeIcon.namespaceURI, "svg"); nextIcon.setAttribute("viewBox", "0 0 24 24"); nextIcon.setAttribute("aria-hidden", "true");
     const nextPath = document.createElementNS(closeIcon.namespaceURI, "path"); nextPath.setAttribute("d", "M5 12h14M13 6l6 6-6 6"); nextIcon.append(nextPath); nextButton.append(nextIcon);
     nextButton.addEventListener("click", event => {
@@ -464,7 +465,7 @@ function showFillNotice(expectedUrl, notice) {
     }); box.append(nextButton);
   }
   if (undo) {
-    const undoButton = document.createElement("button"); undoButton.type = "button"; undoButton.setAttribute("aria-label", "Undo autofill"); undoButton.title = "Undo autofill";
+    const undoButton = document.createElement("button"); undoButton.type = "button"; undoButton.setAttribute("aria-label", L.undo || "Undo autofill"); undoButton.title = L.undo || "Undo autofill";
     const undoIcon = document.createElementNS(closeIcon.namespaceURI, "svg"); undoIcon.setAttribute("viewBox", "0 0 24 24"); undoIcon.setAttribute("aria-hidden", "true");
     const undoPath = document.createElementNS(closeIcon.namespaceURI, "path"); undoPath.setAttribute("d", "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"); undoIcon.append(undoPath); undoButton.append(undoIcon);
     undoButton.addEventListener("click", async () => {
@@ -472,9 +473,9 @@ function showFillNotice(expectedUrl, notice) {
       try {
         const response = await api.runtime.sendMessage({ action: "undo_fill", token: undo });
         const restored = response?.result || 0; undoButton.remove();
-        title.textContent = restored ? "Autofill undone" : "Fields kept";
-        account.textContent = restored ? "Previous field values restored. Later edits were preserved." : "The fields changed or undo expired; your edits were preserved.";
-      } catch (_) { title.textContent = "Undo unavailable"; undoButton.remove(); }
+        title.textContent = restored ? L.undone || "Autofill undone" : L.kept || "Fields kept";
+        account.textContent = restored ? L.restoredText || "Previous field values restored. Later edits were preserved." : L.keptText || "The fields changed or undo expired; your edits were preserved.";
+      } catch (_) { title.textContent = L.undoUnavailable || "Undo unavailable"; undoButton.remove(); }
       if (typeof arm === "function") arm(3000); else { clearTimeout(timer); timer = setTimeout(dismiss, 3000); }
     }); box.append(undoButton);
   }

@@ -3,18 +3,29 @@ const api = globalThis.browser || chrome;
 const $ = id => document.getElementById(id);
 for (const label of document.querySelectorAll("[data-extension-version]")) {
   label.textContent = `v${api?.runtime?.getManifest?.()?.version || "0.2.27"}`;
-  label.title = "Loaded rbw extension version";
+  label.title = t("extensionVersionTitle");
 }
-const labels = { login: "Login", card: "Card", identity: "Identity", secure_note: "Secure note", ssh_key: "SSH key" };
+const labels = { login: t("login"), card: t("card"), identity: t("identity"), secure_note: t("secureNote"), ssh_key: t("sshKey") };
 const icons = { login: "key", card: "card", identity: "identity", secure_note: "note", ssh_key: "terminal" };
 const cardFieldOrder = ["cardholder_name", "brand", "number", "exp_month", "exp_year", "code"];
 const cardFieldLabels = {
-  cardholder_name: "Cardholder",
-  number: "Card number",
-  exp_month: "Expiry month",
-  exp_year: "Expiry year",
+  cardholder_name: t("cardholder"),
+  number: t("cardNumber"),
+  exp_month: t("expiryMonth"),
+  exp_year: t("expiryYear"),
   code: "CVV",
+  brand: t("cardBrand"),
 };
+// Labels of the vault's fields by their names in the host's data; any other
+// name is shown as the host sends it, made readable.
+const fieldNames = {
+  username: t("fieldLabelUsername"), password: t("password"), title: t("fieldLabelTitle"), first_name: t("fieldLabelFirstName"), middle_name: t("fieldLabelMiddleName"),
+  last_name: t("fieldLabelLastName"), company: t("fieldLabelCompany"), address1: t("fieldLabelAddress1"), address2: t("fieldLabelAddress2"), address3: t("fieldLabelAddress3"),
+  city: t("fieldLabelCity"), state: t("fieldLabelState"), postal_code: t("fieldLabelPostalCode"), country: t("fieldLabelCountry"), phone: t("fieldLabelPhone"), email: t("fieldLabelEmail"),
+  ssn: t("fieldLabelSsn"), license_number: t("fieldLabelLicenseNumber"), passport_number: t("fieldLabelPassportNumber"),
+  public_key: t("fieldLabelPublicKey"), fingerprint: t("fingerprint"), private_key: t("fieldLabelPrivateKey"),
+};
+const fieldLabel = (type, name) => name === "totp" ? "TOTP" : (type === "card" ? cardFieldLabels[name] : null) || fieldNames[name] || pretty(name);
 function getCardBrandIcon(brand, name = "") {
   const str = `${brand || ""} ${name || ""}`.toLowerCase();
   if (str.includes("visa")) return "visa";
@@ -81,29 +92,28 @@ async function request(action, values = {}) {
       if (response.detail) error.detail = response.detail;
       throw error;
     }
-    if (!response) throw new Error("Extension background unavailable.");
+    if (!response) throw new Error(t("backgroundUnavailable"));
     return response.result;
   } finally { if (busy) loading(false); }
 }
 // An optional action ({ label, run }) adds a button and keeps the notification
 // open until it is used or dismissed. The detail is the native host's sanitized
 // technical reason; it is shown behind a "Details" disclosure and only when it
-// adds something to the text.
+// adds something to the text. `kind` ("success", "warning", "info", or "quiet"
+// for progress that needs no banner) is independent of the text's language.
 // The two live regions are always rendered; setting their text announces it
 // (cleared first, so the same text twice is read twice). The banner itself is silent.
 function announce(text, error) {
   $("live-polite").textContent = ""; $("live-alert").textContent = "";
   if (text) setTimeout(() => { $(error ? "live-alert" : "live-polite").textContent = text; }, 60);
 }
-function message(text, error = false, action = null, detail = "") {
+function message(text, error = false, action = null, detail = "", kind = "info") {
   clearTimeout(notificationTimer);
-  if (!error && /^(Working|Unlocking|Waiting for rbw|Checking vault locally|Loading Sends|Uploading)/.test(text)) return;
-  const kind = error ? "error"
-    : /^(Vault unlocked|Vault synced|Copied\b|Filled \d+ fields|Saved\b|Updated\b|Archived|Unarchived|Added to favorites|Removed from favorites|Moved (?:\d+ items? )?to trash|Restored|Deleted|Collections updated|Attachment uploaded|Generated password (added|filled)|New password filled|Send link copied|Resumed your unsaved edit|Restarted from the current vault state)/i.test(text) ? "success"
-      : /^(Vault locked|This item changed|Your unsaved edit|Passkey request expired)/i.test(text) ? "warning" : "info";
+  if (!error && kind === "quiet") return;
+  const level = error ? "error" : kind;
   const notification = $("message");
-  notification.dataset.kind = kind;
-  $("message-icon").replaceChildren(icon(kind === "success" ? "check" : kind === "info" ? "info" : "warning"));
+  notification.dataset.kind = level;
+  $("message-icon").replaceChildren(icon(level === "success" ? "check" : level === "info" ? "info" : "warning"));
   $("message-text").textContent = text;
   const showDetail = typeof detail === "string" && detail.trim() !== "" && detail.trim() !== text;
   $("message-details").hidden = !showDetail; $("message-details").open = false;
@@ -130,6 +140,10 @@ function hideNotification() {
   notification.classList.add("is-leaving");
   clearTimeout(notificationLeaving); notificationLeaving = setTimeout(() => { notification.hidden = true; notification.classList.remove("is-leaving"); }, 330);
 }
+// Shorthands for the kinds of notice (see message()).
+const noticeQuiet = text => message(text, false, null, "", "quiet");
+const noticeOk = (text, action = null) => message(text, false, action, "", "success");
+const noticeWarn = (text, action = null) => message(text, false, action, "", "warning");
 $("dismiss-message").onclick = () => message("");
 async function attempt(fn) { try { await fn(); } catch (error) {
   if (error.diagnostic) { showDiagnostic(error.diagnostic, error.message); return; }
@@ -138,7 +152,7 @@ async function attempt(fn) { try { await fn(); } catch (error) {
     $("unlock-panel").hidden = true; $("locked").hidden = true;
   }
   if (error.message === "rbw does not fill passwords into insecure HTTP pages.") {
-    message("HTTP is unencrypted. Change this in rbw settings.", true, { label: "Open settings", run: async () => show("settings") });
+    message(t("httpUnencrypted"), true, { label: t("openSettings"), run: async () => show("settings") });
     return;
   }
   message(error.message, true, null, error.detail);
@@ -166,7 +180,7 @@ $("diagnostic-copy").onclick = () => {
   field.style.position = "fixed"; field.style.opacity = "0";
   document.body.append(field); field.select();
   const copied = document.execCommand("copy"); field.remove();
-  $("diagnostic-copy-status").textContent = copied ? "Diagnostic trace copied." : "Copy failed. Select the trace above and copy it manually.";
+  $("diagnostic-copy-status").textContent = copied ? t("traceCopied") : t("traceCopyFailed");
 };
 $("diagnostic-retry").onclick = () => window.location.reload();
 // Text with the [start, end) UTF-16 ranges of a search hit in <mark>.
@@ -219,11 +233,11 @@ function show(page) {
   const subpage = ["detail", "editor", "send-editor", "settings", "diagnostic"].includes(page);
   $("back").hidden = !subpage;
   $("account-toggle").classList.toggle("is-subpage", subpage);
-  $("account-toggle").setAttribute("aria-label", subpage ? "Back" : "Account menu");
-  $("account-toggle").title = subpage ? "Back" : "Account menu · Double-click to open in a window";
+  $("account-toggle").setAttribute("aria-label", subpage ? t("back") : t("accountMenu"));
+  $("account-toggle").title = subpage ? t("back") : t("accountMenuDoubleClickTo");
   $("unlock-panel").hidden = unlocked || !["locked", "approval"].includes(page);
   for (const id of ["vault", "generator", "send", "send-editor", "health", "settings", "detail", "editor", "approval", "locked", "diagnostic"]) $(id).hidden = id !== page;
-  $("title").textContent = ({ vault: "Vault", generator: "Generator", health: "Vault health", settings: "Settings", send: "Send", "send-editor": "Edit Send", detail: "Item", editor: currentItem ? "Edit item" : "New item", approval: "Passkey request", locked: "Vault", diagnostic: "Connection problem" })[page];
+  $("title").textContent = ({ vault: t("vault"), generator: t("generator"), health: t("vaultHealth"), settings: t("settings"), send: t("send"), "send-editor": t("editSend"), detail: t("item"), editor: currentItem ? t("editItem") : t("newItem"), approval: t("passkeyRequest"), locked: t("vault"), diagnostic: t("connectionProblem") })[page];
   // The Send list only offers Add once it has entries; until it has loaded (or on a refresh) the last count decides, so the button doesn't flash.
   $("add").hidden = !["vault", "send"].includes(page) || !unlocked || (page === "send" && !sendCount);
   $("add").classList.remove("collapsed");
@@ -280,10 +294,10 @@ function clearVault() {
 // The filters are chips that open a menu. What a menu offers depends on the
 // others: the account narrows the folders and collections to its own.
 const VIEW_ICONS = { home: "home", vault: "grid", favorites: "star", archive: "archive", trash: "trash" };
-const VIEWS = [["home", "Favorites + suggestions"], ["vault", "All items"], ["favorites", "Favorites"], ["archive", "Archive"], ["trash", "Trash"]];
-const KINDS = [["", "All types"], ["login", "Login"], ["passkey", "Passkey"], ["card", "Card"], ["identity", "Identity"], ["secure_note", "Secure note"], ["ssh_key", "SSH key"]];
+const VIEWS = [["home", t("favoritesAndSuggestions")], ["vault", t("allItems")], ["favorites", t("favorites")], ["archive", t("archiveView")], ["trash", t("trash")]];
+const KINDS = [["", t("allTypes")], ["login", t("login")], ["passkey", t("passkey")], ["card", t("card")], ["identity", t("identity")], ["secure_note", t("secureNote")], ["ssh_key", t("sshKey")]];
 const filterInput = { view: "view", account: "account-filter", collection: "collection", folder: "folder", kind: "kind" };
-const filterTitle = { view: "View", account: "Account", collection: "Collection", folder: "Folder", kind: "Type" };
+const filterTitle = { view: t("viewFilter"), account: t("accountFilter"), collection: t("collectionFilter"), folder: t("folderFilter"), kind: t("typeFilter") };
 const filterDefaults = { view: "home", account: "", collection: "", folder: "", kind: "" };
 let facets = { folders: [], collections: [] }; // folders: {name, accounts}; collections: {id, name, account}
 let facetsKey = "", facetsGeneration = 0; // facets are fetched again only when the account scope, type or view change, or after a sync, unlock or lock
@@ -294,18 +308,18 @@ function menuEntries(filter) {
   const all = label => ({ value: "", label });
   if (filter === "view") return VIEWS.map(([value, label]) => ({ value, label }));
   if (filter === "kind") return KINDS.map(([value, label]) => ({ value, label }));
-  if (filter === "account") return [all("All accounts"), ...accountNames.map(name => ({ value: name, label: name === primaryAccount ? `${name} *` : name, color: colorOf(name) }))];
+  if (filter === "account") return [all(t("allAccounts")), ...accountNames.map(name => ({ value: name, label: name === primaryAccount ? `${name} *` : name, color: colorOf(name) }))];
   const byAccount = several() && !$("account-filter").value;
   if (filter === "folder") {
     const names = new Set(facets.folders.map(f => f.name));
-    return [all("All folders"), ...[...facets.folders].sort((a, b) => a.name.localeCompare(b.name)).map(({ name, accounts }) => {
+    return [all(t("allFolders")), ...[...facets.folders].sort((a, b) => a.name.localeCompare(b.name)).map(({ name, accounts }) => {
       const parts = name.split("/"); let depth = 0;
       for (let i = 1; i < parts.length; i++) if (names.has(parts.slice(0, i).join("/"))) depth = i;
       return { value: name, label: parts.slice(depth).join("/"), indent: depth, dots: byAccount ? accounts.map(account => colorOf(account)) : [] };
     })];
   }
   const sorted = [...facets.collections].sort((a, b) => a.name.localeCompare(b.name));
-  const entries = [all("All collections")];
+  const entries = [all(t("allCollections"))];
   const accounts = byAccount ? [...new Set(sorted.map(c => c.account))].sort() : [null];
   for (const account of accounts) {
     if (account) entries.push({ group: account, color: colorOf(account) });
@@ -420,7 +434,7 @@ function renderAccounts(accounts, primary, chosen, states = [], cliColors = {}) 
   trackFollowers(states);
   accountNames = accounts; accountStates = states.filter(state => accounts.includes(state.name));
   const active = multiple ? (chosen ?? preference.popupAccount ?? "") : (chosen || preference.popupAccount || primary || (accounts[0] || ""));
-  select.replaceChildren(...(multiple ? [new Option("All accounts", "")] : []), ...accounts.map(name => new Option(name === primary ? `${name} *` : name, name)));
+  select.replaceChildren(...(multiple ? [new Option(t("allAccounts"), "")] : []), ...accounts.map(name => new Option(name === primary ? `${name} *` : name, name)));
   select.value = active;
   preference.popupAccount = select.value;
   $("account-filter").value = select.value;
@@ -463,37 +477,37 @@ function renderAccountStates(primary) {
   // summary says how many are unlocked, and a password prompt opens it.
   const unlockedCount = accountStates.filter(account => account.unlocked).length;
   const summary = $("account-summary");
-  summary.replaceChildren(...accountStates.map(account => { const dot = element("span", null, account.unlocked ? "account-dot is-unlocked" : "account-dot"); dot.style.setProperty("--account-color", colorOf(account.name)); dot.title = `${account.name}: ${account.unlocked ? "unlocked" : "locked"}`; return dot; }), element("span", `${unlockedCount} of ${accountStates.length} accounts unlocked`, "account-summary-text"));
+  summary.replaceChildren(...accountStates.map(account => { const dot = element("span", null, account.unlocked ? "account-dot is-unlocked" : "account-dot"); dot.style.setProperty("--account-color", colorOf(account.name)); dot.title = account.unlocked ? t("accountStateTitleUnlocked", account.name) : t("accountStateTitleLocked", account.name); return dot; }), element("span", t("accountsUnlockedCount", unlockedCount, accountStates.length), "account-summary-text"));
   if (needsPassword.size && accountStates.some(account => needsPassword.has(account.name) && !account.unlocked)) details.open = true;
   list.replaceChildren(...accountStates.map(account => {
     const row = element("li", null, account.unlocked ? "is-unlocked" : "is-locked");
     const nameLabel = element("span", account.name === primary ? `${account.name} *` : account.name); nameLabel.style.setProperty("--account-color", colorOf(account.name)); nameLabel.classList.add("account-name");
-    const status = element("small", account.excluded ? "Excluded from search" : account.unlocked ? "Unlocked" : isUnlocking(account) ? "Unlocking…" : "Locked"); status.dataset.state = account.excluded ? "excluded" : account.unlocked ? "unlocked" : isUnlocking(account) ? "unlocking" : "locked";
+    const status = element("small", account.excluded ? t("excludedFromSearch") : account.unlocked ? t("unlocked") : isUnlocking(account) ? t("unlockingState") : t("locked")); status.dataset.state = account.excluded ? "excluded" : account.unlocked ? "unlocked" : isUnlocking(account) ? "unlocking" : "locked";
     row.append(element("div", null, "account-info"));
     row.firstChild.append(nameLabel, status);
     if (!account.unlocked) {
       // Unlock tries the account's own policy first (as `rbw unlock` does: a
       // credential source, a phone approval, chained unlocking); the key
       // button, or a failed attempt, opens a password field in the row.
-      const form = element("form", null, "account-unlock"), input = element("input"), submit = element("button", "Unlock");
-      input.type = "password"; input.dataset.noEcho = ""; input.title = "Tab shows or hides the typed characters"; input.placeholder = `Master password for ${account.name}`; input.autocomplete = "off"; input.maxLength = 4096; input.required = true; input.spellcheck = false;
+      const form = element("form", null, "account-unlock"), input = element("input"), submit = element("button", t("unlock"));
+      input.type = "password"; input.dataset.noEcho = ""; input.title = t("tabShowsOrHidesThe"); input.placeholder = t("masterPasswordFor", account.name); input.autocomplete = "off"; input.maxLength = 4096; input.required = true; input.spellcheck = false;
       submit.type = "submit"; form.append(input, submit); form.hidden = !needsPassword.has(account.name);
       form.onsubmit = event => {
         event.preventDefault(); const password = input.value; input.value = "";
-        attempt(async () => { message("Unlocking…"); await request("unlock", { account: account.name, password }); needsPassword.delete(account.name); await refresh(); if (accountStates.every(a => a.unlocked || a.excluded)) { $("account-menu").hidden = true; $("account-details").open = false; } });
+        attempt(async () => { noticeQuiet(t("unlockingState")); await request("unlock", { account: account.name, password }); needsPassword.delete(account.name); await refresh(); if (accountStates.every(a => a.unlocked || a.excluded)) { $("account-menu").hidden = true; $("account-details").open = false; } });
       };
-      const unlock = actionButton("Unlock", "unlock", async () => {
+      const unlock = actionButton(t("unlock"), "unlock", async () => {
         try { await request("unlock", { account: account.name }); needsPassword.delete(account.name); await refresh(); if (accountStates.every(a => a.unlocked || a.excluded)) { $("account-menu").hidden = true; $("account-details").open = false; } }
-        catch (_) { needsPassword.add(account.name); form.hidden = false; input.focus(); message(`${account.name} needs its master password.`); }
+        catch (_) { needsPassword.add(account.name); form.hidden = false; input.focus(); message(t("needsMasterPassword", account.name)); }
       }, "primary");
-      unlock.title = `Unlock ${account.name} with its configured unlock method`;
-      const key = actionButton("Use password", "key", () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); }, "icon");
-      key.title = "Unlock with a master password";
+      unlock.title = t("unlockWithConfiguredMethod", account.name);
+      const key = actionButton(t("usePassword"), "key", () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); }, "icon");
+      key.title = t("unlockWithMasterPassword");
       const actions = element("div", null, "account-actions");
       // An account with an enrolled fingerprint also offers the scan.
       if (account.fingerprint) {
-        const scan = actionButton("Fingerprint", "fingerprint", () => fingerprintUnlock(account.name), "icon");
-        scan.title = `Unlock ${account.name} with the fingerprint reader`; actions.append(scan);
+        const scan = actionButton(t("fingerprint"), "fingerprint", () => fingerprintUnlock(account.name), "icon");
+        scan.title = t("unlockWithFingerprintReader", account.name); actions.append(scan);
       }
       actions.append(key, unlock);
       row.append(actions, form);
@@ -504,7 +518,7 @@ function renderAccountStates(primary) {
   renderLockedBanner(locked);
   const bulk = $("account-bulk");
   bulk.hidden = details.hidden || locked.length < 2;
-  bulk.replaceChildren(...(locked.length > 1 ? [actionButton(`Unlock all ${locked.length} accounts`, "unlock", () => unlockAccounts(locked), "primary")] : []));
+  bulk.replaceChildren(...(locked.length > 1 ? [actionButton(t("unlockAllAccounts", locked.length), "unlock", () => unlockAccounts(locked), "primary")] : []));
 }
 // Warns above the list that locked accounts' items are missing from it.
 // The warning above the list turns, in place, into an "unlocked" notice when
@@ -538,25 +552,25 @@ function renderLockedBanner(locked) {
   if (unlockedNow.length) {
     bannerHoldUntil = Date.now() + 2500;
     clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { bannerHoldUntil = 0; renderLockedBanner(lockedSeen); }, 2600);
-    showBanner("success", icon("check"), element("span", `${unlockedNow.join(", ")} unlocked`));
+    showBanner("success", icon("check"), element("span", t("accountsUnlockedBanner", unlockedNow.join(", "))));
     return;
   }
   if (Date.now() < bannerHoldUntil) return; // still showing the notice
   if (!locked.length) { hideBanner(); return; }
-  const text = element("span", locked.length === 1 ? `${locked[0]} is locked; its items aren't listed.` : `${locked.join(", ")} are locked; their items aren't listed.`);
-  showBanner("warning", icon("lock"), text, button("Unlock", () => unlockAccounts(locked), "banner-unlock"));
+  const text = element("span", tn("accountsLockedBanner", locked.length, locked.join(", ")));
+  showBanner("warning", icon("lock"), text, button(t("unlock"), () => unlockAccounts(locked), "banner-unlock"));
 }
 // Unlocks each account by its own policy; the ones that need a password
 // are reported (use their Unlock button).
 async function unlockAccounts(names) {
   const failed = [];
   for (const name of names) {
-    message(`Unlocking ${name}…`);
+    noticeQuiet(t("unlockingAccount", name));
     try { await request("unlock", { account: name }); needsPassword.delete(name); } catch (_) { failed.push(name); needsPassword.add(name); }
   }
   await refresh();
   $("account-menu").hidden = !failed.length; // their rows now ask for a password
-  message(failed.length ? `${failed.join(", ")} need${failed.length === 1 ? "s" : ""} a master password: enter it in the account menu.` : "", failed.length > 0);
+  message(failed.length ? tn("needMasterPassword", failed.length, failed.join(", ")) : "", failed.length > 0);
 }
 // Accounts an item could be saved or moved to.
 function fillAccountSelect(select, except = null, preferred = null) {
@@ -569,8 +583,8 @@ async function activeApproval() {
   const requests = await request("pending");
   return requests.find(p => p.tabId === tab?.id)?.id || null;
 }
-async function finishApproval(text) {
-  approvalId = null; message(text);
+async function finishApproval(text, kind = "info") {
+  approvalId = null; message(text, false, null, "", kind);
   // The window opened just for this request (see `approvalWindow`) closes too.
   if (document.documentElement.dataset.surface !== "window" || new URLSearchParams(location.search).has("request")) window.close();
   else await refresh();
@@ -587,7 +601,7 @@ async function refresh(knownStatus = null, skipList = false) {
   clearVault();
   const status = knownStatus || await request("status"); unlocked = status.unlocked; passkeyAssumeVerified = status.passkeyAssumeVerified === true;
   renderAccounts(status.accounts || [], status.primary, preference.popupAccount, status.accountStates || [], status.accountColors);
-  $("state").textContent = unlocked ? (status.merged ? `${status.accountStates.filter(a => a.unlocked).length} of ${status.accountStates.length} accounts unlocked · shared rbw-agent` : "Unlocked · shared rbw-agent") : "Locked";
+  $("state").textContent = unlocked ? (status.merged ? t("accountsUnlockedShared", status.accountStates.filter(a => a.unlocked).length, status.accountStates.length) : t("unlockedShared")) : t("locked");
   if (remoteMode !== (status.remote === true)) {
     remoteMode = status.remote === true;
     if (remoteMode) $("view").value = "vault";
@@ -615,14 +629,14 @@ async function refresh(knownStatus = null, skipList = false) {
   const stale = !unlocked && status.staleAgent;
   $("locked").classList.toggle("is-multi", several && !unlocked && !stale);
   $("locked").classList.toggle("is-stale", Boolean(stale));
-  $("locked").querySelector("h2").textContent = stale ? "Browser host out of date" : "Vault locked";
+  $("locked").querySelector("h2").textContent = stale ? t("hostOutOfDate") : t("vaultLocked");
   $("unlock-title").hidden = Boolean(stale);
   const staleNote = $("locked").querySelector("p");
   const needsRemoteUnlock = status.remote === true && !status.canUnlock;
   staleNote.hidden = !stale && !needsRemoteUnlock;
   // rbw already started a fresh host for this browser; it is still the old
   // one, so the native host manifest points to an old rbw-browser.
-  staleNote.textContent = stale ? `rbw-agent is ${status.staleAgent}, but this browser's rbw host is still ${status.hostVersion}: its native messaging manifest points to an older rbw. Update the manifest (or reinstall rbw-browser), then reopen this window.` : needsRemoteUnlock ? "Unlock this vault on the agent host." : "";
+  staleNote.textContent = stale ? t("staleHostNote", status.staleAgent, status.hostVersion) : needsRemoteUnlock ? t("unlockOnAgentHost") : "";
   if (!unlocked) {
     show("locked"); if (several) $("account-menu").hidden = false;
     // The master password is what the popup is for; leave focus alone only if
@@ -655,15 +669,15 @@ function renderSearch(result) {
   $("folder-list").replaceChildren(...result.folders.map(f => new Option(f)));
   const favorites = $("view").value === "favorites" || ($("view").value === "home" && !$("query").value);
   const sections = [
-    ["suggestions", "Autofill suggestions"], ["card", "Cards"], ["login", "Logins"],
-    ["secure_note", "Secure notes"], ["identity", "Identities"], ["ssh_key", "SSH keys"],
+    ["suggestions", t("autofillSuggestions"), t("autofillSuggestions")], ["card", t("cards"), t("favoriteCards")], ["login", t("logins"), t("favoriteLogins")],
+    ["secure_note", t("secureNotes"), t("favoriteSecureNotes")], ["identity", t("identities"), t("favoriteIdentities")], ["ssh_key", t("sshKeys"), t("favoriteSshKeys")],
   ];
   const groups = new Map(sections.map(([key]) => [key, []]));
   for (const item of result.items) (groups.get(item.matched ? "suggestions" : item.type) || groups.get("login")).push(item);
   faviconObserver.disconnect(); $("items").replaceChildren();
-  for (const [key, title] of sections) {
+  for (const [key, title, favoriteTitle] of sections) {
     const items = groups.get(key); if (!items.length) continue;
-    const heading = favorites && key !== "suggestions" ? `Favorite ${key === "ssh_key" ? "SSH keys" : title.toLowerCase()}` : title;
+    const heading = favorites ? favoriteTitle : title;
     $("items").append(element("h3", `${heading} · ${items.length}`));
     for (const item of items) $("items").append(itemRow(item));
   }
@@ -671,13 +685,13 @@ function renderSearch(result) {
     const empty = element("div", null, "empty");
     // Favorites + suggestions is empty for an account without favorites: offer the rest.
     if ($("view").value === "home" && !$("query").value) {
-      const all = element("button", "Show all items"); all.type = "button";
+      const all = element("button", t("showAllItems")); all.type = "button";
       all.onclick = () => { $("view").value = "vault"; syncChips(); remember(); attempt(search); };
-      empty.append(element("p", "No favorites or suggestions."), all);
-    } else empty.append(element("p", "No items found."));
+      empty.append(element("p", t("noFavorites")), all);
+    } else empty.append(element("p", t("noItems")));
     $("items").append(empty);
   }
-  $("count").textContent = result.total > result.limit ? `${result.limit} of ${result.total} items. Narrow your search to see more.` : `${result.total} ${result.total === 1 ? "item" : "items"}`;
+  $("count").textContent = result.total > result.limit ? t("itemsOfTotal", result.limit, result.total) : tn("itemCount", result.total);
 
 }
 const faviconObserver = new IntersectionObserver(entries => {
@@ -700,7 +714,7 @@ function updateItemSelection() {
   if (selectionWorking) return;
   $("selection-bar").style.setProperty("--selection-top", `${document.querySelector("#vault .search-row").offsetHeight}px`);
   $("selection-bar").hidden = selectedItems.size === 0;
-  $("selection-count").textContent = `${selectedItems.size} selected`;
+  $("selection-count").textContent = t("selectedCount", selectedItems.size);
   if (!selectedItems.size) $("selection-menu").open = false;
   for (const row of $("items").querySelectorAll("article[data-selection-key]")) {
     const selected = selectedItems.has(row.dataset.selectionKey);
@@ -708,7 +722,7 @@ function updateItemSelection() {
     // The row opens the item, so it is no toggle: the state is part of its name.
     const main = row.querySelector(".item-main");
     let state = main?.querySelector(".sr-only.item-selected-state");
-    if (main && selected && !state) { state = element("span", ", selected", "sr-only item-selected-state"); main.append(state); }
+    if (main && selected && !state) { state = element("span", t("selectedState"), "sr-only item-selected-state"); main.append(state); }
     else if (state && !selected) state.remove();
   }
 }
@@ -717,12 +731,12 @@ $("selection-clear").onclick = clearItemSelection;
 $("selection-trash").onclick = () => attempt(async () => {
   const items = [...selectedItems.values()]; if (!items.length || selectionWorking) return;
   $("selection-menu").open = false;
-  if (!await confirmDialog({ title: `Move ${items.length} ${items.length === 1 ? "item" : "items"} to trash?`, text: "You can restore them from the Trash view.", confirm: "Move to trash", danger: true })) return;
+  if (!await confirmDialog({ title: tn("moveItemsToTrashTitle", items.length), text: t("restoreFromTrashView"), confirm: t("moveToTrash"), danger: true })) return;
   const moved = [], failed = [], bar = $("selection-bar");
   bar.style.setProperty("--selection-top", `${document.querySelector("#vault .search-row").offsetHeight}px`);
   selectionWorking = true; bar.classList.add("is-working"); bar.setAttribute("aria-busy", "true");
   $("selection-clear").hidden = true; $("selection-menu").hidden = true; $("selection-progress-icon").hidden = false;
-  const progress = done => { $("selection-count").textContent = `Moving ${done} of ${items.length} to trash…`; bar.style.setProperty("--selection-progress", `${done / items.length * 100}%`); };
+  const progress = done => { $("selection-count").textContent = t("movingProgress", done, items.length); bar.style.setProperty("--selection-progress", `${done / items.length * 100}%`); };
   progress(0);
   try {
     for (const item of items) {
@@ -738,19 +752,19 @@ $("selection-trash").onclick = () => attempt(async () => {
     $("selection-clear").hidden = false; $("selection-menu").hidden = false; $("selection-progress-icon").hidden = true;
   }
   await search();
-  const undo = moved.length ? { label: "Undo", run: async () => {
+  const undo = moved.length ? { label: t("undo"), run: async () => {
     let restored = 0; const restoreFailed = [];
     for (const item of moved) {
-      message(`Restoring ${restored + restoreFailed.length} of ${moved.length}…`);
+      noticeQuiet(t("restoringProgress", restored + restoreFailed.length, moved.length));
       try { await request("mutate", { item: item.id, account: item.account || null, mutation: "restore" }); restored++; }
       catch (_) { restoreFailed.push(item.name); }
     }
     await search();
-    if (restoreFailed.length) message(`Restored ${restored} of ${moved.length} items. Could not restore: ${restoreFailed.join(", ")}.`, true);
-    else message(`Restored ${restored} ${restored === 1 ? "item" : "items"} from trash.`);
+    if (restoreFailed.length) message(t("restoredPartial", restored, moved.length, restoreFailed.join(", ")), true);
+    else noticeOk(tn("restoredFromTrashCount", restored));
   } } : null;
-  if (failed.length) message(`Moved ${moved.length} of ${items.length} items to trash. Could not move: ${failed.join(", ")}.`, true, undo);
-  else message(`Moved ${moved.length} ${moved.length === 1 ? "item" : "items"} to trash.`, false, undo);
+  if (failed.length) message(t("movedPartial", moved.length, items.length, failed.join(", ")), true, undo);
+  else noticeOk(tn("movedToTrashCount", moved.length), undo);
 });
 function itemRow(item, from) {
   const row = element("article"); const image = element("span", null, "item-icon");
@@ -765,14 +779,14 @@ function itemRow(item, from) {
   const account = item.account || $("account").value;
   if (account && accountNames.length > 1 && account !== primaryAccount) {
     const emblem = element("span", account.slice(0, 2).toUpperCase(), "account-emblem"); const color = colorOf(account);
-    emblem.style.setProperty("--account-color", color); emblem.style.setProperty("--emblem-text", accountTextColor(color)); emblem.title = account; emblem.setAttribute("aria-label", `Account ${account}`);
+    emblem.style.setProperty("--account-color", color); emblem.style.setProperty("--emblem-text", accountTextColor(color)); emblem.title = account; emblem.setAttribute("aria-label", t("accountLabel", account));
     lead.append(emblem);
   }
   row.append(lead);
   if (preference.favicons && item.iconOrigin) { image.dataset.origin = item.iconOrigin; faviconObserver.observe(image); }
   const main = button("", async () => { if (from === "health") healthScroll = document.querySelector("main").scrollTop; await openDetail(item.id, item.deleted, from); }, "item-main");
   if (!from && !item.deleted && !item.remote) {
-    main.title = "Shift-click to select multiple items";
+    main.title = t("shiftClickToSelect");
     const key = selectionKey(item); row.dataset.selectionKey = key;
     const selectionItem = { id: item.id, name: item.name, account: item.account || $("account").value || null };
     row.addEventListener("click", event => {
@@ -794,9 +808,9 @@ function itemRow(item, from) {
   if (item.favorite) { const star = icon("star"); star.classList.add("favorite-icon"); title.append(star); }
   title.append(highlighted("strong", item.name, item.nameRanges));
   // Master password re-prompt: viewing or filling this item asks for the master password.
-  if (item.protected) { const badge = element("span", null, "protected-icon"); badge.title = "Asks for the master password"; const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", ", asks for the master password", "sr-only")); title.append(badge); }
+  if (item.protected) { const badge = element("span", null, "protected-icon"); badge.title = t("asksForMasterPassword"); const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", t("asksForMasterPasswordSr"), "sr-only")); title.append(badge); }
   // Archived and trashed items can show up beside live ones (search, the trash view).
-  const status = item.deleted ? ["Trash", "trash"] : item.archived ? ["Archived", "archive"] : null;
+  const status = item.deleted ? [t("trash"), "trash"] : item.archived ? [t("archivedStatus"), "archive"] : null;
   if (status) {
     const badge = element("span", null, "item-status"); badge.dataset.status = status[1]; badge.append(icon(status[1]), status[0]);
     title.append(badge); row.classList.add("is-inactive");
@@ -810,16 +824,16 @@ function itemRow(item, from) {
   }
   row.append(main);
   const autofillExcluded = Array.isArray(preference.autofillExcludedItems) && preference.autofillExcludedItems.includes(item.id);
-  if (autofillExcluded) title.append(element("small", "Autofill off", "item-autofill-disabled"));
+  if (autofillExcluded) title.append(element("small", t("autofillOff"), "item-autofill-disabled"));
   const actions = element("div", null, "item-actions");
   if (item.deleted) actions.append(
-    actionButton("Restore", "undo", async () => { await restoreItem(item.id); await search(); }),
-    actionButton("Delete permanently", "trash", async () => { if (await purgeItem(item.id, item.name)) await search(); }, "danger"));
+    actionButton(t("restore"), "undo", async () => { await restoreItem(item.id); await search(); }),
+    actionButton(t("deletePermanently"), "trash", async () => { if (await purgeItem(item.id, item.name)) await search(); }, "danger"));
   else {
-    if (!autofillExcluded && (item.matched || ["card", "identity"].includes(item.type))) { const fill = actionButton("Fill", "fill", async () => { try { await request("fill", { item: item.id, type: item.type }); flashCopied(fill, "", "ok"); } catch (_) { flashCopied(fill, "", "error"); } }); fill.title = "Fill"; fill.classList.add("item-fill"); fill.setAttribute("aria-label", `Fill ${item.name}`); actions.append(fill); }
+    if (!autofillExcluded && (item.matched || ["card", "identity"].includes(item.type))) { const fill = actionButton(t("fill"), "fill", async () => { try { await request("fill", { item: item.id, type: item.type }); flashCopied(fill, "", "ok"); } catch (_) { flashCopied(fill, "", "error"); } }); fill.title = t("fill"); fill.classList.add("item-fill"); fill.setAttribute("aria-label", t("fillItem", item.name)); actions.append(fill); }
     const field = item.type === "login" ? "password" : item.type === "card" ? "number" : item.type === "identity" ? "email" : item.type === "ssh_key" ? "public_key" : "notes";
-    const copy = actionButton("Copy", "copy", () => copyField(item.id, field, true, copy)); copy.title = "Copy"; copy.setAttribute("aria-label", `Copy ${field}`); actions.append(copy);
-    const menu = element("details", null, "menu"); const summary = element("summary"); summary.append(icon("more")); summary.setAttribute("aria-label", `Actions for ${item.name}`); menu.append(summary);
+    const copy = actionButton(t("copy"), "copy", () => copyField(item.id, field, true, copy)); copy.title = t("copy"); copy.setAttribute("aria-label", t("copyValueLabel", copyNames[field] || t("fieldGeneric"))); actions.append(copy);
+    const menu = element("details", null, "menu"); const summary = element("summary"); summary.append(icon("more")); summary.setAttribute("aria-label", t("actionsFor", item.name)); menu.append(summary);
     const entries = element("div");
     menu.addEventListener("toggle", () => {
       if (menu.open) {
@@ -844,35 +858,35 @@ function itemRow(item, from) {
     });
     // Fill the active page from here; "and save" also adds the page's URL to the login.
     if (!autofillExcluded && ["login", "card", "identity"].includes(item.type)) {
-      entries.append(actionButton("Autofill", "fill", () => autofillItem(item.id, item.type)));
-      if (item.type === "login" && !item.remote) entries.append(actionButton("Autofill and save", "plus", async () => { if (await autofillAndSave(item.id)) await search(); }));
+      entries.append(actionButton(t("autofill"), "fill", () => autofillItem(item.id, item.type)));
+      if (item.type === "login" && !item.remote) entries.append(actionButton(t("autofillAndSave"), "plus", async () => { if (await autofillAndSave(item.id)) await search(); }));
     }
-    entries.append(actionButton("View item", "note", () => openDetail(item.id)));
+    entries.append(actionButton(t("viewItem"), "note", () => openDetail(item.id)));
     if (!item.remote) {
-      entries.append(actionButton("Edit", "edit", async () => { await openDetail(item.id); editItem(); }));
-      entries.append(actionButton("Duplicate", "copy", () => duplicateItem(item.id)));
+      entries.append(actionButton(t("edit"), "edit", async () => { await openDetail(item.id); editItem(); }));
+      entries.append(actionButton(t("duplicate"), "copy", () => duplicateItem(item.id)));
     }
     if (item.type === "login") {
       entries.append(
-        actionButton("Copy username", "identity", () => copyField(item.id, "username")),
-        actionButton("Copy password", "key", () => copyField(item.id, "password")),
-        actionButton("Copy TOTP", "generator", () => copyField(item.id, "totp"))
+        actionButton(t("copyUsername"), "identity", () => copyField(item.id, "username")),
+        actionButton(t("copyPassword"), "key", () => copyField(item.id, "password")),
+        actionButton(t("copyTotp"), "generator", () => copyField(item.id, "totp"))
       );
     }
-    if (!item.remote) entries.append(actionButton(item.favorite ? "Remove favorite" : "Favorite", "star", async () => { await mutateItem(item.id, "favorite", item.favorite); await search(); }),
-      actionButton(item.archived ? "Unarchive" : "Archive", "archive", async () => { await mutateItem(item.id, "archive", item.archived, row); await search(); }),
-      actionButton("Move to trash", "trash", async () => { if (!await confirmDialog({ title: `Move “${item.name}” to trash?`, text: "You can restore it from the Trash view.", confirm: "Move to trash", danger: true })) return; await mutateItem(item.id, "delete", false, row); await search(); }, "danger"));
+    if (!item.remote) entries.append(actionButton(item.favorite ? t("removeFavorite") : t("favorite"), "star", async () => { await mutateItem(item.id, "favorite", item.favorite); await search(); }),
+      actionButton(item.archived ? t("unarchive") : t("archive"), "archive", async () => { await mutateItem(item.id, "archive", item.archived, row); await search(); }),
+      actionButton(t("moveToTrash"), "trash", async () => { if (!await confirmDialog({ title: t("moveItemToTrashTitle", item.name), text: t("restoreItemFromTrashView"), confirm: t("moveToTrash"), danger: true })) return; await mutateItem(item.id, "delete", false, row); await search(); }, "danger"));
     menu.append(entries); actions.append(menu);
   }
   row.append(actions); return row;
 }
 if (typeof window !== "undefined") window.itemRow = itemRow;
-const copyNames = { password: "password", username: "username", totp: "TOTP", number: "card number", email: "email", public_key: "public key", notes: "notes" };
+const copyNames = { password: t("fieldPassword"), username: t("fieldUsername"), totp: "TOTP", number: t("fieldCardNumber"), email: t("fieldEmail"), public_key: t("fieldPublicKey"), notes: t("fieldNotes") };
 // A copy button confirms in place (feedback.js); a toast is only used where
 // there is no button to change, like the row's menu.
 function flashCopied(trigger, text, kind = "ok") {
   const speed = { slow: 1.6, fast: 0.65 }[preference.animationSpeed] || 1;
-  if (!stampResult(trigger, { kind, motion: bannerAnimated(), speed })) message(text);
+  if (!stampResult(trigger, { kind, motion: bannerAnimated(), speed })) noticeOk(text);
 }
 async function copyValue(item, field) {
   const result = await request("copy", { item, field });
@@ -881,20 +895,20 @@ async function copyValue(item, field) {
 async function copyField(item, field, allowFallback = false, trigger = null) {
   try {
     await copyValue(item, field);
-    flashCopied(trigger, `Copied ${copyNames[field] || "field"}`);
+    flashCopied(trigger, t("copiedValue", copyNames[field] || t("fieldGeneric")));
   } catch (err) {
     if (!allowFallback) throw err;
     if (field === "notes") {
       try {
         await copyValue(item, "custom/0");
-        flashCopied(trigger, "Copied field");
+        flashCopied(trigger, t("copiedValue", t("fieldGeneric")));
         return;
       } catch (_) {}
     } else if (field === "password") {
       for (const alt of ["totp", "username", "custom/0"]) {
         try {
           await copyValue(item, alt);
-          flashCopied(trigger, `Copied ${copyNames[alt] || "field"}`);
+          flashCopied(trigger, t("copiedValue", copyNames[alt] || t("fieldGeneric")));
           return;
         } catch (_) {}
       }
@@ -919,7 +933,7 @@ function webUrl(value) {
 }
 function uriIcon(uri, row, stillCurrent) {
   if (/^androidapp:/i.test(uri)) {
-    const badge = element("span", null, "uri-icon uri-icon-android"); badge.title = "Android app";
+    const badge = element("span", null, "uri-icon uri-icon-android"); badge.title = t("androidApp");
     badge.append(icon("android")); row.prepend(badge); return;
   }
   const url = webUrl(uri);
@@ -949,15 +963,15 @@ function detailField(label, value, item, field, hidden = false, isUrl = false) {
   const actions = element("div", null, "field-actions");
   if (hidden) {
     let revealed = false;
-    const showBtn = actionButton("Show", "eye", () => {
+    const showBtn = actionButton(t("show"), "eye", () => {
       revealed = !revealed;
       if (revealed) {
-        showBtn.replaceChildren(icon("eye-off")); showBtn.title = "Hide"; showBtn.setAttribute("aria-label", "Hide");
+        showBtn.replaceChildren(icon("eye-off")); showBtn.title = t("hide"); showBtn.setAttribute("aria-label", t("hide"));
         if (input) input.hidden = true;
         if (!textDisplay) { textDisplay = textBlock(value); row.prepend(textDisplay); }
         else textDisplay.hidden = false;
       } else {
-        showBtn.replaceChildren(icon("eye")); showBtn.title = "Show"; showBtn.setAttribute("aria-label", "Show");
+        showBtn.replaceChildren(icon("eye")); showBtn.title = t("show"); showBtn.setAttribute("aria-label", t("show"));
         if (textDisplay) textDisplay.hidden = true;
         if (input) input.hidden = false;
       }
@@ -966,17 +980,17 @@ function detailField(label, value, item, field, hidden = false, isUrl = false) {
   }
   const visitUrl = isUrl ? webUrl(value) : null;
   if (visitUrl) {
-    const visitBtn = actionButton("Visit website", "popout", () => { api.tabs.create({ url: visitUrl.href }); }, "icon");
+    const visitBtn = actionButton(t("visitWebsite"), "popout", () => { api.tabs.create({ url: visitUrl.href }); }, "icon");
     actions.append(visitBtn);
   }
   if (field) {
-    const copyBtn = actionButton("Copy", "copy", () => copyField(item, field, false, copyBtn), "icon");
+    const copyBtn = actionButton(t("copy"), "copy", () => copyField(item, field, false, copyBtn), "icon");
     actions.append(copyBtn);
   }
   row.append(actions); section.append(row); return section;
 }
 function noteField(text, item) {
-  const section = element("section", null, "field note-field"); const toolbar = element("div", null, "note-toolbar"); toolbar.append(element("strong", "Notes"));
+  const section = element("section", null, "field note-field"); const toolbar = element("div", null, "note-toolbar"); toolbar.append(element("strong", t("notes")));
   const content = element("div", null, "markdown"); let raw = false;
   const render = () => {
     if (raw) { content.replaceChildren(element("pre", text)); return; }
@@ -990,18 +1004,18 @@ function noteField(text, item) {
     }
     content.replaceChildren(fragment);
   };
-  const toggle = actionButton("Plain text", "note", async () => { raw = !raw; toggle.replaceChildren(icon("note"), element("span", raw ? "Markdown" : "Plain text")); render(); });
-  const copyNotes = actionButton("Copy", "copy", () => copyField(item, "notes", false, copyNotes)); toolbar.append(toggle, copyNotes); section.append(toolbar, content); render(); return section;
+  const toggle = actionButton(t("plainText"), "note", async () => { raw = !raw; toggle.replaceChildren(icon("note"), element("span", raw ? t("markdown") : t("plainText"))); render(); });
+  const copyNotes = actionButton(t("copy"), "copy", () => copyField(item, "notes", false, copyNotes)); toolbar.append(toggle, copyNotes); section.append(toolbar, content); render(); return section;
 }
 function totpField(item) {
   const section = element("div", null, "field totp-field"); section.append(element("span", "TOTP"));
   const row = element("div", null, "field-value"); const code = element("div", "••• •••", "totp-code");
   const actions = element("div", null, "field-actions");
-  const copy = actionButton("Copy TOTP", "copy", () => copyField(item, "totp", false, copy), "icon"); copy.disabled = true;
+  const copy = actionButton(t("copyTotp"), "copy", () => copyField(item, "totp", false, copy), "icon"); copy.disabled = true;
   actions.append(copy); row.append(code, actions);
-  const countdown = element("small", "Generating code…", "hint");
+  const countdown = element("small", t("generatingCode"), "hint");
   // A continuously shrinking bar, like the inline dialogs' auto-close progress.
-  const progress = element("div", null, "totp-progress"); progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", "TOTP validity");
+  const progress = element("div", null, "totp-progress"); progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", t("totpValidity"));
   const fill = element("span", null, "totp-progress-fill"); progress.append(fill);
   section.append(row, countdown, progress);
   let state;
@@ -1018,12 +1032,12 @@ function totpField(item) {
         copy.disabled = false;
       }
       const left = Math.max(0, state.expiresAt - Date.now() / 1000), remaining = Math.ceil(left);
-      countdown.textContent = `${remaining}s remaining`;
+      countdown.textContent = t("secondsRemaining", remaining);
       progress.setAttribute("aria-valuemax", String(state.period)); progress.setAttribute("aria-valuenow", String(remaining));
       fill.style.transform = `scaleX(${Math.min(1, left / state.period)})`; progress.classList.toggle("is-expiring", remaining <= 5);
     } catch (_) {
       if (!current()) return;
-      state = null; code.textContent = "Unavailable"; copy.disabled = true; countdown.textContent = "Could not generate the TOTP.";
+      state = null; code.textContent = t("unavailable"); copy.disabled = true; countdown.textContent = t("couldNotGenerateTotp");
     }
     if (current()) totpTimer = setTimeout(tick, state ? 250 : 3000);
   };
@@ -1031,28 +1045,28 @@ function totpField(item) {
   totpTimer = setTimeout(tick, 0); return section;
 }
 function revealButton(input) {
-  const toggle = actionButton("Show", "eye", () => {
+  const toggle = actionButton(t("show"), "eye", () => {
     const area = input.tagName === "TEXTAREA", reveal = area ? input.classList.contains("is-masked") : input.type === "password";
     if (area) input.classList.toggle("is-masked", !reveal); else input.type = reveal ? "text" : "password";
     toggle.replaceChildren(icon(reveal ? "eye-off" : "eye"));
-    toggle.title = reveal ? "Hide" : "Show"; toggle.setAttribute("aria-label", toggle.title); toggle.setAttribute("aria-pressed", String(reveal));
+    toggle.title = reveal ? t("hide") : t("show"); toggle.setAttribute("aria-label", toggle.title); toggle.setAttribute("aria-pressed", String(reveal));
   }, "icon reveal-secret"); toggle.setAttribute("aria-controls", input.id); toggle.setAttribute("aria-pressed", "false"); return toggle;
 }
 // Archive, favorite and trash changes: say what happened, offer Undo where it
 // hides the item, and slide the row out of the list when it leaves the view.
 const MUTATION_NOTICES = {
-  favorite: wasSet => wasSet ? "Removed from favorites." : "Added to favorites.",
-  archive: wasSet => wasSet ? "Unarchived." : "Archived.",
-  delete: () => "Moved to trash."
+  favorite: wasSet => wasSet ? t("removedFromFavorites") : t("addedToFavorites"),
+  archive: wasSet => wasSet ? t("unarchived") : t("archived"),
+  delete: () => t("movedToTrash")
 };
 async function mutateItem(item, mutation, wasSet, row = null) {
   await request("mutate", { item, mutation });
-  const undo = mutation === "favorite" ? null : { label: "Undo", run: async () => {
+  const undo = mutation === "favorite" ? null : { label: t("undo"), run: async () => {
     await request("mutate", { item, mutation: mutation === "delete" ? "restore" : mutation });
-    message(mutation === "delete" ? "Restored from the trash." : wasSet ? "Archived." : "Unarchived.");
+    noticeOk(mutation === "delete" ? t("restoredFromTrash") : wasSet ? t("archived") : t("unarchived"));
     await refresh();
   } };
-  message(MUTATION_NOTICES[mutation](wasSet), false, undo);
+  noticeOk(MUTATION_NOTICES[mutation](wasSet), undo);
   // Rows leave the list when the change takes the item out of the current view.
   const view = $("view").value;
   const leaves = mutation === "delete" ? view !== "vault"
@@ -1064,11 +1078,11 @@ async function mutateItem(item, mutation, wasSet, row = null) {
 }
 // Trash actions: restore, or delete for good after confirming.
 async function restoreItem(item) {
-  await request("mutate", { item, mutation: "restore" }); message("Restored from the trash.");
+  await request("mutate", { item, mutation: "restore" }); noticeOk(t("restoredFromTrash"));
 }
 async function purgeItem(item, name) {
-  if (!await confirmDialog({ title: `Delete “${name}” permanently?`, text: "This cannot be undone.", confirm: "Delete permanently", danger: true })) return false;
-  await request("mutate", { item, mutation: "purge" }); message("Deleted permanently."); return true;
+  if (!await confirmDialog({ title: t("deleteItemPermanentlyTitle", name), text: t("cannotBeUndone"), confirm: t("deletePermanently"), danger: true })) return false;
+  await request("mutate", { item, mutation: "purge" }); noticeOk(t("deletedPermanently")); return true;
 }
 // `trashed` opens an item from the trash: read-only, without copy actions
 // (the native host only serves those for items outside the trash).
@@ -1088,25 +1102,25 @@ async function openDetail(item, trashed = false, from) {
   const data = detail.cipher.data;
   const title = element("h2", null, "detail-title");
   title.append(element("span", detail.cipher.name));
-  if (detail.protected) { const badge = element("span", null, "protected-icon"); badge.title = "Asks for the master password"; const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", ", asks for the master password", "sr-only")); title.append(badge); }
+  if (detail.protected) { const badge = element("span", null, "protected-icon"); badge.title = t("asksForMasterPassword"); const lock = icon("lock"); lock.setAttribute("aria-hidden", "true"); badge.append(lock, element("span", t("asksForMasterPasswordSr"), "sr-only")); title.append(badge); }
   let trashBanner = null;
   if (trashed) {
     const banner = element("div", null, "trash-banner");
-    const text = element("p"); text.append(icon("trash"), element("span", "This item is in the trash."));
+    const text = element("p"); text.append(icon("trash"), element("span", t("itemInTrash")));
     const actions = element("div", null, "trash-banner-actions");
     actions.append(
-      actionButton("Restore", "undo", async () => { await restoreItem(item); await openDetail(item); }, ""),
-      actionButton("Delete permanently", "trash", async () => { if (await purgeItem(item, detail.cipher.name)) { show("vault"); await search(); } }, "danger"));
+      actionButton(t("restore"), "undo", async () => { await restoreItem(item); await openDetail(item); }, ""),
+      actionButton(t("deletePermanently"), "trash", async () => { if (await purgeItem(item, detail.cipher.name)) { show("vault"); await search(); } }, "danger"));
     banner.append(text, actions); trashBanner = banner;
   }
   const firstUri = (data.uris || []).map(uri => webUrl(uri.uri)).find(Boolean);
   content.replaceChildren(title, ...(trashBanner ? [trashBanner] : []));
   // Where the item lives: folder, account (with several) and collections.
   const collectionNames = (detail.collection_options || []).filter(c => detail.collection_ids?.includes(c.id)).map(c => c.name);
-  const meta = [["folder", "Folder", detail.cipher.folder], ["vault", "Account", accountNames.length > 1 ? detail.account : null], ["collections", collectionNames.length === 1 ? "Collection" : "Collections", collectionNames.join(", ")]].filter(([, , value]) => value);
+  const meta = [["folder", t("folderFilter"), detail.cipher.folder], ["vault", t("accountFilter"), accountNames.length > 1 ? detail.account : null], ["collections", collectionNames.length === 1 ? t("collectionFilter") : t("collectionsLabel"), collectionNames.join(", ")]].filter(([, , value]) => value);
   if (meta.length) {
     const row = element("div", null, "detail-meta");
-    for (const [name, label, value] of meta) { const chip = element("span", null, "meta-chip"); if (label === "Account") chip.style.setProperty("--account-color", colorOf(value)); chip.title = `${label}: ${value}`; chip.append(icon(name), element("small", label), element("strong", value)); row.append(chip); }
+    for (const [name, label, value] of meta) { const chip = element("span", null, "meta-chip"); if (name === "vault") chip.style.setProperty("--account-color", colorOf(value)); chip.title = `${label}: ${value}`; chip.append(icon(name), element("small", label), element("strong", value)); row.append(chip); }
     content.append(row);
   }
   if (preference.favicons && firstUri) {
@@ -1126,14 +1140,14 @@ async function openDetail(item, trashed = false, from) {
       : entries;
   for (const [field, value] of orderedEntries) {
     if (["type", "uris", "fido2_credentials", "totp"].includes(field) || value == null || value === "") continue;
-    const label = data.type === "card" ? cardFieldLabels[field] || pretty(field) : field === "totp" ? "TOTP" : pretty(field);
+    const label = fieldLabel(data.type, field);
     content.append(detailField(label, String(value), item, copyable(field), secret(field)));
   }
   if (data.totp && !trashed) content.append(totpField(item));
   if (data.uris?.length) {
-    content.append(element("h3", "URIs"));
+    content.append(element("h3", t("uris")));
     for (const uri of data.uris) {
-      const field = detailField(uri.match_type in uriMatchNames ? `URI · ${uriMatchNames[uri.match_type]}` : "URI", uri.uri, item, null, false, true);
+      const field = detailField(uri.match_type in uriMatchNames ? t("uriWithMatch", uriMatchNames[uri.match_type]) : "URI", uri.uri, item, null, false, true);
       if (preference.favicons) uriIcon(uri.uri, field.querySelector(".field-value"), () => current === epoch && currentItem === item);
       content.append(field);
     }
@@ -1149,53 +1163,53 @@ async function openDetail(item, trashed = false, from) {
     : customFields;
   for (const [i, field] of orderedCustomFields.entries()) {
     const sourceIndex = data.type === "card" ? field.originalIndex : i;
-    if (field.type === "linked") { content.append(detailField(field.name || "Custom field", field.linked ? `Linked to ${pretty(field.linked)}` : "Linked to the login's username or password", item, null)); continue; }
-    content.append(detailField(field.name || "Custom field", field.value || "", item, copyable(`custom/${sourceIndex}`), field.type === "hidden"));
+    if (field.type === "linked") { content.append(detailField(field.name || t("customField"), field.linked ? t("linkedTo", fieldLabel("login", field.linked)) : t("linkedToLogin"), item, null)); continue; }
+    content.append(detailField(field.name || t("customField"), field.value || "", item, copyable(`custom/${sourceIndex}`), field.type === "hidden"));
   }
   if (detail.attachments?.length) {
-    content.append(element("h3", `Attachments · ${detail.attachments.length}`));
+    content.append(element("h3", t("attachmentsCount", detail.attachments.length)));
     for (const attachment of detail.attachments) {
       const row = element("div", null, "field attachment-row");
       const label = element("div", null, "attachment-info");
-      label.append(icon("note"), element("strong", attachment.file_name || "Attachment"), element("small", attachment.size_name || (attachment.size ? `${attachment.size} bytes` : "")));
+      label.append(icon("note"), element("strong", attachment.file_name || t("attachment")), element("small", attachment.size_name || (attachment.size ? t("bytes", attachment.size) : "")));
       row.append(label);
-      if (!trashed) row.append(actionButton("Download", "download", async () => { const result = await request("attachment_download", { item, attachment: attachment.id }); message(`Saved to ${result.path}`); }, "icon"));
+      if (!trashed) row.append(actionButton(t("download"), "download", async () => { const result = await request("attachment_download", { item, attachment: attachment.id }); noticeOk(t("savedTo", result.path)); }, "icon"));
       content.append(row);
     }
   }
-  if (detail.passkeys.length) content.append(element("h3", detail.passkeys.length === 1 ? "Passkey" : `Passkeys · ${detail.passkeys.length}`));
+  if (detail.passkeys.length) content.append(element("h3", detail.passkeys.length === 1 ? t("passkey") : t("passkeysCount", detail.passkeys.length)));
   for (const passkey of detail.passkeys) content.append(passkeyCard(passkey, () => current === epoch && currentItem === item));
-  if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", `Password history · ${detail.history.length}`), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(formatDate(entry.last_used_date), entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
+  if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", t("passwordHistoryCount", detail.history.length)), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(formatDate(entry.last_used_date), entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
   if (detail.revision) {
     const updated = element("p", null, "detail-updated"); updated.title = formatDate(detail.revision);
-    updated.append(icon("clock"), element("span", `Last updated ${relativeAge(detail.revision)}`));
+    updated.append(icon("clock"), element("span", t("lastUpdated", relativeAge(detail.revision))));
     content.append(updated);
   }
-  $("header-favorite-label").textContent = detail.favorite ? "Unfavorite" : "Favorite";
+  $("header-favorite-label").textContent = detail.favorite ? t("unfavorite") : t("favorite");
   $("header-favorite").classList.toggle("is-favorite", detail.favorite);
-  $("header-archive-label").textContent = detail.archived ? "Unarchive" : "Archive";
+  $("header-archive-label").textContent = detail.archived ? t("unarchive") : t("archive");
 }
 // Dates from the vault are ISO timestamps; show them in the user's locale.
 function formatDate(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(i18nLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 function relativeAge(value) {
   const date = new Date(value), seconds = (date.getTime() - Date.now()) / 1000;
   if (Number.isNaN(seconds)) return String(value);
   const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
   const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) || [];
-  if (!unit) return "just now";
-  return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / size), unit);
+  if (!unit) return t("justNow");
+  return new Intl.RelativeTimeFormat(i18nLocale(), { numeric: "auto" }).format(Math.round(seconds / size), unit);
 }
 function passkeyCard(passkey, stillCurrent) {
   const card = element("div", null, "field passkey-card");
   const emblem = element("div", null, "passkey-card-icon"); emblem.append(icon("key"));
   const text = element("div", null, "passkey-card-text");
-  text.append(element("strong", passkey.rp || "Unknown site"));
+  text.append(element("strong", passkey.rp || t("unknownSite")));
   if (passkey.user) text.append(element("span", passkey.user));
-  const created = element("small", passkey.created ? `Created ${formatDate(passkey.created)}` : "Creation date unknown");
-  if (passkey.created) created.title = `Created ${relativeAge(passkey.created)}`;
+  const created = element("small", passkey.created ? t("createdOn", formatDate(passkey.created)) : t("creationDateUnknown"));
+  if (passkey.created) created.title = t("createdOn", relativeAge(passkey.created));
   text.append(created);
   card.append(emblem, text);
   if (preference.favicons && passkey.rp) {
@@ -1209,7 +1223,7 @@ function passkeyCard(passkey, stillCurrent) {
 }
 let attachmentBusy = false;
 async function attachmentOperation(item, operation) {
-  if (attachmentBusy) throw new Error("Wait for the current attachment operation to finish.");
+  if (attachmentBusy) throw new Error(t("waitForAttachment"));
   attachmentBusy = true; $("header-save-edit").disabled = true;
   try {
     await operation();
@@ -1222,23 +1236,23 @@ async function attachmentOperation(item, operation) {
       if (editRevision === currentDetail.revision) editRevision = fresh.revision;
       currentDetail = fresh;
     }
-    else message("This item changed elsewhere. Reload it before saving your edits.", true);
+    else message(t("itemChangedElsewhere"), true);
     renderAttachments(fresh, item);
   } finally { attachmentBusy = false; $("header-save-edit").disabled = false; }
 }
 function renderAttachments(detail, item) {
-  const content = $("edit-attachments"); content.replaceChildren(element("h3", "Attachments"));
-  if (!item) { content.append(element("p", "Save this item before adding attachments.", "hint")); return; }
-  content.append(element("p", "Attachment changes are saved immediately.", "hint"));
+  const content = $("edit-attachments"); content.replaceChildren(element("h3", t("attachments")));
+  if (!item) { content.append(element("p", t("saveBeforeAttachments"), "hint")); return; }
+  content.append(element("p", t("attachmentChangesImmediate"), "hint"));
   for (const attachment of detail.attachments || []) {
-    const row = element("div", null, "field"); row.append(element("p", `${attachment.file_name || "Attachment"} · ${attachment.size_name || attachment.size || ""}`));
+    const row = element("div", null, "field"); row.append(element("p", `${attachment.file_name || t("attachment")} · ${attachment.size_name || attachment.size || ""}`));
     const actions = element("div", null, "actions");
-    actions.append(actionButton("Download", "download", async () => { const result = await request("attachment_download", { item, attachment: attachment.id }); message(`Saved to ${result.path}`); }), actionButton("Delete", "trash", async () => {
-      if (!await confirmDialog({ title: "Delete this attachment?", text: `${attachment.file_name || "The attachment"} is removed permanently.`, confirm: "Delete", danger: true })) return;
+    actions.append(actionButton(t("download"), "download", async () => { const result = await request("attachment_download", { item, attachment: attachment.id }); noticeOk(t("savedTo", result.path)); }), actionButton(t("delete"), "trash", async () => {
+      if (!await confirmDialog({ title: t("deleteAttachmentTitle"), text: t("attachmentRemovedPermanently", attachment.file_name || t("theAttachment")), confirm: t("delete"), danger: true })) return;
       await attachmentOperation(item, () => request("attachment_delete", { item, attachment: attachment.id }));
     }, "danger")); row.append(actions); content.append(row);
   }
-  const upload = element("input"); upload.type = "file"; upload.hidden = true; upload.setAttribute("aria-label", "Upload attachment");
+  const upload = element("input"); upload.type = "file"; upload.hidden = true; upload.setAttribute("aria-label", t("uploadAttachment"));
   upload.onchange = () => attempt(async () => {
     const file = upload.files[0]; if (!file) return;
     await attachmentOperation(item, async () => {
@@ -1249,33 +1263,33 @@ function renderAttachments(detail, item) {
           let text = ""; for (const byte of bytes) text += String.fromCharCode(byte);
           await request("upload_chunk", { token, offset, data: btoa(text) });
         }
-        await request("upload_finish", { token }); message("Attachment uploaded.");
+        await request("upload_finish", { token }); noticeOk(t("attachmentUploaded"));
       } finally { await request("upload_cancel", { token }).catch(() => {}); }
     });
   });
-  content.append(upload, actionButton("Add attachment", "upload", () => upload.click()));
+  content.append(upload, actionButton(t("addAttachment"), "upload", () => upload.click()));
 }
 function renderEditFields(data = {}) {
   const type = $("edit-type").value; $("edit-fields").replaceChildren();
   for (const name of schema[type]) {
-    const label = element("label", type === "card" ? cardFieldLabels[name] || pretty(name) : name === "totp" ? "TOTP" : pretty(name)); const input = element(name === "private_key" || name === "public_key" ? "textarea" : "input");
+    const label = element("label", fieldLabel(type, name)); const input = element(name === "private_key" || name === "public_key" ? "textarea" : "input");
     input.id = `field-${name}`; input.value = data[name] || ""; input.autocomplete = "off"; input.spellcheck = false;
     if (input.tagName === "INPUT") input.type = secret(name) ? "password" : "text";
     else if (secret(name)) input.classList.add("is-masked"); // a textarea has no password type: CSS hides the text
     if (input.type === "password" || input.classList.contains("is-masked")) {
       const row = element("div", null, "editor-secret"); row.append(input);
       if (name === "password") {
-        const generate = actionButton("Generate password", "generator", async () => {
+        const generate = actionButton(t("generatePassword"), "generator", async () => {
           input.value = await request("generate");
-          message("Generated password added to this form. Save to keep it.");
+          noticeOk(t("generatedPasswordAdded"));
         }, "icon");
         generate.classList.add("generate-password"); row.append(generate);
       }
       if (name === "totp") {
-        const scan = actionButton("Scan QR code on this page", "qr", async () => {
+        const scan = actionButton(t("scanQrOnPage"), "qr", async () => {
           input.value = await scanPageQr(api);
           input.dispatchEvent(new Event("input", { bubbles: true }));
-          message("TOTP key read from the page's QR code. Save to keep it.");
+          noticeOk(t("totpKeyRead"));
         }, "icon");
         scan.classList.add("scan-qr"); row.append(scan);
       }
@@ -1288,16 +1302,16 @@ function renderEditFields(data = {}) {
 }
 // Per-URI match detection, as in Bitwarden. "Default" follows this browser's
 // override of rbw's defaultUriMatch (see the add-on options).
-const uriMatchNames = { domain: "Base domain", host: "Host", starts_with: "Starts with", exact: "Exact", regular_expression: "Regular expression", never: "Never" };
+const uriMatchNames = { domain: t("baseDomain"), host: t("host"), starts_with: t("startsWith"), exact: t("exact"), regular_expression: t("regularExpression"), never: t("never") };
 function uriMatchSelect(value = "") {
-  const select = element("select", null, "uri-match"); select.setAttribute("aria-label", "Match detection");
-  select.append(new Option("Default", ""), ...Object.entries(uriMatchNames).map(([key, name]) => new Option(name, key)));
+  const select = element("select", null, "uri-match"); select.setAttribute("aria-label", t("matchDetection"));
+  select.append(new Option(t("default"), ""), ...Object.entries(uriMatchNames).map(([key, name]) => new Option(name, key)));
   select.value = value in uriMatchNames ? value : "";
   return select;
 }
 function addUri(uri = {}) {
   const row = element("div", null, "uri-row");
-  const input = element("input", null, "uri-input"); input.value = uri.uri || ""; input.placeholder = "https://example.com"; input.spellcheck = false; input.setAttribute("aria-label", "Website URI");
+  const input = element("input", null, "uri-input"); input.value = uri.uri || ""; input.placeholder = "https://example.com"; input.spellcheck = false; input.setAttribute("aria-label", t("websiteUri"));
   // The site's favicon (or the Android icon for androidapp://) leads the URI; it follows what's typed.
   const lead = element("span", null, "uri-edit-icon"); let iconTimer, iconToken = 0;
   const refreshIcon = () => {
@@ -1311,7 +1325,7 @@ function addUri(uri = {}) {
   const top = element("div", null, "uri-top"); top.append(lead, input);
   // Match detection and remove sit on a line below the URI.
   const meta = element("div", null, "uri-meta");
-  meta.append(element("span", "Match detection", "uri-meta-label"), uriMatchSelect(uri.match_type || ""), actionButton("Remove URI", "trash", () => row.remove(), "icon danger"));
+  meta.append(element("span", t("matchDetection"), "uri-meta-label"), uriMatchSelect(uri.match_type || ""), actionButton(t("removeUri"), "trash", () => row.remove(), "icon danger"));
   row.append(top, meta);
   $("edit-uris").append(row);
   return input;
@@ -1320,21 +1334,21 @@ async function labelUriDefaults() {
   const [prefs, policy] = await Promise.all([request("preferences"), request("agent_settings")]);
   // Defaults also include rbw's own host-and-subdomains matching, which a
   // single URI cannot select (its "domain" is Bitwarden's base domain).
-  const defaultNames = { ...uriMatchNames, domain: "Domain and subdomains", base_domain: "Base domain" };
+  const defaultNames = { ...uriMatchNames, domain: t("domainAndSubdomains"), base_domain: t("baseDomain") };
   const uriDefaultName = defaultNames[prefs.uriMatchDefault || policy.defaultUriMatch] || defaultNames.domain;
-  $("uri-default").textContent = `Default is ${uriDefaultName}${prefs.uriMatchDefault ? " (this browser's override)" : " (rbw setting)"}.`;
+  $("uri-default").textContent = t(prefs.uriMatchDefault ? "uriDefaultOverride" : "uriDefaultRbw", uriDefaultName);
 }
 $("add-uri").onclick = () => addUri().focus();
 $("add-current-uri").onclick = () => attempt(async () => {
   const item = currentItem;
   const page = await currentWebsite();
   if (currentPage !== "editor" || currentItem !== item || editSaving || $("edit-type").value !== "login") return;
-  if (!page) throw new Error("Open an HTTP or HTTPS page first.");
+  if (!page) throw new Error(t("openHttpPageFirst"));
   const inputs = [...$("edit-uris").querySelectorAll(".uri-input")];
   const existing = inputs.find(input => input.value.trim() === page.uri);
   if (existing) {
     existing.focus();
-    message("This URI is already in the list.");
+    message(t("uriAlreadyListed"));
     return;
   }
   const empty = inputs.find(input => !input.value.trim() && !input.closest(".uri-row").querySelector(".uri-match").value);
@@ -1347,7 +1361,7 @@ $("add-current-uri").onclick = () => attempt(async () => {
     rememberEditDraft();
   }
 });
-$("uri-apply-all").append(new Option("Default", ""), ...Object.entries(uriMatchNames).map(([key, name]) => new Option(name, key)));
+$("uri-apply-all").append(new Option(t("default"), ""), ...Object.entries(uriMatchNames).map(([key, name]) => new Option(name, key)));
 $("uri-apply-all").onchange = () => {
   if ($("uri-apply-all").value !== "keep") for (const select of document.querySelectorAll(".uri-match")) select.value = $("uri-apply-all").value;
   $("uri-apply-all").value = "keep";
@@ -1356,13 +1370,13 @@ function addCustom(field = {}) {
   const card = element("div", null, "custom-card");
   const header = element("div", null, "custom-card-header");
   const nameLabel = element("label", null, "custom-name-label");
-  nameLabel.append(element("span", "Field name / key", "custom-mini-label"));
+  nameLabel.append(element("span", t("fieldNameKey"), "custom-mini-label"));
   const name = element("input", null, "custom-name-input");
-  name.placeholder = "e.g. PIN, ID Number, Secret";
+  name.placeholder = t("fieldNamePlaceholder");
   name.value = field.name || "";
-  name.setAttribute("aria-label", "Custom field name");
+  name.setAttribute("aria-label", t("customFieldName"));
   nameLabel.append(name);
-  const removeBtn = actionButton("Remove field", "trash", () => card.remove(), "icon danger remove-custom-btn");
+  const removeBtn = actionButton(t("removeField"), "trash", () => card.remove(), "icon danger remove-custom-btn");
   header.append(nameLabel, removeBtn);
 
   const body = element("div", null, "custom-card-body");
@@ -1371,36 +1385,36 @@ function addCustom(field = {}) {
   // (`linked`); a host that omits `linked` must not get one saved as a copy.
   if (field.type === "linked") {
     card.dataset.linked = field.linked || "";
-    body.append(element("p", field.linked ? `Linked to ${pretty(field.linked)}` : "Linked field (this rbw host does not say to which; it cannot be saved)", "custom-linked"));
+    body.append(element("p", field.linked ? t("linkedTo", fieldLabel("login", field.linked)) : t("linkedFieldUnknown"), "custom-linked"));
     card.append(header, body); $("custom-fields").append(card); return;
   }
   const valueLabel = element("label", null, "custom-value-label");
-  valueLabel.append(element("span", "Value", "custom-mini-label"));
+  valueLabel.append(element("span", t("value"), "custom-mini-label"));
   const value = element("input", null, "custom-value-input");
-  value.placeholder = "Value";
+  value.placeholder = t("value");
   value.value = field.type === "boolean" ? "" : field.value || "";
   value.type = field.type === "hidden" ? "password" : "text";
-  value.setAttribute("aria-label", "Custom field value");
+  value.setAttribute("aria-label", t("customFieldValue"));
   value.id = `custom-secret-${crypto.randomUUID()}`;
   const valueRow = element("div", null, "editor-secret"); const reveal = revealButton(value); reveal.hidden = field.type !== "hidden";
   valueRow.append(value, reveal); valueLabel.append(valueRow);
   // A boolean is a checkbox, stored as "true" or "false".
-  const check = element("input", null, "custom-bool-input"); check.type = "checkbox"; check.checked = field.value === "true"; check.setAttribute("aria-label", "Custom field value");
-  const checkLabel = element("label", null, "custom-value-label custom-bool-label"); checkLabel.append(element("span", "Value", "custom-mini-label"), check);
+  const check = element("input", null, "custom-bool-input"); check.type = "checkbox"; check.checked = field.value === "true"; check.setAttribute("aria-label", t("customFieldValue"));
+  const checkLabel = element("label", null, "custom-value-label custom-bool-label"); checkLabel.append(element("span", t("value"), "custom-mini-label"), check);
   const showValue = kind => { valueLabel.hidden = kind === "boolean"; checkLabel.hidden = kind !== "boolean"; };
   showValue(field.type);
 
   const typeLabel = element("label", null, "custom-type-label");
-  typeLabel.append(element("span", "Type", "custom-mini-label"));
+  typeLabel.append(element("span", t("type"), "custom-mini-label"));
   const type = element("select", null, "custom-type-select");
-  for (const kind of ["text", "hidden", "boolean"]) {
-    type.append(new Option(kind.charAt(0).toUpperCase() + kind.slice(1), kind));
+  for (const [kind, name] of [["text", t("text")], ["hidden", t("customTypeHidden")], ["boolean", t("customTypeBoolean")]]) {
+    type.append(new Option(name, kind));
   }
   type.value = field.type || "text";
-  type.setAttribute("aria-label", "Custom field type");
+  type.setAttribute("aria-label", t("customFieldType"));
   type.onchange = () => {
     if (type.value === "boolean") check.checked = value.value === "true";
-    value.type = type.value === "hidden" ? "password" : "text"; reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = "Show"; reveal.setAttribute("aria-label", "Show"); reveal.setAttribute("aria-pressed", "false");
+    value.type = type.value === "hidden" ? "password" : "text"; reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = t("show"); reveal.setAttribute("aria-label", t("show")); reveal.setAttribute("aria-pressed", "false");
     showValue(type.value);
   };
   typeLabel.append(type);
@@ -1417,7 +1431,7 @@ function fillFolderSelect(names, selected) {
   const sorted = [...new Set(names.concat(selected ? [selected] : []))]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
   const select = $("edit-folder-select");
-  select.replaceChildren(new Option("No folder", ""), ...sorted.map(folder => new Option(folder, folder)), new Option("New folder…", NEW_FOLDER));
+  select.replaceChildren(new Option(t("noFolder"), ""), ...sorted.map(folder => new Option(folder, folder)), new Option(t("newFolderOption"), NEW_FOLDER));
   select.value = selected;
 }
 function setEditFolder(name) {
@@ -1446,7 +1460,7 @@ $("edit-folder-select").onchange = () => {
 function renderEditCollections(detail) {
   const box = $("edit-collections"); box.replaceChildren();
   if (!currentItem || !detail?.org_id || !detail?.collection_options?.length) return;
-  box.append(element("h3", "Collections"));
+  box.append(element("h3", t("collections")));
   const card = element("div", null, "settings-card switch-list");
   for (const collection of detail.collection_options) {
     const row = element("label", null, "switch-row"); const input = element("input", null, "switch"); input.type = "checkbox"; input.value = collection.id; input.checked = (detail.collection_ids || []).includes(collection.id);
@@ -1489,7 +1503,7 @@ function editItem(fresh = false, draft = null, defaults = null) {
   $("edit-no-autofill").checked = !!currentItem && (draft ? draft.noAutofill : Array.isArray(preference.autofillExcludedItems) && preference.autofillExcludedItems.includes(currentItem));
   $("edit-no-autofill").disabled = !currentItem;
   $("edit-reprompt").checked = cipher.reprompt === true;
-  $("edit-no-autofill-hint").textContent = currentItem ? "Inline suggestions, on-load autofill and the fill shortcut skip this item." : "Save the item first to exclude it from autofill.";
+  $("edit-no-autofill-hint").textContent = currentItem ? t("noAutofillHintExisting") : t("noAutofillHintNew");
   removedPasskeys = new Set(draft?.removePasskeys || []);
   renderEditPasskeys();
   renderAttachments(currentDetail, currentItem);
@@ -1509,17 +1523,17 @@ function renderEditPasskeys() {
   content.replaceChildren();
   const passkeys = currentDetail?.passkeys || [];
   if (!passkeys.length) return;
-  content.append(element("h3", "Passkeys"));
+  content.append(element("h3", t("passkeys")));
   for (const passkey of passkeys) {
     const row = element("div", null, "field"), actions = element("div", null, "actions");
     const removed = removedPasskeys.has(passkey.index);
     row.append(element("p", [passkey.rp, passkey.user].filter(Boolean).join(" · ")));
-    row.append(element("p", removed ? "Will be removed when you save." : passkey.created ? `Created ${formatDate(passkey.created)}` : "Creation date unknown", "hint"));
+    row.append(element("p", removed ? t("willBeRemoved") : passkey.created ? t("createdOn", formatDate(passkey.created)) : t("creationDateUnknown"), "hint"));
     if (Number.isInteger(passkey.index)) {
-      actions.append(actionButton(removed ? "Undo removal" : "Remove passkey", removed ? "close" : "trash", async () => {
+      actions.append(actionButton(removed ? t("undoRemoval") : t("removePasskey"), removed ? "close" : "trash", async () => {
         if (removed) removedPasskeys.delete(passkey.index);
         else {
-          if (!await confirmDialog({ title: "Remove this passkey?", text: "Saving will remove it from your vault. The website may still list it in your account settings.", confirm: "Mark for removal", danger: true })) return;
+          if (!await confirmDialog({ title: t("removePasskeyTitle"), text: t("removePasskeyText"), confirm: t("markForRemoval"), danger: true })) return;
           removedPasskeys.add(passkey.index);
         }
         renderEditPasskeys();
@@ -1551,11 +1565,11 @@ function rememberEditDraft() {
 }
 // Leaving the editor with changes asks first; the same exit again (or the
 // notification's Discard) confirms.
-const discardText = "Discard your unsaved changes?";
+const discardText = t("discardChanges");
 async function leaveEditor(go) {
   const asked = !$("message").hidden && $("message-text").textContent === discardText;
   if (currentPage !== "editor" || editBase === null || asked || JSON.stringify(editorDraft()) === editBase) { if (asked) message(""); await go(); return; }
-  message(discardText, false, { label: "Discard", run: go });
+  message(discardText, false, { label: t("discard"), run: go });
 }
 function forgetEditDraft() {
   clearTimeout(draftTimer); editBase = null;
@@ -1568,12 +1582,12 @@ async function resumeEditDraft(draft) {
   try {
     if (draft.item) await openDetail(draft.item);
   } catch (_) {
-    forgetEditDraft(); message("Your unsaved edit could not be resumed: the item is no longer in the vault.", true); return;
+    forgetEditDraft(); message(t("draftNotResumed"), true); return;
   }
   const changed = !!draft.item && draft.revision !== currentDetail?.revision;
   editItem(!draft.item, draft);
-  message(changed ? "Resumed your unsaved edit. The item changed in the vault since; restart to edit the current version." : "Resumed your unsaved edit.", false, {
-    label: "Restart", run: async () => { forgetEditDraft(); if (draft.item) { await openDetail(draft.item); editItem(); } else editItem(true, null, await newLoginForPage()); message("Restarted from the current vault state."); }
+  noticeOk(changed ? t("draftResumedChanged") : t("draftResumed"), {
+    label: t("restart"), run: async () => { forgetEditDraft(); if (draft.item) { await openDetail(draft.item); editItem(); } else editItem(true, null, await newLoginForPage()); noticeOk(t("restartedFromCurrent")); }
   });
 }
 let editSaving = false;
@@ -1586,17 +1600,17 @@ function setEditSaving(active) {
   if (active) save.style.minWidth = `${save.offsetWidth}px`; else save.style.minWidth = "";
   save.classList.toggle("is-saving", active);
   save.disabled = active || attachmentBusy; $("header-cancel-edit").disabled = active;
-  save.replaceChildren(...(active ? [element("span", null, "spinner"), " Saving…"] : [icon("check"), " Save"]));
+  save.replaceChildren(...(active ? [element("span", null, "spinner"), ` ${t("saving")}`] : [icon("check"), ` ${t("save")}`]));
   $("editor").classList.toggle("is-saving", active); $("editor").inert = active;
   $("editor").setAttribute("aria-busy", String(active));
 }
 $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) return; attempt(async () => {
-  if (attachmentBusy) throw new Error("Wait for the attachment operation to finish before saving.");
+  if (attachmentBusy) throw new Error(t("waitBeforeSaving"));
   setEditSaving(true);
   try {
     const cipher = editorCipher(), type = cipher.data.type;
     // Saving would drop the link and keep a plain empty field.
-    if (cipher.fields.some(field => field.type === "linked" && !field.linked)) throw new Error("This item has a linked custom field that this rbw host cannot round-trip. Update rbw, then edit the item.");
+    if (cipher.fields.some(field => field.type === "linked" && !field.linked)) throw new Error(t("linkedFieldNotSupported"));
     const collections = currentItem ? editedCollections() : null, before = currentDetail?.collection_ids || [];
     await request("save", { item: currentItem, revision: editRevision, cipher, remove_passkeys: [...removedPasskeys], ...(!currentItem && !$("edit-account-row").hidden ? { account: $("edit-account").value } : {}) });
     // The item itself is saved by now. If a later step fails, the item's
@@ -1604,40 +1618,40 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
     // the item changed, and say what was and was not saved.
     const failed = [];
     if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) {
-      try { await request("set_collections", { item: currentItem, collections }); } catch (error) { failed.push(["collections", error]); }
+      try { await request("set_collections", { item: currentItem, collections }); } catch (error) { failed.push([reason => t("savedButCollections", reason), error]); }
     }
     if (currentItem && ["login", "card", "identity"].includes(type)) {
       const excluded = new Set(Array.isArray(preference.autofillExcludedItems) ? preference.autofillExcludedItems : []);
       if ($("edit-no-autofill").checked) excluded.add(currentItem); else excluded.delete(currentItem);
       if (excluded.size !== (preference.autofillExcludedItems || []).length) {
-        try { preference = await request("set_preferences", { preferences: { autofillExcludedItems: [...excluded] } }); } catch (error) { failed.push(["the autofill exclusion", error]); }
+        try { preference = await request("set_preferences", { preferences: { autofillExcludedItems: [...excluded] } }); } catch (error) { failed.push([reason => t("savedButAutofill", reason), error]); }
       }
     }
     if (failed.length) {
       if (currentItem) { try { const saved = await request("detail", { item: currentItem }); currentDetail = saved; editRevision = saved.revision; } catch (_) { /* the next Save reports it */ } }
       const [what, error] = failed[0];
-      throw new Error(`The item was saved, but ${what} could not be updated: ${error?.message || error}. Fix it and save again.`, { cause: error });
+      throw new Error(what(error?.message || error), { cause: error });
     }
-    message("Saved and synchronized."); await refresh();
+    noticeOk(t("savedAndSynced")); await refresh();
   } finally { setEditSaving(false); }
 }); };
 async function suggestions() {
   const area = $("suggestions"); area.replaceChildren();
-  for (const pending of await request("pending")) area.append(actionButton(`${pending.method === "create" ? "Save passkey" : "Sign in"} · ${pending.origin}`, "key", () => showApproval(pending.id)));
+  for (const pending of await request("pending")) area.append(actionButton(pending.method === "create" ? t("savePasskeyOrigin", pending.origin) : t("signInOrigin", pending.origin), "key", () => showApproval(pending.id)));
   // Save suggestions that were dismissed or expired stay here until saved or
   // dismissed. Their passwords never leave the background page.
   const unsaved = await request("unsaved_logins").catch(() => []);
   if (!unsaved.length) return;
-  area.append(element("h3", `Unsaved logins · ${unsaved.length}`));
+  area.append(element("h3", t("unsavedLoginsCount", unsaved.length)));
   for (const entry of unsaved) {
     const row = element("article", null, "unsaved-login"), main = element("div", null, "item-main"), actions = element("div", null, "item-actions");
-    main.append(element("strong", entry.host), element("small", `${entry.username || "No username"} · ${entry.update ? `changed password for ${entry.update.name}` : "new login"}`));
-    const target = element("select", null, "save-account"); target.setAttribute("aria-label", "Save to account");
+    main.append(element("strong", entry.host), element("small", entry.update ? t("unsavedChangedPassword", entry.username || t("noUsername"), entry.update.name) : t("unsavedNewLogin", entry.username || t("noUsername"))));
+    const target = element("select", null, "save-account"); target.setAttribute("aria-label", t("saveToAccount"));
     if (accountNames.length > 1 && !entry.update) fillAccountSelect(target); else target.hidden = true;
-    const apply = async (item, text) => { await request("unsaved_login_apply", { id: entry.id, item, ...(!item && !target.hidden ? { account: target.value } : {}) }); message(text); await refresh(); };
-    if (entry.update) actions.append(actionButton(`Update ${entry.update.name}`, "check", () => apply(entry.update.id, `Updated ${entry.update.name}.`), "icon"));
-    actions.append(actionButton(entry.update ? "Save as a new login" : "Save login", entry.update ? "plus" : "check", () => apply(null, `Saved a login for ${entry.host}.`), "icon"));
-    actions.append(actionButton("Dismiss", "close", async () => { await request("unsaved_login_dismiss", { id: entry.id }); await suggestions(); }, "icon"));
+    const apply = async (item, text) => { await request("unsaved_login_apply", { id: entry.id, item, ...(!item && !target.hidden ? { account: target.value } : {}) }); noticeOk(text); await refresh(); };
+    if (entry.update) actions.append(actionButton(t("updateName", entry.update.name), "check", () => apply(entry.update.id, t("updatedName", entry.update.name)), "icon"));
+    actions.append(actionButton(entry.update ? t("saveAsNewLogin") : t("saveLogin"), entry.update ? "plus" : "check", () => apply(null, t("savedLoginFor", entry.host)), "icon"));
+    actions.append(actionButton(t("dismiss"), "close", async () => { await request("unsaved_login_dismiss", { id: entry.id }); await suggestions(); }, "icon"));
     row.append(icon("key"), main, target, actions); area.append(row);
   }
 }
@@ -1652,11 +1666,11 @@ function setApprovalBusy(busy, text = null) {
 async function showApproval(id) {
   approvalId = id; show("approval"); $("approval-items").replaceChildren();
   const pending = (await request("pending")).find(p => p.id === id);
-  if (!pending) { approvalId = null; message("Passkey request expired or completed."); show(unlocked ? "vault" : "locked"); return; }
+  if (!pending) { approvalId = null; noticeWarn(t("passkeyExpired")); show(unlocked ? "vault" : "locked"); return; }
   const create = pending.method === "create";
   const host = new URL(pending.origin).host;
-  $("title").textContent = create ? "Passkey registration requested" : "Passkey login requested";
-  $("approval-title").textContent = create ? "Save a passkey" : "Sign in with a passkey";
+  $("title").textContent = create ? t("passkeyRegistrationRequested") : t("passkeyLoginRequested");
+  $("approval-title").textContent = create ? t("savePasskey") : t("signInWithPasskey");
   $("approval-origin").textContent = host;
   $("approval-emblem").replaceChildren(icon("key"));
   request("favicon", { origin: pending.origin }).then(favicon => {
@@ -1664,10 +1678,10 @@ async function showApproval(id) {
     const image = document.createElement("img"); image.src = favicon; image.alt = "";
     $("approval-emblem").replaceChildren(image);
   }).catch(() => {});
-  const intro = create ? `Save a passkey for ${pending.user || "this account"} in your vault.` : "Choose an account to continue.";
+  const intro = create ? t("savePasskeyFor", pending.user || t("thisAccount")) : t("chooseAccountToContinue");
   $("approval-verification").hidden = true; $("approval-items").classList.remove("is-verifying");
   $("approval-password").value = ""; $("approval-password").type = "password";
-  $("approval-reveal").replaceChildren(icon("eye")); $("approval-reveal").title = "Show"; $("approval-reveal").setAttribute("aria-label", "Show");
+  $("approval-reveal").replaceChildren(icon("eye")); $("approval-reveal").title = t("show"); $("approval-reveal").setAttribute("aria-label", t("show"));
   setApprovalBusy(false, intro);
   if (!unlocked) { $("unlock-password").focus(); return; }
   const result = await request("passkey_choices", { request: id });
@@ -1680,20 +1694,20 @@ async function showApproval(id) {
   const complete = async (row, item, replacement, password = null) => {
     $("approval-verification").hidden = true; $("approval-items").classList.remove("is-verifying");
     row.classList.add("is-selected"); state(row, element("span", null, "spinner"));
-    setApprovalBusy(true, create ? "Saving the passkey to your vault…" : `Signing in${row.dataset.username ? ` as ${row.dataset.username}` : ""}…`);
+    setApprovalBusy(true, create ? t("savingPasskey") : row.dataset.username ? t("signingInAs", row.dataset.username) : t("signingIn"));
     try { await request("passkey_approve", { request: id, item, password, replaceCredential: replacement?.credential_id }); }
     catch (err) { reset(row); throw err; }
     row.classList.add("is-done"); state(row, icon("check"));
-    $("approval-description").textContent = create ? "Passkey saved." : "Signed in."; $("approval-description").classList.add("is-done");
+    $("approval-description").textContent = create ? t("passkeySaved") : t("signedIn"); $("approval-description").classList.add("is-done");
     // Let the checkmark show before the popup closes.
     await new Promise(resolve => setTimeout(resolve, 600));
-    await finishApproval("Passkey request completed.");
+    await finishApproval(t("passkeyCompleted"), "success");
   };
   const approve = async (item, row, replacement) => {
     if (replacement && !await confirmDialog({
-      title: "Replace this passkey?",
-      text: `Saving a new passkey for ${pending.rp || host} will remove the existing passkey${replacement.username ? ` for ${replacement.username}` : ""} from your vault.`,
-      confirm: "Replace passkey", danger: true
+      title: t("replacePasskeyTitle"),
+      text: replacement.username ? t("replacePasskeyTextUser", pending.rp || host, replacement.username) : t("replacePasskeyText", pending.rp || host),
+      confirm: t("replacePasskey"), danger: true
     })) return;
     if (pending.verification !== "required" || passkeyAssumeVerified) return complete(row, item, replacement);
     // Required WebAuthn verification comes after choosing the account: an
@@ -1701,7 +1715,7 @@ async function showApproval(id) {
     // the user opted in (`passkeyAssumeVerified`).
     row.classList.add("is-selected");
     $("approval-items").classList.add("is-verifying"); $("approval-verification").hidden = false;
-    $("approval-description").textContent = `Verify it is you to use ${row.dataset.name}.`;
+    $("approval-description").textContent = t("verifyItIsYou", row.dataset.name);
     $("approval-password").focus();
     $("approval-verify-back").onclick = () => { $("approval-password").value = ""; reset(row); };
     $("approval-verification").onsubmit = event => {
@@ -1709,7 +1723,7 @@ async function showApproval(id) {
       attempt(() => complete(row, item, replacement, password));
     };
   };
-  $("approval-reveal").onclick = () => { const input = $("approval-password"); const reveal = input.type === "password"; input.type = reveal ? "text" : "password"; $("approval-reveal").replaceChildren(icon(reveal ? "eye-off" : "eye")); $("approval-reveal").title = reveal ? "Hide" : "Show"; $("approval-reveal").setAttribute("aria-label", $("approval-reveal").title); };
+  $("approval-reveal").onclick = () => { const input = $("approval-password"); const reveal = input.type === "password"; input.type = reveal ? "text" : "password"; $("approval-reveal").replaceChildren(icon(reveal ? "eye-off" : "eye")); $("approval-reveal").title = reveal ? t("hide") : t("show"); $("approval-reveal").setAttribute("aria-label", $("approval-reveal").title); };
   const choice = (name, username, item, isNew = false, iconOrigin = null, replacement = null) => {
     let row;
     row = button("", () => approve(item, row, replacement), "passkey-choice");
@@ -1717,7 +1731,7 @@ async function showApproval(id) {
     row.dataset.username = username || "";
     const emblem = element("span", null, "passkey-choice-icon"); emblem.append(icon(isNew ? "plus" : "key"));
     const text = element("span", null, "passkey-choice-text"); text.append(element("strong", name)); if (username) text.append(element("small", username));
-    if (replacement) text.append(element("small", "Replace existing passkey"));
+    if (replacement) text.append(element("small", t("replaceExistingPasskey")));
     const trailing = element("span", null, "passkey-choice-state"); trailing.append(icon("chevron-left"));
     row.append(emblem, text, trailing);
     if (iconOrigin) request("favicon", { origin: iconOrigin }).then(favicon => {
@@ -1727,30 +1741,30 @@ async function showApproval(id) {
     }).catch(() => {});
     return row;
   };
-  if (create) $("approval-items").append(choice("Create a new login", pending.user || "Save in your vault", null, true, pending.origin));
+  if (create) $("approval-items").append(choice(t("createNewLogin"), pending.user || t("saveInYourVault"), null, true, pending.origin));
   for (const item of result.items) {
     const replacements = result.replacementChoices?.filter(candidate => candidate.id === item.id && candidate.account === item.account) || [];
     if (replacements.length) {
       for (const candidate of replacements) {
         $("approval-items").append(choice(item.name, candidate.username || item.username, item.id, false, item.iconOrigin, candidate));
       }
-    } else $("approval-items").append(choice(item.name, item.username || (create ? "Add to this login" : ""), item.id, false, item.iconOrigin));
+    } else $("approval-items").append(choice(item.name, item.username || (create ? t("addToThisLogin") : ""), item.id, false, item.iconOrigin));
   }
   if (!create && !result.items.length) {
     $("approval-description").textContent = "";
-    const empty = element("div", null, "passkey-empty"); empty.append(icon("key"), element("strong", `No passkey for ${host}`), element("p", "Try another vault account or use a different authenticator.", "hint")); $("approval-items").append(empty);
+    const empty = element("div", null, "passkey-empty"); empty.append(icon("key"), element("strong", t("noPasskeyFor", host)), element("p", t("tryAnotherAccount"), "hint")); $("approval-items").append(empty);
   }
 }
 async function declineApproval(fallback) {
-  setApprovalBusy(true, fallback ? "Switching to another authenticator…" : "Canceling the passkey request…");
+  setApprovalBusy(true, fallback ? t("switchingAuthenticator") : t("cancelingPasskey"));
   try {
     await request("passkey_decline", { request: approvalId, ...(fallback ? { fallback: true } : {}) });
-    await finishApproval("Passkey request declined.");
+    await finishApproval(t("passkeyDeclined"));
   } catch (err) { setApprovalBusy(false, ""); throw err; }
 }
 $("use-device").onclick = () => attempt(() => declineApproval(true));
 $("cancel-passkey").onclick = () => attempt(() => declineApproval(false));
-for (const action of ["lock", "sync"]) $(action).onclick = () => attempt(async () => { if (action === "lock" && !await confirmLock()) return; message("Working…"); await request(action); message(""); await refresh(); });
+for (const action of ["lock", "sync"]) $(action).onclick = () => attempt(async () => { if (action === "lock" && !await confirmLock()) return; noticeQuiet(t("working")); await request(action); message(""); await refresh(); });
 // The master password is tried on every locked account when "All accounts" is
 // selected (accounts with a different password just stay locked); with one
 // account chosen it unlocks that one.
@@ -1766,7 +1780,7 @@ async function unlockWithPassword(password) {
 $("unlock-form").onsubmit = event => {
   event.preventDefault();
   const password = $("unlock-password").value; $("unlock-password").value = "";
-  attempt(async () => { await cancelFingerprint(); message("Unlocking…"); await unlockWithPassword(password); lockedSeen = null; await refresh(); message("Vault unlocked."); });
+  attempt(async () => { await cancelFingerprint(); noticeQuiet(t("unlockingState")); await unlockWithPassword(password); lockedSeen = null; await refresh(); noticeOk(t("vaultUnlocked")); });
 };
 // Fingerprint unlock runs in rbw-browser (fprintd, then the enrolled keyring
 // password); the popup only sees the outcome. The "rbw-fingerprint" port lets
@@ -1776,7 +1790,7 @@ const fingerprintAutoStarted = new Set();
 function fingerprintScanning(scanning) {
   $("unlock-fingerprint").disabled = scanning;
   $("unlock-fingerprint").classList.toggle("is-scanning", scanning);
-  $("unlock-fingerprint-label").textContent = scanning ? "Touch the fingerprint sensor…" : "Fingerprint";
+  $("unlock-fingerprint-label").textContent = scanning ? t("touchSensor") : t("fingerprint");
 }
 async function cancelFingerprint() {
   if (!fingerprintPort) return;
@@ -1786,14 +1800,14 @@ async function cancelFingerprint() {
 async function fingerprintUnlock(account = null) {
   if (fingerprintPort) return;
   fingerprintPort = api.runtime.connect({ name: "rbw-fingerprint" }); fingerprintCancelled = false;
-  if (account) message(`Touch the fingerprint sensor to unlock ${account}…`); else fingerprintScanning(true);
+  if (account) noticeQuiet(t("touchSensorToUnlock", account)); else fingerprintScanning(true);
   try {
     await attempt(async () => {
       try { await request("unlock", account ? { fingerprint: true, account } : { fingerprint: true }); }
       catch (error) { if (fingerprintCancelled) return; throw error; }
       lockedSeen = null; await refresh();
       if (accountStates.every(a => a.unlocked || a.excluded)) { $("account-menu").hidden = true; $("account-details").open = false; }
-      message("Vault unlocked.");
+      noticeOk(t("vaultUnlocked"));
     });
   } finally { fingerprintPort.disconnect(); fingerprintPort = null; if (!account) fingerprintScanning(false); }
 }
@@ -1804,7 +1818,7 @@ $("header-lock").onclick = $("lock").onclick;
 $("header-sync").onclick = () => attempt(async () => {
   const button = $("header-sync");
   button.classList.add("is-syncing"); button.disabled = true;
-  try { await request("sync"); message("Vault synced."); }
+  try { await request("sync"); noticeOk(t("vaultSynced")); }
   finally { button.classList.remove("is-syncing"); button.disabled = !unlocked; }
 });
 let accountMenuTimer;
@@ -1881,7 +1895,7 @@ $("header-edit").onclick = () => editItem();
 // Attachments and passkeys stay with the original.
 async function duplicateItem(item) {
   const detail = await request("detail", { item });
-  const cipher = { ...detail.cipher, name: `${detail.cipher.name} (copy)` };
+  const cipher = { ...detail.cipher, name: t("copySuffix", detail.cipher.name) };
   editItem(true, { account: detail.account, revision: null, noAutofill: false, cipher });
 }
 $("header-duplicate").onclick = () => attempt(async () => {
@@ -1901,21 +1915,21 @@ $("header-archive").onclick = () => attempt(async () => {
 // Fills the active page with an item.
 async function autofillItem(item, type) {
   const n = await request("fill", { item, type });
-  message(`Filled ${n} fields`);
+  noticeOk(tn("filledFields", n));
 }
 // Like autofillItem, but first adds the page's URL (without query and
 // fragment) to the login when it has no URI for that site yet, so it matches
 // from now on. Returns whether a URI was added.
 async function autofillAndSave(item, knownDetail = null) {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  let url; try { url = new URL(tab?.url || ""); } catch (error) { throw new Error("Open an HTTP or HTTPS page first.", { cause: error }); }
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Open an HTTP or HTTPS page first.");
+  let url; try { url = new URL(tab?.url || ""); } catch (error) { throw new Error(t("openHttpPageFirst"), { cause: error }); }
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error(t("openHttpPageFirst"));
   const detail = knownDetail || await request("detail", { item });
   const data = detail.cipher.data, uris = data.uris || [];
   const known = uris.some(entry => webUrl(entry.uri)?.hostname === url.hostname); // a scheme-less "example.com" counts too
   if (!known) await request("save", { item, revision: detail.revision, cipher: { ...detail.cipher, data: { ...data, uris: [...uris, { uri: `${url.origin}${url.pathname}` }] } } });
   const n = await request("fill", { item, type: data.type });
-  message(known ? `Filled ${n} fields` : `Added ${url.hostname}; filled ${n} fields`);
+  noticeOk(known ? tn("filledFields", n) : tn("addedHostFilled", n, url.hostname));
   return !known;
 }
 $("header-autofill").onclick = () => attempt(async () => {
@@ -1933,26 +1947,26 @@ function moveCollections(detail) {
 }
 $("header-move").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");
-  const from = currentDetail?.account, name = currentDetail?.cipher.name || "this item";
-  const accounts = accountNames.filter(account => account !== from).map(account => ({ value: `account:${account}`, label: account, group: "Accounts", text: `It is copied from ${from} to ${account}; the original goes to ${from}'s trash.` }));
-  const collections = [...moveCollections(currentDetail)].sort((a, b) => (a.organization || "").localeCompare(b.organization || "") || a.name.localeCompare(b.name)).map(collection => ({ value: `collection:${collection.id}`, label: collection.name, group: collection.organization || "Organization", text: `It leaves your personal vault and moves into ${collection.organization || "the organization"}, whose members with access to ${collection.name} can see it. Moving it back takes rbw collection assign --personal.` }));
+  const from = currentDetail?.account, name = currentDetail?.cipher.name || t("thisItem");
+  const accounts = accountNames.filter(account => account !== from).map(account => ({ value: `account:${account}`, label: account, group: t("accountsGroup"), text: t("copiedBetweenAccounts", from, account) }));
+  const collections = [...moveCollections(currentDetail)].sort((a, b) => (a.organization || "").localeCompare(b.organization || "") || a.name.localeCompare(b.name)).map(collection => ({ value: `collection:${collection.id}`, label: collection.name, group: collection.organization || t("organization"), text: t("movesIntoOrganization", collection.organization || t("theOrganization"), collection.name) }));
   const choices = [...accounts, ...collections];
   if (!from || !choices.length) return;
-  const to = await confirmDialog({ title: `Move “${name}”?`, confirm: "Move", icon: "upload", choices, choiceLabel: "Move to " });
+  const to = await confirmDialog({ title: t("moveTitle", name), confirm: t("moveAction"), icon: "upload", choices, choiceLabel: `${t("moveTo")} ` });
   if (!to) return;
   if (to.startsWith("collection:")) {
     const collection = moveCollections(currentDetail).find(c => `collection:${c.id}` === to);
     await request("set_collections", { item: currentItem, collections: [collection.id] });
-    message(`Moved to ${collection.organization ? `${collection.organization} · ` : ""}${collection.name}.`); await refresh();
+    noticeOk(t("movedToCollection", `${collection.organization ? `${collection.organization} · ` : ""}${collection.name}`)); await refresh();
     return;
   }
   const account = to.slice("account:".length);
   await request("move", { item: currentItem, to: account });
-  message(`Moved to ${account}. The original is in ${from}'s trash.`); await refresh();
+  noticeOk(t("movedToAccount", account, from)); await refresh();
 });
 $("header-delete").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");
-  if (!await confirmDialog({ title: "Move this item to trash?", text: "You can restore it from the Trash view.", confirm: "Move to trash", danger: true })) return;
+  if (!await confirmDialog({ title: t("moveThisItemToTrash"), text: t("restoreItemFromTrashView"), confirm: t("moveToTrash"), danger: true })) return;
   await mutateItem(currentItem, "delete", false);
   await refresh();
 });
@@ -2027,9 +2041,9 @@ window.addEventListener("keydown", event => {
 // the generating; the strength hint below uses the same alphabet sizes.
 // Passphrases draw from the 7776-word EFF long list.
 const GENERATOR_TYPES = {
-  password: { label: "Characters", min: 8, max: 128, initial: 40 },
-  passphrase: { label: "Words", min: 3, max: 12, initial: 6 },
-  pin: { label: "Digits", min: 4, max: 32, initial: 8 },
+  password: { label: t("characters"), min: 8, max: 128, initial: 40 },
+  passphrase: { label: t("words"), min: 3, max: 12, initial: 6 },
+  pin: { label: t("digits"), min: 4, max: 32, initial: 8 },
 };
 const generator = (() => {
   const fallback = { type: "password", lengths: {}, uppercase: true, lowercase: true, numbers: true, special: true, minNumbers: 0, minSpecial: 0, avoidAmbiguous: false, separator: " ", capitalize: false, includeNumber: false };
@@ -2064,7 +2078,7 @@ function generatorRequest() {
 function normalizeGenerator(changed) {
   let note = null;
   const sets = ["uppercase", "lowercase", "numbers", "special"];
-  if (!sets.some(set => generator[set])) { generator[changed] = true; note = "Keep at least one character set on."; }
+  if (!sets.some(set => generator[set])) { generator[changed] = true; note = t("keepOneCharset"); }
   if (!generator.numbers) generator.minNumbers = 0;
   if (!generator.special) generator.minSpecial = 0;
   const length = generatorLength();
@@ -2121,10 +2135,10 @@ function renderGenerated(value) {
   else out.replaceChildren(...[...value].map(c => /[0-9]/.test(c) ? element("span", c, "d") : /[A-Za-z]/.test(c) ? document.createTextNode(c) : element("span", c, "s")));
   out.classList.remove("is-fresh"); void out.offsetWidth; out.classList.add("is-fresh");
   const bits = Math.round(generatorBits(value));
-  const [strength, label] = bits < 45 ? ["weak", "Weak"] : bits < 65 ? ["fair", "Fair"] : bits < 100 ? ["strong", "Strong"] : ["excellent", "Excellent"];
+  const [strength, label] = bits < 45 ? ["weak", t("strengthWeak")] : bits < 65 ? ["fair", t("strengthFair")] : bits < 100 ? ["strong", t("strengthStrong")] : ["excellent", t("strengthExcellent")];
   $("generated").closest(".gen-card").dataset.strength = strength;
   $("gen-meter-fill").style.width = `${Math.min(100, Math.max(6, bits / 160 * 100))}%`;
-  $("gen-strength-label").textContent = label; $("gen-entropy").textContent = `${bits} bits`;
+  $("gen-strength-label").textContent = label; $("gen-entropy").textContent = t("entropyBits", bits);
 }
 async function generatePassword() {
   clearTimeout(generateTimer);
@@ -2159,11 +2173,11 @@ $("generate").onclick = () => attempt(generatePassword);
 async function renderGeneratorSite() {
   const { data } = await newLoginForPage();
   const site = data.uris[0]?.uri;
-  $("gen-save-site").textContent = site ? `Save for ${new URL(site).hostname.replace(/^www\./, "")}` : "Save as a new vault item";
+  $("gen-save-site").textContent = site ? t("saveForHost", new URL(site).hostname.replace(/^www\./, "")) : t("saveAsANewVault");
 }
 function requireGenerated() {
-  if (!generatedValue) throw new Error("Generate a value first.");
-  if (!unlocked) throw new Error("Unlock the vault to save it.");
+  if (!generatedValue) throw new Error(t("generateFirst"));
+  if (!unlocked) throw new Error(t("unlockToSave"));
   return generatedValue;
 }
 function closeGeneratorPicker() { $("gen-picker").hidden = true; $("gen-save-existing").setAttribute("aria-expanded", "false"); }
@@ -2171,7 +2185,7 @@ $("gen-save-new").onclick = () => attempt(async () => {
   const cipher = await newLoginForPage(requireGenerated());
   closeGeneratorPicker(); editItem(true, { item: null, revision: null, cipher, noAutofill: false });
   $("field-username")?.focus();
-  message("Generated password filled in. Add a username and save.");
+  noticeOk(t("generatedFilledIn"));
 });
 let pickerEpoch = 0; let pickerTimer = null;
 async function loadGeneratorPicker() {
@@ -2180,13 +2194,13 @@ async function loadGeneratorPicker() {
   if (current !== pickerEpoch) return;
   const items = result.items.filter(item => item.type === "login" && !item.deleted).slice(0, 50);
   const list = $("gen-picker-items"); list.replaceChildren();
-  if (items.length) list.append(element("h4", query ? "Matching logins" : "Logins for this site"));
+  if (items.length) list.append(element("h4", query ? t("matchingLogins") : t("loginsForThisSite")));
   for (const item of items) {
     const choice = element("button"); choice.type = "button";
-    choice.append(element("strong", item.name), element("small", item.username || "No username"));
+    choice.append(element("strong", item.name), element("small", item.username || t("noUsername")));
     choice.onclick = () => attempt(() => updateWithGenerated(item.id)); list.append(choice);
   }
-  if (!items.length) list.append(element("p", query ? "No logins match." : "No logins for this site. Search your vault above.", "empty"));
+  if (!items.length) list.append(element("p", query ? t("noLoginsMatch") : t("noLoginsForSite"), "empty"));
 }
 async function updateWithGenerated(id) {
   const password = requireGenerated();
@@ -2194,7 +2208,7 @@ async function updateWithGenerated(id) {
   const cipher = structuredClone(currentDetail.cipher); cipher.data = { ...cipher.data, password };
   const noAutofill = Array.isArray(preference.autofillExcludedItems) && preference.autofillExcludedItems.includes(id);
   closeGeneratorPicker(); editItem(false, { item: id, revision: currentDetail.revision, cipher, noAutofill });
-  message("New password filled in. Review and save to update this login.");
+  noticeOk(t("newPasswordFilledIn"));
 }
 $("gen-save-existing").onclick = () => attempt(async () => {
   requireGenerated();
@@ -2204,10 +2218,10 @@ $("gen-save-existing").onclick = () => attempt(async () => {
 });
 $("gen-picker-query").oninput = () => { clearTimeout(pickerTimer); pickerTimer = setTimeout(() => attempt(loadGeneratorPicker), 150); };
 $("copy-generated").onclick = () => attempt(async () => {
-  if (!generatedValue) throw new Error("Generate a value first.");
+  if (!generatedValue) throw new Error(t("generateFirst"));
   await request("copy_text", { text: generatedValue });
-  clearTimeout(copiedTimer); $("copy-generated").classList.remove("is-copied"); $("copy-generated").dataset.motion = bannerAnimated() ? "on" : "off"; void $("copy-generated").offsetWidth; $("copy-generated").classList.add("is-copied"); $("copy-generated-label").textContent = "Copied";
-  copiedTimer = setTimeout(() => { $("copy-generated").classList.remove("is-copied"); $("copy-generated-label").textContent = "Copy"; }, 1600);
+  clearTimeout(copiedTimer); $("copy-generated").classList.remove("is-copied"); $("copy-generated").dataset.motion = bannerAnimated() ? "on" : "off"; void $("copy-generated").offsetWidth; $("copy-generated").classList.add("is-copied"); $("copy-generated-label").textContent = t("copied");
+  copiedTimer = setTimeout(() => { $("copy-generated").classList.remove("is-copied"); $("copy-generated-label").textContent = t("copy"); }, 1600);
 });
 // Vault health: tiles that jump to the sections below, each listing the logins
 // to open. Long lists show a page at a time.
@@ -2230,14 +2244,14 @@ setInterval(() => attempt(async () => {
     if (id) { approvalId = id; await refresh(); return; }
   }
   const status = await request("status");
-  if (!unlocked && status.unlocked) { await refresh(); message("Vault unlocked."); return; }
+  if (!unlocked && status.unlocked) { await refresh(); noticeOk(t("vaultUnlocked")); return; }
   // refresh() redraws the lock state (buttons, fingerprint, account rows) from
   // the status; it sets `unlocked`, so this cannot fire twice for one change.
-  if (unlocked && !status.unlocked) { await refresh(status); message("Vault locked by rbw-agent."); return; }
+  if (unlocked && !status.unlocked) { await refresh(status); noticeWarn(t("vaultLockedByAgent")); return; }
   // One account locked (or unlocked) elsewhere while the others stay as they were.
   if (unlocked && status.unlocked && lockSignature(status.accountStates) !== accountLockSignature) {
     const locked = (status.accountStates || []).filter(state => !state.unlocked && accountStates.some(known => known.name === state.name && known.unlocked)).map(state => state.name);
-    await refresh(status); if (locked.length) message(`${locked.join(", ")} locked by rbw-agent.`);
+    await refresh(status); if (locked.length) message(t("accountsLockedByAgent", locked.join(", ")));
   }
 }), 3000);
 attempt(async () => {
@@ -2294,7 +2308,7 @@ attempt(async () => {
     const notice = await request("popup_notice");
     if (notice && !approvalId && !draft) message(notice.text, notice.error);
     const syncFailure = !notice && !approvalId && !draft ? await request("passkey_sync_failure").catch(() => null) : null;
-    if (syncFailure) message(`The vault could not sync after signing in to ${new URL(syncFailure.origin).host} with a passkey. Sync before using that passkey again.`, true, { label: "Sync now", run: async () => { message("Working…"); await request("sync"); message(""); await refresh(); } });
+    if (syncFailure) message(t("passkeySyncFailed", new URL(syncFailure.origin).host), true, { label: t("syncNow"), run: async () => { noticeQuiet(t("working")); await request("sync"); message(""); await refresh(); } });
   } finally { loading(false); }
 });
 
@@ -2303,44 +2317,43 @@ const SEND_DAYS = [1, 2, 3, 7, 14, 30];
 let sendType = "text";
 function relativeDays(date) {
   const hours = (new Date(date).getTime() - Date.now()) / 3600000;
-  if (hours < 1) return "within the hour";
-  if (hours < 24) return `in ${Math.round(hours)} hours`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? "in 1 day" : `in ${days} days`;
+  if (hours < 1) return t("withinTheHour");
+  if (hours < 24) return tn("inHours", Math.round(hours));
+  return tn("inDays", Math.round(hours / 24));
 }
 async function loadSends() {
   const refresh = $("refresh-sends"); refresh.classList.add("is-syncing"); refresh.disabled = true;
   try { await listSends(); } finally { refresh.classList.remove("is-syncing"); refresh.disabled = false; }
 }
 async function listSends() {
-  show("send"); message("Loading Sends…");
+  show("send"); noticeQuiet(t("loadingSends"));
   const items = await send("list"); $("send-items").replaceChildren();
   // With nothing to list, the empty state's own button is the way in, and the popup only needs its height.
   sendCount = items.length; document.documentElement.toggleAttribute("data-send-empty", !items.length); $("add").hidden = !items.length;
   const files = items.filter(item => item.type === 1).length;
-  $("send-summary").textContent = items.length ? `${items.length} active · ${files} ${files === 1 ? "file" : "files"}` : "";
+  $("send-summary").textContent = items.length ? t("sendSummary", items.length, tn("sendFiles", files)) : "";
   for (const item of items) {
     const row = element("article", null, `send-row${item.disabled ? " is-disabled" : ""}`);
     const badge = element("span", null, "send-badge"); badge.append(icon(item.type === 1 ? "upload" : "note")); row.append(badge);
     const main = button("", async () => editSend(await send("detail", { id: item.id })), "item-main");
     const meta = element("div", null, "send-meta");
     const chip = (text, cls, name) => { const el = element("span", null, cls); if (name) el.append(icon(name)); el.append(document.createTextNode(text)); meta.append(el); };
-    if (item.disabled) chip("Disabled", "is-off");
-    if (item.deletionDate) { const soon = new Date(item.deletionDate).getTime() - Date.now() < 86400000 * 2; chip(`Deletes ${relativeDays(item.deletionDate)}`, soon ? "is-soon" : ""); }
-    chip(item.maxAccessCount ? `${item.accessCount || 0}/${item.maxAccessCount} views` : `${item.accessCount || 0} views`, item.maxAccessCount && (item.accessCount || 0) >= item.maxAccessCount ? "is-off" : "");
-    if (item.hasPassword) chip("Password", "", "lock");
+    if (item.disabled) chip(t("disabledChip"), "is-off");
+    if (item.deletionDate) { const soon = new Date(item.deletionDate).getTime() - Date.now() < 86400000 * 2; chip(t("deletesIn", relativeDays(item.deletionDate)), soon ? "is-soon" : ""); }
+    chip(item.maxAccessCount ? t("viewsLimit", item.accessCount || 0, item.maxAccessCount) : tn("views", item.accessCount || 0), item.maxAccessCount && (item.accessCount || 0) >= item.maxAccessCount ? "is-off" : "");
+    if (item.hasPassword) chip(t("password"), "", "lock");
     main.append(element("strong", item.name), meta); row.append(main);
     const actions = element("div", null, "item-actions");
-    actions.append(actionButton("Copy link", "copy", async () => { await send("copy", { id: item.id }); message("Send link copied using rbw clipboard settings."); }));
-    if (item.hasPassword) actions.append(actionButton("Remove password", "unlock", async () => { if (!await confirmDialog({ title: "Remove the access password?", text: `Anyone with the link to “${item.name}” can open it without a password.`, confirm: "Remove password", icon: "unlock", danger: true })) return; await send("remove_password", { id: item.id }); await loadSends(); }));
-    actions.append(actionButton("Delete", "trash", async () => { if (!await confirmDialog({ title: `Delete “${item.name}”?`, text: "The link stops working immediately. This can’t be undone.", confirm: "Delete Send", danger: true })) return; await send("delete", { id: item.id }); await loadSends(); }, "danger"));
+    actions.append(actionButton(t("copyLink"), "copy", async () => { await send("copy", { id: item.id }); noticeOk(t("sendLinkCopied")); }));
+    if (item.hasPassword) actions.append(actionButton(t("removePassword"), "unlock", async () => { if (!await confirmDialog({ title: t("removeAccessPasswordTitle"), text: t("removeAccessPasswordText", item.name), confirm: t("removePassword"), icon: "unlock", danger: true })) return; await send("remove_password", { id: item.id }); await loadSends(); }));
+    actions.append(actionButton(t("delete"), "trash", async () => { if (!await confirmDialog({ title: t("deleteSendTitle", item.name), text: t("deleteSendText"), confirm: t("deleteSend"), danger: true })) return; await send("delete", { id: item.id }); await loadSends(); }, "danger"));
     row.append(actions);
     $("send-items").append(row);
   }
   if (!items.length) {
     const empty = element("div", null, "send-empty"); const art = element("span", null, "send-empty-art"); art.append(icon("send"));
-    const create = actionButton("New Send", "plus", async () => editSend(), "primary");
-    empty.append(art, element("h3", "Share something securely"), element("p", "Send end-to-end encrypted text or files with a link that expires on its own."), create);
+    const create = actionButton(t("newSend"), "plus", async () => editSend(), "primary");
+    empty.append(art, element("h3", t("shareSecurely")), element("p", t("shareSecurelyText")), create);
     $("send-items").append(empty);
   }
   message("");
@@ -2359,48 +2372,48 @@ function setSendDays(days) {
 function renderSendFile() {
   const file = $("send-file").files[0]; const locked = $("send-file").disabled;
   $("send-file-field").classList.toggle("has-file", !!file); $("send-file-field").classList.toggle("is-locked", locked);
-  $("send-file-name").textContent = file ? file.name : locked ? "File can’t be replaced" : "Choose a file";
-  $("send-file-hint").textContent = file ? `${(file.size / 1048576).toFixed(file.size < 1048576 ? 2 : 1)} MB · encrypted before upload` : locked ? "Create a new Send to share another file" : "or drop it here · encrypted before upload";
+  $("send-file-name").textContent = file ? file.name : locked ? t("fileCannotBeReplaced") : t("chooseAFile");
+  $("send-file-hint").textContent = file ? t("fileSizeEncrypted", (file.size / 1048576).toFixed(file.size < 1048576 ? 2 : 1)) : locked ? t("createNewSendForFile") : t("orDropItHereEncrypted");
 }
 function editSend(item = null) {
   sendId = item?.id || null;
   for (const [id, value] of [["send-name", item?.name], ["send-text", item?.text], ["send-notes", item?.notes], ["send-password", ""], ["send-max", item?.maxAccessCount], ["send-expiration", item?.expirationDate ? new Date(new Date(item.expirationDate).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""]]) $(id).value = value || "";
   $("send-file").value = ""; $("send-file").disabled = !!item; $("send-text").disabled = item?.type === 1;
-  $("send-password").type = "password"; $("send-password").placeholder = item ? "Leave blank to keep the current one" : "Optional"; $("send-password-reveal").replaceChildren(icon("eye"));
+  $("send-password").type = "password"; $("send-password").placeholder = item ? t("leaveBlankToKeep") : t("optional"); $("send-password-reveal").replaceChildren(icon("eye"));
   setSendType(item?.type === 1 ? "file" : "text");
   for (const option of $("send-type").querySelectorAll("button")) option.disabled = !!item;
   setSendDays(7);
   for (const chip of $("send-days-chips").children) chip.disabled = !!item;
-  $("send-days").disabled = !!item; $("send-days-chips").closest(".send-card").querySelector(".send-field-label").textContent = item ? `Deletes ${relativeDays(item.deletionDate)}` : "Delete after";
+  $("send-days").disabled = !!item; $("send-days-chips").closest(".send-card").querySelector(".send-field-label").textContent = item ? t("deletesIn", relativeDays(item.deletionDate)) : t("deleteAfter");
   $("send-hidden").checked = !!item?.hidden; $("send-hide-email").checked = item?.hideEmail !== false; $("send-disabled").checked = !!item?.disabled;
   renderSendFile();
   show("send-editor");
 }
 for (const days of SEND_DAYS) {
-  const chip = element("button", `${days}d`); chip.type = "button"; chip.setAttribute("aria-label", days === 1 ? "1 day" : `${days} days`); chip.dataset.days = days; chip.setAttribute("role", "radio");
+  const chip = element("button", t("daysShort", days)); chip.type = "button"; chip.setAttribute("aria-label", tn("daysLabel", days)); chip.dataset.days = days; chip.setAttribute("role", "radio");
   chip.onclick = () => setSendDays(days); $("send-days-chips").append(chip);
 }
 $("send-type").onclick = event => { const option = event.target.closest("button"); if (option && !option.disabled) setSendType(option.dataset.type); };
 $("send-file").onchange = renderSendFile;
 for (const [type, dragging] of [["dragenter", true], ["dragover", true], ["dragleave", false], ["drop", false]]) $("send-file-field").addEventListener(type, () => $("send-file-field").classList.toggle("is-dragging", dragging));
-$("send-password-reveal").onclick = () => { const input = $("send-password"); const reveal = input.type === "password"; input.type = reveal ? "text" : "password"; $("send-password-reveal").replaceChildren(icon(reveal ? "eye-off" : "eye")); $("send-password-reveal").title = reveal ? "Hide" : "Show"; $("send-password-reveal").setAttribute("aria-label", $("send-password-reveal").title); };
+$("send-password-reveal").onclick = () => { const input = $("send-password"); const reveal = input.type === "password"; input.type = reveal ? "text" : "password"; $("send-password-reveal").replaceChildren(icon(reveal ? "eye-off" : "eye")); $("send-password-reveal").title = reveal ? t("hide") : t("show"); $("send-password-reveal").setAttribute("aria-label", $("send-password-reveal").title); };
 $("refresh-sends").onclick = () => attempt(loadSends);
 $("send-form").onsubmit = event => { event.preventDefault(); attempt(async () => {
   let token;
   try {
-    if (sendType === "file" && !sendId && !$("send-file").files[0]) throw new Error("Choose a file to send.");
+    if (sendType === "file" && !sendId && !$("send-file").files[0]) throw new Error(t("chooseFileToSend"));
     const file = sendType === "file" ? $("send-file").files[0] : null;
     if (file) {
       token = await request("upload_begin", { item: "", name: file.name, size: file.size });
       for (let offset = 0; offset < file.size; offset += 192 * 1024) {
         const bytes = new Uint8Array(await file.slice(offset, offset + 192 * 1024).arrayBuffer());
         let text = ""; for (const byte of bytes) text += String.fromCharCode(byte);
-        await request("upload_chunk", { token, offset, data: btoa(text) }); message("Uploading file to rbw…");
+        await request("upload_chunk", { token, offset, data: btoa(text) }); noticeQuiet(t("uploadingFile"));
       }
     }
     const password = $("send-password").value; $("send-password").value = "";
     await send("save", { id: sendId, name: $("send-name").value, text: sendType === "text" ? $("send-text").value : "", notes: $("send-notes").value, password, days: Number($("send-days").value), maxAccessCount: $("send-max").value ? Number($("send-max").value) : null, expirationDate: $("send-expiration").value ? new Date($("send-expiration").value).toISOString() : null, hidden: $("send-hidden").checked, hideEmail: $("send-hide-email").checked, disabled: $("send-disabled").checked, file_token: token || null });
-    $("send-text").value = ""; $("send-notes").value = ""; $("send-file").value = ""; await loadSends(); message("Send saved.");
+    $("send-text").value = ""; $("send-notes").value = ""; $("send-file").value = ""; await loadSends(); noticeOk(t("sendSaved"));
   } finally { if (token) await request("upload_cancel", { token }).catch(() => {}); }
 }); };
 
@@ -2424,7 +2437,7 @@ function startMarquee(row) {
   const step = now => {
     if (!row.isConnected) { stopMarquee(); return; }
     begin ??= now;
-    const t = (now - begin) % period, progress = Math.min(1, Math.max(0, (t - MARQUEE_PAUSE) / scrolling));
+    const phase = (now - begin) % period, progress = Math.min(1, Math.max(0, (phase - MARQUEE_PAUSE) / scrolling));
     marqueeTexts.forEach((text, index) => { text.scrollLeft = distances[index] * progress; });
     marqueeFrame = requestAnimationFrame(step);
   };

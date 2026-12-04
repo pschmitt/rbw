@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import vm from "node:vm";
+import {english} from "./i18n-helper.mjs";
 
 const popup = readFileSync(new URL("../extension/popup.js", import.meta.url), "utf8");
 const background = readFileSync(new URL("../extension/background.js", import.meta.url), "utf8");
@@ -15,7 +16,7 @@ function element() {
 function harness() {
   const elements = {};
   const context = vm.createContext({
-    $: id => elements[id] ??= element(), icon: () => ({}), bannerAnimated: () => false,
+    ...english, $: id => elements[id] ??= element(), icon: () => ({}), bannerAnimated: () => false,
     hideNotification() {}, setTimeout, clearTimeout, notificationTimer: 0, notificationLeaving: 0,
     show() {}, clearVault() {}, unlocked: true, showDiagnostic() {}, announce() {},
   });

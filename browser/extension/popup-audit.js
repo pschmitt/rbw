@@ -8,7 +8,7 @@ function auditPaged(container, entries, size, render) {
   const step = () => {
     for (const entry of entries.slice(shown, shown + size)) container.insertBefore(render(entry), more);
     shown = Math.min(entries.length, shown + size);
-    if (shown >= entries.length) more.remove(); else more.textContent = `Show ${Math.min(size, entries.length - shown)} more · ${entries.length - shown} left`;
+    if (shown >= entries.length) more.remove(); else more.textContent = t("showMoreLeft", Math.min(size, entries.length - shown), entries.length - shown);
   };
   more.onclick = step; container.append(more); step();
 }
@@ -16,7 +16,7 @@ function auditSection(id, iconName, title, tone, count, note, fill) {
   const section = element(count ? "details" : "div", null, `health-section tone-${count ? tone : "ok"}`); section.id = id;
   const head = element(count ? "summary" : "div", null, count ? "" : "health-head");
   const badge = element("span", null, "health-badge small"); badge.append(icon(count ? iconName : "check"));
-  const text = element("span", null, "health-section-title"); text.append(element("strong", title), element("small", count ? note : "All clear"));
+  const text = element("span", null, "health-section-title"); text.append(element("strong", title), element("small", count ? note : t("allClear")));
   head.append(badge, text);
   if (!count) { section.append(head); return section; }
   const chevron = element("span", null, "health-chevron"); chevron.append(icon("chevron-down"));
@@ -32,21 +32,20 @@ function dropExposed() { auditExposed = null; }
 function exposedPrompt(note, again) {
   const section = element("details", null, "health-section tone-idle"); section.id = "health-exposed"; section.dataset.pending = "1";
   const head = element("summary"), badge = element("span", null, "health-badge small"); badge.append(icon("warning"));
-  const text = element("span", null, "health-section-title"); text.append(element("strong", "Exposed passwords"), element("small", again ? "Some passwords could not be checked" : "Not checked yet"));
+  const text = element("span", null, "health-section-title"); text.append(element("strong", t("exposedPasswords")), element("small", again ? t("someNotChecked") : t("notCheckedYet")));
   const chevron = element("span", null, "health-chevron"); chevron.append(icon("chevron-down"));
   head.append(badge, text, chevron); section.append(head);
-  const body = element("div", null, "health-body"), check = element("button", again ? "Try again" : "Check for exposed passwords", "primary health-check"); check.type = "button";
+  const body = element("div", null, "health-body"), check = element("button", again ? t("tryAgain") : t("checkExposed"), "primary health-check"); check.type = "button";
   check.onclick = () => attempt(runExposed);
   body.append(element("p", note, "hint"), check); section.append(body);
   return section;
 }
-const EXPOSED_NOTE = "Looks your passwords up in Have I Been Pwned’s list of known data breaches. For each password only the first 5 characters of its SHA-1 hash are sent to api.pwnedpasswords.com, so neither the password nor the rest of the hash leaves this device. Nothing else about your vault is sent.";
 function exposedSection(card) {
   const result = auditExposed && auditExposed.run === healthRun ? auditExposed.result : null;
-  if (!result) return [exposedPrompt(EXPOSED_NOTE, false), null];
+  if (!result) return [exposedPrompt(t("exposedNote"), false), null];
   const items = result.exposed_items || [];
-  if (result.unchecked && !items.length) return [exposedPrompt(result.checked ? `${result.unchecked} of ${result.checked + result.unchecked} passwords could not be checked.` : "Could not reach Have I Been Pwned. Check your connection and try again.", true), null];
-  const section = auditSection("health-exposed", "warning", "Exposed passwords", "danger", items.length, `Found in known data breaches${result.unchecked ? `; ${result.unchecked} could not be checked` : ""}`, body => card(body, items));
+  if (result.unchecked && !items.length) return [exposedPrompt(result.checked ? t("uncheckedOfTotal", result.unchecked, result.checked + result.unchecked) : t("couldNotReachHibp"), true), null];
+  const section = auditSection("health-exposed", "warning", t("exposedPasswords"), "danger", items.length, result.unchecked ? t("foundInBreachesUnchecked", result.unchecked) : t("foundInBreaches"), body => card(body, items));
   return [section, items.length];
 }
 function renderAudit(result) {
@@ -60,42 +59,42 @@ function renderAudit(result) {
   const card = (body, entries) => { const box = element("div", null, "health-group"); body.append(box); auditPaged(box, entries, AUDIT_PAGE.items, auditItem); };
   const [exposed, exposedCount] = exposedSection(card);
   const sections = [
-    auditSection("health-reused", "warning", "Reused passwords", "danger", reused.length, `${sharing} logins share ${reused.length} ${reused.length === 1 ? "password" : "passwords"}`, body => auditPaged(body, reused, AUDIT_PAGE.groups, group => {
-      const box = element("div", null, "health-group"); box.append(element("div", `Shared by ${group.length} logins`, "health-group-head"), ...group.map(auditItem)); return box;
+    auditSection("health-reused", "warning", t("reusedPasswords"), "danger", reused.length, tn("loginsSharePasswords", reused.length, sharing), body => auditPaged(body, reused, AUDIT_PAGE.groups, group => {
+      const box = element("div", null, "health-group"); box.append(element("div", t("sharedByLogins", group.length), "health-group-head"), ...group.map(auditItem)); return box;
     })),
     exposed,
-    auditSection("health-weak", "lock", "Weak passwords", "danger", weak.length, "Easy to guess: common words, patterns or too little variety", body => card(body, weak)),
-    auditSection("health-short", "lock", "Short passwords", "warn", short.length, "Fewer than 12 characters", body => card(body, short)),
-    auditSection("health-insecure", "warning", "Unsecured websites", "warn", insecure.length, "Saved with an http:// address, so the password travels unencrypted", body => card(body, insecure)),
-    auditSection("health-totp", "shield", "No authenticator code", "warn", noTotpCount, "Says nothing about the site’s other 2FA options", body => {
-      if (noTotp.length) card(body, noTotp); else body.append(element("p", `${noTotpCount} password logins have no TOTP saved.`, "hint"));
+    auditSection("health-weak", "lock", t("weakPasswords"), "danger", weak.length, t("weakNote"), body => card(body, weak)),
+    auditSection("health-short", "lock", t("shortPasswords"), "warn", short.length, t("fewerThan12"), body => card(body, short)),
+    auditSection("health-insecure", "warning", t("unsecuredWebsites"), "warn", insecure.length, t("unsecuredNote"), body => card(body, insecure)),
+    auditSection("health-totp", "shield", t("noAuthenticatorCode"), "warn", noTotpCount, t("noTotpNote"), body => {
+      if (noTotp.length) card(body, noTotp); else body.append(element("p", t("noTotpSaved", noTotpCount), "hint"));
     }),
   ];
   const tiles = element("div", null, "health-tiles");
-  for (const [label, count, tone, section] of [["Reused", reused.length, "danger", sections[0]], ["Exposed", exposedCount, "danger", sections[1]], ["Weak", weak.length, "danger", sections[2]], ["Short", short.length, "warn", sections[3]], ["Unsecured", insecure.length, "warn", sections[4]], ["No TOTP", noTotpCount, "warn", sections[5]]]) {
+  for (const [label, count, tone, section] of [[t("tileReused"), reused.length, "danger", sections[0]], [t("tileExposed"), exposedCount, "danger", sections[1]], [t("tileWeak"), weak.length, "danger", sections[2]], [t("tileShort"), short.length, "warn", sections[3]], [t("tileUnsecured"), insecure.length, "warn", sections[4]], [t("tileNoTotp"), noTotpCount, "warn", sections[5]]]) {
     const unchecked = count === null;
     const tile = element("button", null, `health-tile${unchecked ? "" : ` tone-${count ? tone : "ok"}`}`); tile.type = "button"; tile.append(element("strong", unchecked ? "?" : String(count)), element("small", label));
     tile.onclick = () => { if (section.tagName === "DETAILS") section.open = true; section.scrollIntoView({ block: "start", behavior: "smooth" }); };
     tiles.append(tile);
   }
-  const note = result.logins == null ? "Checked locally." : `${result.logins} ${result.logins === 1 ? "login" : "logins"} checked locally.`;
-  $("audit-results").replaceChildren(tiles, ...sections, element("p", `${note} Passwords never leave rbw${auditExposed && auditExposed.run === healthRun ? ", apart from the hash prefixes of the breach check" : ""}.`, "hint health-foot"));
+  const note = result.logins == null ? t("checkedLocally") : tn("loginsCheckedLocally", result.logins);
+  $("audit-results").replaceChildren(tiles, ...sections, element("p", t(auditExposed && auditExposed.run === healthRun ? "passwordsNeverLeaveBreach" : "passwordsNeverLeave", note), "hint health-foot"));
   const first = sections.find(section => section.tagName === "DETAILS" && !section.dataset.pending); if (first) first.open = true;
 }
 async function runExposed() {
   const run = healthRun, button = document.querySelector(".health-check");
-  if (button) { button.disabled = true; button.textContent = "Checking…"; }
+  if (button) { button.disabled = true; button.textContent = t("checking"); }
   try {
     const result = await request("audit_exposed");
     if (run !== healthRun) return;
     auditExposed = { run, result };
     if (auditLast) renderAudit(auditLast);
     const section = $("health-exposed"); if (section) { if (section.tagName === "DETAILS") section.open = true; section.scrollIntoView({ block: "start" }); }
-  } finally { if (button && button.isConnected) { button.disabled = false; button.textContent = "Check for exposed passwords"; } }
+  } finally { if (button && button.isConnected) { button.disabled = false; button.textContent = t("checkExposed"); } }
 }
 function renderAuditLoading() {
   const box = element("div", null, "health-loading"), spin = element("span", null, "health-spinner"); spin.append(icon("refresh"));
-  box.append(spin, element("strong", "Checking your vault"), element("small", "Looking for reused, weak and short passwords and unsecured sites. This stays on this device."));
+  box.append(spin, element("strong", t("checkingYourVault")), element("small", t("checkingYourVaultText")));
   $("audit-results").replaceChildren(box);
 }
 async function runAudit() {

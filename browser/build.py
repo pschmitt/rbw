@@ -65,26 +65,28 @@ for target in ("firefox", "chromium"):
         "manifest_version": 3,
         "name": "rbw",
         "version": VERSION,
-        "description": "Use your existing rbw-agent vault in the browser.",
+        # Texts come from extension/_locales (English is the default).
+        "default_locale": "en",
+        "description": "__MSG_extDescription__",
         "permissions": ["nativeMessaging", "activeTab", "scripting", "storage", "contextMenus", "webNavigation", "alarms", "clipboardWrite"],
         "host_permissions": ["https://*/*", "http://*/*"],
         "content_scripts": [
             {"matches": ["https://*/*", "http://*/*"], "js": ["passkey-shim.js", "webauthn.js"], "run_at": "document_start", "all_frames": True, "world": "MAIN"},
-            {"matches": ["https://*/*", "http://*/*"], "js": ["icons.js", "fill-targets.js", "top-layer.js", "content.js"], "run_at": "document_start", "all_frames": True},
+            {"matches": ["https://*/*", "http://*/*"], "js": ["i18n.js", "icons.js", "fill-targets.js", "top-layer.js", "content.js"], "run_at": "document_start", "all_frames": True},
         ],
         "web_accessible_resources": [{"resources": ["inline.html"], "matches": ["https://*/*", "http://*/*"]}],
         "options_ui": {"page": "options.html", "open_in_tab": True},
         "commands": {
-            "open-vault": {"suggested_key": {"default": "Ctrl+Shift+Y"}, "description": "Open rbw vault"},
-            "fill-login": {"suggested_key": {"default": "Ctrl+Shift+L"}, "description": "Fill matching login"},
-            "generate-password": {"suggested_key": {"default": "Ctrl+Shift+9"}, "description": "Generate a password and copy it"},
+            "open-vault": {"suggested_key": {"default": "Ctrl+Shift+Y"}, "description": "__MSG_commandOpenVault__"},
+            "fill-login": {"suggested_key": {"default": "Ctrl+Shift+L"}, "description": "__MSG_commandFillLogin__"},
+            "generate-password": {"suggested_key": {"default": "Ctrl+Shift+9"}, "description": "__MSG_commandGeneratePassword__"},
         },
         "icons": {str(size): f"icons/rbw-{size}.png" for size in [16, 32, 48, 64, 96, 128, 256]},
         "action": {"default_popup": "popup.html", "default_title": "rbw", "default_icon": toolbar_icons},
         "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'"},
     }
     if target == "firefox":
-        manifest["background"] = {"scripts": ["fill-targets.js", "fill.js", "toolbar-icon.js", "remote-agent.js", "background.js"]}
+        manifest["background"] = {"scripts": ["i18n.js", "fill-targets.js", "fill.js", "toolbar-icon.js", "remote-agent.js", "background.js"]}
         manifest["sidebar_action"] = {"default_panel": "popup.html?surface=window", "default_title": "rbw", "default_icon": toolbar_icons}
         manifest["browser_specific_settings"] = {"gecko": {
             "id": "rbw-browser@pschmitt.dev",

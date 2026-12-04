@@ -6,7 +6,7 @@ import globals from "globals";
 // Top-level functions shared between the scripts one page loads together
 // (see the <script> tags in the .html files and background.scripts).
 const shared = Object.fromEntries(
-  ["icon", "stampResult", "accountColor", "accountTextColor", "confirmDialog", "confirmLock", "lockManagedControls",
+  ["icon", "t", "tn", "i18nLocale", "stampResult", "accountColor", "accountTextColor", "confirmDialog", "confirmLock", "lockManagedControls",
    "fillPage", "rbwFillTargets", "undoPageFill", "showFillNotice", "marked", "DOMPurify", "importScripts"].map(name => [name, "readonly"]),
 );
 

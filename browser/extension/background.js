@@ -1,5 +1,5 @@
 /* Native operations are only exposed to our own UI, never directly to pages. */
-if (typeof importScripts === "function") importScripts("fill.js", "toolbar-icon.js", "remote-agent.js");
+if (typeof importScripts === "function") importScripts("i18n.js", "fill.js", "toolbar-icon.js", "remote-agent.js");
 const api = globalThis.browser || chrome;
 let serial = 0;
 let queue = Promise.resolve();
@@ -459,7 +459,7 @@ async function fingerprintUnlock(account) {
 
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.url || !/^https?:\/\//.test(tab.url)) throw new Error("Open an HTTP or HTTPS page first.");
+  if (!tab?.url || !/^https?:\/\//.test(tab.url)) throw new Error(t("openHttpPageFirst"));
   return tab;
 }
 function isSecureFillUrl(url, allowHttpFill = false) {
@@ -468,12 +468,12 @@ function isSecureFillUrl(url, allowHttpFill = false) {
 function badge(tabId) {
   const locked = vaultUnlocked === false;
   const partial = !locked && lockedAccounts.length > 0;
-  const partialTitle = `rbw — ${lockedAccounts.join(", ")} locked. Click to unlock.`;
+  const partialTitle = t("actionTitlePartial", lockedAccounts.join(", "));
   if (tabId === undefined) {
     Promise.resolve(api.action.setBadgeBackgroundColor({ color: locked ? "#b3261e" : partial ? "#87642a" : "#555555" })).catch(() => {});
     Promise.resolve(api.action.setBadgeText({ text: locked || partial ? "L" : "" })).catch(() => {});
     restoreIcon();
-    Promise.resolve(api.action.setTitle({ title: locked ? "rbw — Vault is locked. Click to unlock." : partial ? partialTitle : "rbw" })).catch(() => {});
+    Promise.resolve(api.action.setTitle({ title: locked ? t("actionTitleLocked") : partial ? partialTitle : "rbw" })).catch(() => {});
     for (const id of new Set([...badgeTabs, ...suggestionCounts.keys(), ...[...pending.values()].map(p => p.tabId), ...offers.keys()])) badge(id);
     return;
   }
@@ -485,7 +485,7 @@ function badge(tabId) {
   Promise.resolve(api.action.setBadgeBackgroundColor({ tabId, color: locked || syncFailed ? "#b3261e" : approval || offer || partial ? "#87642a" : "#555555" })).catch(() => {});
   const text = locked ? "L" : syncAnimation.active ? "" : approval || offer || syncFailed ? "!" : partial ? "L" : count ? (count > 99 ? "99+" : String(count)) : "";
   Promise.resolve(api.action.setBadgeText({ tabId, text })).catch(() => {});
-  Promise.resolve(api.action.setTitle({ tabId, title: locked ? "rbw — Vault is locked. Click to unlock." : approval ? "rbw — Passkey approval waiting. Click to continue." : offer ? "rbw — Login save suggestion is on this page." : syncFailed ? "rbw — Vault sync after passkey sign-in failed. Click to sync." : partial ? partialTitle : count ? `rbw — ${count} matching login${count === 1 ? "" : "s"}` : "rbw" })).catch(() => {});
+  Promise.resolve(api.action.setTitle({ tabId, title: locked ? t("actionTitleLocked") : approval ? t("actionTitleApproval") : offer ? t("actionTitleOffer") : syncFailed ? t("actionTitleSyncFailed") : partial ? partialTitle : count ? tn("actionTitleMatches", count) : "rbw" })).catch(() => {});
 }
 async function updateSuggestionsBadge(tabId, knownTab) {
   const token = {}; badgeRequests.set(tabId, token);
@@ -524,12 +524,19 @@ function bundledIcon(path) {
   return bundledIcons.get(path);
 }
 const getNotificationIcon = () => bundledIcon("icons/rbw-32.png");
+// The page-side notice (showFillNotice, which runs in the page and cannot call
+// t()) gets its fixed texts along with the notice.
+const fillNoticeLabels = () => ({
+  autofilled: t("noticeAutofilled"), item: t("item"), dismiss: t("noticeDismiss"), settings: t("settings"), openGenerator: t("noticeOpenGenerator"),
+  nextLogin: t("noticeNextLogin"), undo: t("noticeUndo"), undone: t("noticeUndone"), kept: t("noticeKept"), restoredText: t("noticeRestoredText"),
+  keptText: t("noticeKeptText"), undoUnavailable: t("noticeUndoUnavailable"),
+});
 async function notifyFill(tab, notice) {
   // Bundle the local brand image into the isolated notice; no public resources
   // or website requests are needed for notification branding.
   const prefs = await settings();
   await api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ["top-layer.js"] }).catch(() => {});
-  return api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: showFillNotice, args: [tab.url, { ...notice, animations: prefs.animations, animationSpeed: prefs.animationSpeed, icon: await getNotificationIcon() }] });
+  return api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: showFillNotice, args: [tab.url, { ...notice, labels: fillNoticeLabels(), animations: prefs.animations, animationSpeed: prefs.animationSpeed, icon: await getNotificationIcon() }] });
 }
 // Inline UI sessions: a content script opens one and hands its token only to
 // the extension frame it created. The frame's port is the sole way to act.
@@ -561,16 +568,16 @@ function closeTabInlineSessions(tabId) { for (const [token, session] of inlineSe
 // pointer-events:none decoys), then let the content script check that the
 // frame is unclipped, untransformed, opaque and topmost at the click point.
 const inlineVerificationErrors = {
-  closed: "The rbw prompt closed. Open it again.",
-  settling: "The rbw prompt is still opening. Click again in a moment.",
-  unfocused: "This page is not in the foreground. Focus it and click again.",
-  hidden: "The rbw prompt is hidden. Reload the page and try again.",
-  altered: "The page changed the appearance or size of the rbw prompt. Reload the page and try again.",
-  translucent: "The rbw prompt is transparent. Reload the page and try again.",
-  clipped: "Part of the rbw prompt is outside the window. Enlarge the window and try again.",
-  coordinates: "The click was outside the rbw prompt. Click the button again.",
-  covered: "Something is covering the rbw prompt. Close any overlays and try again.",
-  unavailable: "rbw could not check the prompt on this page. Reload the page and try again.",
+  closed: t("promptClosed"),
+  settling: t("inlineStillOpening"),
+  unfocused: t("inlineNotForeground"),
+  hidden: t("promptHidden"),
+  altered: t("promptAltered"),
+  translucent: t("promptTranslucent"),
+  clipped: t("promptClipped"),
+  coordinates: t("promptCoordinates"),
+  covered: t("promptCovered"),
+  unavailable: t("promptUnavailable"),
 };
 async function verifyInlineClick(session, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return inlineVerificationErrors.coordinates;
@@ -643,10 +650,10 @@ async function inlineMessage(port, message, state) {
         if (tab.id !== session.tabId || new URL(tab.url).origin !== new URL(session.url).origin) throw new Error("Page changed.");
         const credential = await native({ action: "credential", account, item: message.item, url: tab.url });
         const available = message.field === "totp" ? credential.hasTotp : credential[message.field];
-        if (!available) throw new Error(`This login has no ${message.field === "totp" ? "authenticator code" : message.field}.`);
+        if (!available) throw new Error(t("loginHasNoField", { username: t("fieldUsername"), password: t("fieldPassword"), totp: t("fieldAuthCode") }[message.field] || message.field));
         await native({ action: "copy", account, item: message.item, field: message.field });
         port.postMessage({ type: "copied", item: message.item, field: message.field });
-      } catch (error) { port.postMessage({ type: "rejected", error: error.message || "Could not copy." }); }
+      } catch (error) { port.postMessage({ type: "rejected", error: error.message || t("couldNotCopy") }); }
     } else if (["fill", "generate_fill"].includes(message.type) && session.allowed.has(message.item)) {
       const item = session.items.get(message.item) || {};
       const generate = message.type === "generate_fill";
@@ -656,19 +663,19 @@ async function inlineMessage(port, message, state) {
       const tab = await activeTab();
       if (tab.id !== session.tabId || new URL(tab.url).origin !== new URL(session.url).origin) throw new Error("Page changed.");
       await api.tabs.sendMessage(session.tabId, { action: "rbw_inline_refocus", token: session.token }, { frameId: session.frameId }).catch(() => {});
-      port.postMessage({ type: "state", item: message.item, active: true, name: item.name, text: generate ? `Saving a new password to ${item.name}…` : null });
+      port.postMessage({ type: "state", item: message.item, active: true, name: item.name, text: generate ? t("savingNewPasswordTo", item.name) : null });
       try {
         // Saved before it reaches the page, so a new password is never lost;
         // the old one moves to the item's password history.
         if (generate) await saveGeneratedPassword(message.item, tab.url);
         const count = await fill({ item: message.item, type: session.kind, displayName: item.name, expectedTab: tab.id, expectedUrl: tab.url }, account);
         port.postMessage({ type: "state", item: message.item, active: false, filled: count > 0, name: item.name });
-      } catch (error) { port.postMessage({ type: "state", item: message.item, active: false, error: error.message || "Could not fill this page." }); }
+      } catch (error) { port.postMessage({ type: "state", item: message.item, active: false, error: error.message || t("couldNotFillPage") }); }
     }
     return;
   }
   const offer = offers.get(session.tabId);
-  if (!offer || offer.origin !== session.origin) { port.postMessage({ type: "save_result", error: "Save suggestion expired." }); return; }
+  if (!offer || offer.origin !== session.origin) { port.postMessage({ type: "save_result", error: t("saveSuggestionExpired") }); return; }
   if (message.type === "save_choices") {
     try {
       // Only this site's logins can be updated (rbw rechecks the URI natively).
@@ -682,7 +689,7 @@ async function inlineMessage(port, message, state) {
     if (verificationError) { port.postMessage({ type: "save_result", error: verificationError }); return; }
     port.postMessage({ type: "save_started" });
     try { await applySaveOffer(session.tabId, typeof message.item === "string" ? message.item : null, account); }
-    catch (error) { port.postMessage({ type: "save_result", error: error.message || "Could not save login." }); return; }
+    catch (error) { port.postMessage({ type: "save_result", error: error.message || t("couldNotSaveLogin") }); return; }
     session.savedItem = offer.addUri?.id || message.item || (await classifySaveOffer(account, offer.url, offer.username, offer.password)).item || null;
     session.savedAccount = offer.addUri?.account || account;
     port.postMessage({ type: "save_result", success: offer.addUri ? "site" : message.item ? "updated" : "saved", editable: !!session.savedItem });
@@ -706,7 +713,7 @@ api.runtime.onConnect.addListener(port => {
   port.onMessage.addListener(message => {
     // Resizing must not wait for a slow save or sync in the action queue.
     if (message.type === "size" && state.session) { inlineMessage(port, message, state); return; }
-    chain = chain.then(() => inlineMessage(port, message, state)).catch(error => { try { port.postMessage({ type: "rejected", error: error.message || "Request failed." }); } catch (_) { /* Closed. */ } });
+    chain = chain.then(() => inlineMessage(port, message, state)).catch(error => { try { port.postMessage({ type: "rejected", error: error.message || t("requestFailed") }); } catch (_) { /* Closed. */ } });
   });
 });
 // Compare a submitted login with this site's stored logins, natively and in
@@ -755,7 +762,7 @@ async function saveGeneratedPassword(item, url) {
   clearMetadata();
 }
 async function applySaveOffer(tabId, item, account) {
-  const offer = offers.get(tabId); if (!offer) throw new Error("Save suggestion expired.");
+  const offer = offers.get(tabId); if (!offer) throw new Error(t("saveSuggestionExpired"));
   await saveOfferLogin(offer, item, account);
   clearTimeout(offer.timer); offers.delete(tabId); badge();
   return true;
@@ -973,15 +980,15 @@ async function copyToClipboard(tab, token, documentId, text) {
     area.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (_) { /* Not allowed. */ }
     host.remove(); return ok;
   } });
-  if (!result?.result) throw new Error("Could not write to the clipboard.");
+  if (!result?.result) throw new Error(t("clipboardWriteFailed"));
 }
 async function fill(message, account) {
   const tab = await activeTab();
   const prefs = await settings();
   if (!isSecureFillUrl(tab.url, prefs.allowHttpFill)) throw new Error("rbw does not fill passwords into insecure HTTP pages.");
-  if (message.expectedTab !== undefined && (tab.id !== message.expectedTab || tab.url !== message.expectedUrl)) throw new Error("The active page changed.");
-  if (isAutofillBlocked(tab.url, prefs.autofillBlocklist)) throw new Error("Autofill is blocked for this site in rbw settings.");
-  if (isItemAutofillExcluded(message.item, prefs.autofillExcludedItems)) throw new Error("This item is marked Do not autofill.");
+  if (message.expectedTab !== undefined && (tab.id !== message.expectedTab || tab.url !== message.expectedUrl)) throw new Error(t("activePageChanged"));
+  if (isAutofillBlocked(tab.url, prefs.autofillBlocklist)) throw new Error(t("autofillBlockedSite"));
+  if (isItemAutofillExcluded(message.item, prefs.autofillExcludedItems)) throw new Error(t("itemNotAutofilled"));
   const token = crypto.randomUUID();
   await api.tabs.sendMessage(tab.id, { action: "rbw_fill_state", token, active: true, item: message.item, name: message.displayName }).catch(() => {});
   const fillKind = message.type && message.type !== "login" ? message.type : "login";
@@ -995,10 +1002,10 @@ async function fill(message, account) {
       const detail = await native({ action: "detail", account, item: message.item });
       credential = { ...detail.cipher.data, custom: detail.cipher.fields };
       label = detail.cipher.name;
-      if (!["card", "identity"].includes(credential.type)) throw new Error("This item cannot fill a form.");
+      if (!["card", "identity"].includes(credential.type)) throw new Error(t("itemCannotFill"));
     } else {
       credential = { type: "login", ...await native({ action: "credential", account, item: message.item, url: tab.url, manual: message.manual === true }) };
-      if (message.totpOnly && !(credential.hasTotp === true && prefs.autofillTotp)) throw new Error("No authenticator code to fill.");
+      if (message.totpOnly && !(credential.hasTotp === true && prefs.autofillTotp)) throw new Error(t("noAuthenticatorCodeToFill"));
       // The code is generated per fill and goes to the page like the password.
       if (credential.hasTotp === true && prefs.autofillTotp) totpCode = (await native({ action: "totp", account, item: message.item })).code;
       shownUsername = credential.username; if (message.totpOnly) credential = { type: "login", name: credential.name, totpOnly: true, totpCode };
@@ -1006,7 +1013,7 @@ async function fill(message, account) {
     }
     await api.tabs.sendMessage(tab.id, { action: "rbw_fill_state", token, active: true, item: message.item, name: label || credential.name || message.displayName }).catch(() => {});
     const current = await activeTab();
-    if (current.id !== tab.id || current.url !== tab.url) throw new Error("Page changed. Choose Fill again.");
+    if (current.id !== tab.id || current.url !== tab.url) throw new Error(t("pageChangedChooseFill"));
     const frames = await api.webNavigation.getAllFrames({ tabId: tab.id });
     const filledFrames = [];
     let topDocumentId;
@@ -1025,7 +1032,7 @@ async function fill(message, account) {
         if (frame.frameId === 0 && results[0]?.result) { topDocumentReady = true; topDocumentId = results[0]?.documentId; }
       } catch (error) { if (frame.frameId === 0 && frames.length === 1) throw error; }
     }
-    if (!count) throw new Error("No supported fields found on this page.");
+    if (!count) throw new Error(t("noSupportedFields"));
     // Automatic, inline and popup fills all establish the shortcut's position.
     // Remember the item rather than its index: matching order can change.
     if (credential.type === "login") rememberFill(tab.id, account, message.item, tab.url);
@@ -1055,9 +1062,9 @@ async function fill(message, account) {
     fillUndos.set(tab.id, { token, url: tab.url, frames: filledFrames, timer: setTimeout(() => { if (fillUndos.get(tab.id)?.token === token) fillUndos.delete(tab.id); }, 10000) });
     // Only public display metadata goes to the notice, never the credential.
     shownName = label || credential.name || shownName;
-    const notice = { undoToken: token, name: label || credential.name || "Item", username: credential.type === "login" ? credential.username ?? shownUsername : null, position: message.cycleIndex, total: message.cycleCount, message: message.totpOnly ? `${label || credential.name || "Item"} · 2FA code filled` : totpCopyFailed ? "TOTP code could not be copied" : securityCodeCopyFailed ? "Security code could not be copied" : hasSecurityCode && securityCodeFieldPresent && cardSecurityCode === "off" ? "Security code left blank (see settings)." : hasSecurityCode && !securityCodeFieldPresent && cardSecurityCode === "fill" ? "No security-code field found." : null,
+    const notice = { undoToken: token, name: label || credential.name || t("item"), username: credential.type === "login" ? credential.username ?? shownUsername : null, position: message.cycleIndex, total: message.cycleCount, message: message.totpOnly ? t("noticeTwoFaFilled", label || credential.name || t("item")) : totpCopyFailed ? t("noticeTotpCopyFailed") : securityCodeCopyFailed ? t("noticeSecurityCopyFailed") : hasSecurityCode && securityCodeFieldPresent && cardSecurityCode === "off" ? t("noticeSecurityBlank") : hasSecurityCode && !securityCodeFieldPresent && cardSecurityCode === "fill" ? t("noticeNoSecurityField") : null,
       // The line below the title then names the item (and login) whose code is on the clipboard.
-      clipboard: copiedTotp ? "TOTP code copied to clipboard" : copiedSecurityCode ? "Card security code copied to clipboard" : null };
+      clipboard: copiedTotp ? t("noticeTotpClipboard") : copiedSecurityCode ? t("noticeSecurityClipboard") : null };
     await notifyFill(tab, notice).catch(() => {});
     if (count > 0) hopIcon(prefs);
     return count;
@@ -1354,8 +1361,8 @@ api.windows?.onFocusChanged?.addListener(windowId => {
 });
 api.runtime.onInstalled.addListener(() => {
   api.contextMenus.removeAll().then(() => {
-    api.contextMenus.create({ id: "rbw-open", title: "Fill with rbw…", contexts: ["editable"] });
-    api.contextMenus.create({ id: "rbw-generate", title: "Generate password", contexts: ["editable"], documentUrlPatterns: ["https://*/*", "http://*/*"] });
+    api.contextMenus.create({ id: "rbw-open", title: t("fillWithRbw"), contexts: ["editable"] });
+    api.contextMenus.create({ id: "rbw-generate", title: t("generatePassword"), contexts: ["editable"], documentUrlPatterns: ["https://*/*", "http://*/*"] });
   });
   api.alarms.create("rbw-vault-lock-state", { periodInMinutes: 1 });
   refreshVaultLockState();
@@ -1379,34 +1386,34 @@ async function generateIntoField(tab, url, target) {
   try {
     const prefs = await settings();
     if (!isSecureFillUrl(tab.url, prefs.allowHttpFill) || !isSecureFillUrl(url, prefs.allowHttpFill)) {
-      throw new Error("HTTP is unencrypted. Change this in rbw settings.");
+      throw new Error(t("httpUnencrypted"));
     }
     if ([tab.url, url].some(page => isAutofillBlocked(page, prefs.autofillBlocklist))) {
-      throw new Error("Autofill is blocked for this site in rbw settings.");
+      throw new Error(t("autofillBlockedSite"));
     }
     const request = crypto.randomUUID();
     const limits = await api.tabs.sendMessage(tab.id, { action: "rbw_password_limits", url, request }, target);
-    if (!limits) throw new Error("Right-click an editable password field and try again.");
+    if (!limits) throw new Error(t("rightClickPasswordField"));
     const { min, max } = limits;
-    if (max !== null && min > max) throw new Error("The password fields have conflicting length limits.");
+    if (max !== null && min > max) throw new Error(t("conflictingLimits"));
     const fits = password => password.length >= min && (max === null || password.length <= max);
     let password = await generateDefaultPassword();
     if (!fits(password)) {
       const length = Math.max(min, Math.min(password.length, max ?? 128, 128));
-      if (length > 128) throw new Error("The site requires a password longer than rbw can generate.");
+      if (length > 128) throw new Error(t("passwordTooLong"));
       password = await generateDefaultPassword(length);
       // A configured passphrase length counts words. Use characters if it cannot fit.
       if (!fits(password)) password = await generateDefaultPassword(length, "all");
     }
-    if (!fits(password)) throw new Error("Could not generate a password within the site's length limits.");
+    if (!fits(password)) throw new Error(t("passwordWithinLimits"));
     const filled = await api.tabs.sendMessage(tab.id, { action: "rbw_generated_password", url, request, password }, target);
-    if (!filled) throw new Error("The password field changed. Right-click it and try again.");
+    if (!filled) throw new Error(t("passwordFieldChanged"));
     // Keep a copy on the clipboard (the agent's, so its clearing timeout
     // applies) for the sites that want it typed again somewhere else.
     await native({ action: "copy_text", account: null, text: password }).catch(() => {});
   } catch (err) {
     if ((await api.tabs.get(tab.id)).url === tab.url) {
-      await notifyFill(tab, { title: "Password not filled", error: true, message: err.message });
+      await notifyFill(tab, { title: t("noticePasswordNotFilled"), error: true, message: err.message });
     }
   }
 }
@@ -1414,26 +1421,26 @@ async function fillShortcut(tabId) {
   let tab;
   try {
     tab = tabId === undefined ? await activeTab() : await api.tabs.get(tabId);
-    if (!tab?.url || !/^https?:\/\//.test(tab.url)) throw new Error("Open an HTTP or HTTPS page first.");
+    if (!tab?.url || !/^https?:\/\//.test(tab.url)) throw new Error(t("openHttpPageFirst"));
     const prefs = await settings();
     if (!isSecureFillUrl(tab.url, prefs.allowHttpFill)) {
-      await notifyFill(tab, { title: "Autofill blocked", error: true, message: "HTTP is unencrypted. Change this in rbw settings.", settingsAction: true }).catch(() => {});
+      await notifyFill(tab, { title: t("noticeAutofillBlocked"), error: true, message: t("httpUnencrypted"), settingsAction: true }).catch(() => {});
       return;
     }
     const account = null;
-    if (isAutofillBlocked(tab.url, prefs.autofillBlocklist)) throw new Error("Autofill is blocked for this site in rbw settings.");
+    if (isAutofillBlocked(tab.url, prefs.autofillBlocklist)) throw new Error(t("autofillBlockedSite"));
     const status = await native({ action: "status", account });
     noteStatus(status);
     if (!status.unlocked) {
       fillCycles.delete(tab.id);
-      await notifyFill(tab, { title: "rbw is locked", error: true, message: "Unlock your vault to autofill this page." }).catch(() => {});
+      await notifyFill(tab, { title: t("noticeLocked"), error: true, message: t("noticeUnlockToAutofill") }).catch(() => {});
       return;
     }
     const result = await cachedSearch({ account, url: tab.url, site_only: true, kind: "login" });
     const eligible = result.items.filter(item => !isItemAutofillExcluded(item.id, prefs.autofillExcludedItems));
     if (!eligible.length) {
       fillCycles.delete(tab.id);
-      await notifyFill(tab, { title: "No matching logins", error: true, message: "No matching logins found for this page." }).catch(() => {});
+      await notifyFill(tab, { title: t("noticeNoMatches"), error: true, message: t("noticeNoMatchesText") }).catch(() => {});
       return;
     }
     // On the page it filled, the shortcut moves on to the next login; on a
@@ -1446,7 +1453,7 @@ async function fillShortcut(tabId) {
   } catch (err) {
     if (tab) {
       fillCycles.delete(tab.id);
-      await notifyFill(tab, { title: "Autofill failed", error: true, message: err?.message || "Could not autofill this page." }).catch(() => {});
+      await notifyFill(tab, { title: t("noticeAutofillFailed"), error: true, message: err?.message || t("noticeCouldNotAutofill") }).catch(() => {});
     }
   }
 }
@@ -1463,12 +1470,12 @@ function generateDefaultPassword(length = null, mode = null) {
 // agent's, so its clearing timeout applies) and says so on the page. The
 // password itself never reaches the page or the notice.
 async function generateToClipboard() {
-  let notice = { title: "Password copied", message: "A new password is on the clipboard.", clipboard: "Password copied to clipboard", generatorAction: true };
+  let notice = { title: t("noticePasswordCopied"), message: t("noticeNewPasswordOnClipboard"), clipboard: t("noticePasswordCopiedClipboard"), generatorAction: true };
   try {
     const text = await generateDefaultPassword();
     await native({ action: "copy_text", account: null, text });
   } catch (err) {
-    notice = { title: "Could not generate a password", message: err?.message || "rbw did not answer.", error: true };
+    notice = { title: t("noticeCouldNotGenerate"), message: err?.message || t("noticeNoAnswer"), error: true };
   }
   try {
     const [tab] = await api.tabs.query({ active: true, currentWindow: true });

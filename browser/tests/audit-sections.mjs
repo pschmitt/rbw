@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import vm from "node:vm";
+import {english} from "./i18n-helper.mjs";
 
 const source = readFileSync(new URL("../extension/popup-audit.js", import.meta.url), "utf8");
 
@@ -20,6 +21,7 @@ const textOf = root => typeof root === "string" ? root : [root.text, ...(root.ch
 function harness(requests) {
   const results = node("div"), calls = [];
   const context = vm.createContext({
+    ...english,
     element: node, icon: name => node("span", name), itemRow: item => node("article", item.name),
     $: id => id === "audit-results" ? results : everything(results).find(entry => entry.id === id) || node("div"),
     request: async (action, values) => { calls.push(action); return requests[action](values); },
