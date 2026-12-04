@@ -1927,6 +1927,9 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn https_handler_enforces_grants_revocation_and_disabled_state() {
+        // Deprecated since rustls 0.23.48 (no post-quantum key exchange);
+        // the test only needs some provider, and rbw builds rustls with ring.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let fixture = tls_fixture();
         let tls = tls_config_at(fixture.pki_dir.path()).unwrap();
