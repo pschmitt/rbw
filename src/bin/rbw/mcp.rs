@@ -3222,6 +3222,7 @@ mod test {
             code: rbw::remote_api::ErrorCode::Forbidden,
             message: "sensitive-value-must-not-appear".to_owned(),
             retryable: false,
+            retry_after_secs: None,
         };
         let message = policy_error_message(&error);
         assert!(!message.contains("sensitive-value-must-not-appear"));

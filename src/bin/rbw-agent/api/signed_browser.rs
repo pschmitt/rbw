@@ -21,6 +21,7 @@ pub(super) fn router(agent: ApiState, origin: String) -> Router {
         .route("/v1/browser/challenge", post(challenge))
         .route("/v1/browser/request", post(request))
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
+        .layer(axum::middleware::from_fn(super::request_timeout))
         .with_state(BrowserState {
             agent,
             origin,
@@ -178,7 +179,7 @@ async fn handle_request(
         browser.capabilities(&client.policy).ok_or_else(forbidden)?;
     let actor = client.name.clone();
     let operation = request.operation;
-    let result = dispatch(state, client, &operation, request.payload)
+    let result = dispatch(state, key, client, &operation, request.payload)
         .await
         .map(|mut value| {
             if operation == "status" {
@@ -211,6 +212,7 @@ async fn handle_request(
 
 async fn dispatch(
     state: &ApiState,
+    key: &BrowserKey,
     client: &BrowserClient,
     operation: &str,
     value: serde_json::Value,
@@ -269,11 +271,13 @@ async fn dispatch(
                 return Err(forbidden());
             }
             json(
-                (state.unlocker)(
-                    account,
-                    std::mem::take(&mut input.password),
-                )
-                .await?,
+                state
+                    .limited_unlock(
+                        &format!("browser:{}", key.id()),
+                        account,
+                        std::mem::take(&mut input.password),
+                    )
+                    .await?,
             )
         }
         "passkeys" => {

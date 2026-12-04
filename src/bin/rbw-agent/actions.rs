@@ -1945,18 +1945,25 @@ pub async fn unlock_remote_account(
     let email = account_email(&account)
         .map_err(|_| ApiError::new(ErrorCode::Unavailable))?;
 
-    let (keys, org_keys, rsa_private_key) = rbw::actions::unlock(
-        &email,
-        &locked_password,
-        kdf,
-        iterations,
-        memory,
-        parallelism,
-        &protected_key,
-        &protected_private_key,
-        &db.protected_org_keys,
-    )
-    .map_err(|_| ApiError::new(ErrorCode::InvalidPassword))?;
+    // The KDF takes seconds of CPU and memory: keep it off the async workers.
+    let protected_org_keys = db.protected_org_keys;
+    let (keys, org_keys, rsa_private_key) =
+        tokio::task::spawn_blocking(move || {
+            rbw::actions::unlock(
+                &email,
+                &locked_password,
+                kdf,
+                iterations,
+                memory,
+                parallelism,
+                &protected_key,
+                &protected_private_key,
+                &protected_org_keys,
+            )
+        })
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Unavailable))?
+        .map_err(|_| ApiError::new(ErrorCode::InvalidPassword))?;
 
     unlock_success(state.clone(), keys, org_keys, rsa_private_key, &account)
         .await

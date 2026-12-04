@@ -505,6 +505,15 @@ let
               default = [ ];
               description = "Additional DNS names or IP addresses in the HTTPS server certificate.";
             };
+            clientCertificateDays = mkOption {
+              type = types.ints.between 1 3650;
+              default = 365;
+              description = ''
+                Days a newly issued remote API client certificate stays valid.
+                Existing certificates keep their validity; reissue one with
+                `rbw api client reissue`.
+              '';
+            };
           };
         };
         default = { };

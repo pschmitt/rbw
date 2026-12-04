@@ -3,6 +3,7 @@
 pub mod access_policy;
 pub mod browser_pairing;
 pub mod browser_policy;
+pub mod unlock_limit;
 
 use anyhow::Context as _;
 use std::io::Write as _;
@@ -277,6 +278,9 @@ pub struct ApiError {
     pub code: ErrorCode,
     pub message: String,
     pub retryable: bool,
+    /// Seconds to wait before retrying, for `too_many_requests`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
 }
 
 impl ApiError {
@@ -286,6 +290,16 @@ impl ApiError {
             code,
             message: message.to_owned(),
             retryable,
+            retry_after_secs: None,
+        }
+    }
+
+    /// Too many failed attempts: retry after `wait`, rounded up to whole
+    /// seconds.
+    pub fn too_many_requests(wait: std::time::Duration) -> Self {
+        Self {
+            retry_after_secs: Some(wait.as_secs() + 1),
+            ..Self::new(ErrorCode::TooManyRequests)
         }
     }
 }
@@ -302,6 +316,7 @@ pub enum ErrorCode {
     VaultLocked,
     ReauthenticationRequired,
     Unavailable,
+    TooManyRequests,
 }
 
 /// On-disk authorization state for remote API clients.
@@ -803,10 +818,68 @@ fn ensure_server_certificate(
     Ok(())
 }
 
+/// Validity of a newly created CA. An existing CA is never replaced, so older
+/// installations keep the (effectively unlimited) validity they were given.
+pub const CA_VALIDITY_DAYS: i64 = 3650;
+/// Validity of the HTTPS server certificate; it is rotated automatically.
+pub const SERVER_VALIDITY_DAYS: i64 = 365;
+/// The server certificate is replaced once less than this much is left.
+pub const SERVER_ROTATE_BEFORE_DAYS: i64 = 30;
+/// Default validity of a client certificate (`api.clientCertificateDays`).
+pub const DEFAULT_CLIENT_VALIDITY_DAYS: u32 = 365;
+const SECONDS_PER_DAY: i64 = 86_400;
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Gives `params` a finite validity of `days` ending from `now`, starting a
+/// day ago (tolerating clock skew between the machines).
+fn set_validity(
+    params: &mut rcgen::CertificateParams,
+    now: i64,
+    days: i64,
+) -> anyhow::Result<()> {
+    use x509_parser::time::ASN1Time;
+    let at = |seconds: i64| {
+        ASN1Time::from_timestamp(seconds)
+            .map(|time| time.to_datetime())
+            .map_err(|error| {
+                anyhow::anyhow!("certificate validity out of range: {error}")
+            })
+    };
+    params.not_before = at(now - SECONDS_PER_DAY)?;
+    params.not_after = at(now.saturating_add(days * SECONDS_PER_DAY))?;
+    Ok(())
+}
+
+fn server_params(hostname: &str) -> anyhow::Result<rcgen::CertificateParams> {
+    let mut params = rcgen::CertificateParams::new(
+        hostname.lines().map(str::to_owned).collect::<Vec<_>>(),
+    )?;
+    params.extended_key_usages =
+        vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+    params.use_authority_key_identifier_extension = true;
+    set_validity(&mut params, unix_now(), SERVER_VALIDITY_DAYS)?;
+    Ok(params)
+}
+
+/// Whether a certificate expiring at `not_after` (Unix seconds) is due for
+/// replacement at `now`.
+fn rotation_due(not_after: i64, now: i64) -> bool {
+    not_after.saturating_sub(now)
+        < SERVER_ROTATE_BEFORE_DAYS * SECONDS_PER_DAY
+}
+
 fn create_pki(dir: &std::path::Path, hostname: &str) -> anyhow::Result<()> {
     use rcgen::{CertificateParams, IsCa, KeyPair};
 
     let mut ca_params = CertificateParams::default();
+    set_validity(&mut ca_params, unix_now(), CA_VALIDITY_DAYS)?;
     ca_params.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
     ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
     ca_params
@@ -834,12 +907,7 @@ fn rotate_server_certificate(
     let ca_key = rcgen::KeyPair::from_pem(&ca_key_pem)?;
     let issuer = rcgen::Issuer::from_ca_cert_pem(&ca_pem, ca_key)?;
     let server_key = rcgen::KeyPair::generate()?;
-    let mut params = rcgen::CertificateParams::new(
-        hostname.lines().map(str::to_owned).collect::<Vec<_>>(),
-    )?;
-    params.extended_key_usages =
-        vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
-    params.use_authority_key_identifier_extension = true;
+    let params = server_params(hostname)?;
     let cert = params.signed_by(&server_key, &issuer)?;
     replace_private_file(pki_dir, "server.pem", cert.pem().as_bytes())?;
     replace_private_file(
@@ -857,14 +925,9 @@ fn write_server_certificate(
     ca_params: &rcgen::CertificateParams,
     ca_key: &rcgen::KeyPair,
 ) -> anyhow::Result<()> {
-    use rcgen::ExtendedKeyUsagePurpose;
     let issuer = rcgen::Issuer::from_params(ca_params, ca_key);
     let server_key = rcgen::KeyPair::generate()?;
-    let mut params = rcgen::CertificateParams::new(
-        hostname.lines().map(str::to_owned).collect::<Vec<_>>(),
-    )?;
-    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-    params.use_authority_key_identifier_extension = true;
+    let params = server_params(hostname)?;
     let cert = params.signed_by(&server_key, &issuer)?;
     write_private_file(&dir.join("server.pem"), cert.pem().as_bytes())?;
     write_private_file(
@@ -945,7 +1008,102 @@ fn server_certificate_needs_rotation(
     let server_key = rcgen::KeyPair::from_pem(&server_key)
         .context("failed to parse remote API server private key")?;
     Ok(server_key_identifier != Some(ca_key_identifier)
-        || server_key.subject_public_key_info() != server.public_key().raw)
+        || server_key.subject_public_key_info() != server.public_key().raw
+        || rotation_due(server.validity().not_after.timestamp(), unix_now()))
+}
+
+/// Whether the server certificate of an existing PKI is due for replacement
+/// (expired or within `SERVER_ROTATE_BEFORE_DAYS` of expiry). A missing PKI is
+/// not due; the next listener start creates it.
+pub fn server_certificate_rotation_due() -> anyhow::Result<bool> {
+    let path = crate::dirs::remote_api_dir().join("pki/server.pem");
+    if !path.is_file() {
+        return Ok(false);
+    }
+    Ok(rotation_due(
+        certificate_expiry(&path)?.not_after,
+        unix_now(),
+    ))
+}
+
+/// When one certificate stops being valid.
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CertificateExpiry {
+    /// Unix seconds.
+    pub not_after: i64,
+    /// `YYYY-MM-DD`, UTC.
+    pub date: String,
+    /// Whole days left; negative once expired.
+    pub days_left: i64,
+}
+
+impl CertificateExpiry {
+    fn at(not_after: i64, now: i64) -> Self {
+        let date = x509_parser::time::ASN1Time::from_timestamp(not_after)
+            .map_or_else(
+                |_| "unknown".to_owned(),
+                |time| time.to_datetime().date().to_string(),
+            );
+        Self {
+            not_after,
+            date,
+            days_left: (not_after - now).div_euclid(SECONDS_PER_DAY),
+        }
+    }
+
+    /// One line for humans: the date and how long is left.
+    pub fn summary(&self) -> String {
+        if self.days_left < 0 {
+            format!("{} (expired)", self.date)
+        } else if self.days_left > 365 * 100 {
+            "never".to_owned()
+        } else {
+            format!("{} ({} days left)", self.date, self.days_left)
+        }
+    }
+}
+
+/// Expiry of the PEM certificate at `path`.
+pub fn certificate_expiry(
+    path: &std::path::Path,
+) -> anyhow::Result<CertificateExpiry> {
+    let pem = std::fs::read(path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let (_, pem) =
+        x509_parser::pem::parse_x509_pem(&pem).map_err(|error| {
+            anyhow::anyhow!("failed to parse {}: {error}", path.display())
+        })?;
+    let (_, certificate) = x509_parser::parse_x509_certificate(&pem.contents)
+        .map_err(|error| {
+            anyhow::anyhow!("failed to parse {}: {error}", path.display())
+        })?;
+    Ok(CertificateExpiry::at(
+        certificate.validity().not_after.timestamp(),
+        unix_now(),
+    ))
+}
+
+/// Expiry of the CA; `None` if it does not exist yet or cannot be read.
+pub fn ca_expiry() -> Option<CertificateExpiry> {
+    certificate_expiry(&crate::dirs::remote_api_dir().join("pki/ca.pem")).ok()
+}
+
+/// Expiry of the HTTPS server certificate.
+pub fn server_expiry() -> Option<CertificateExpiry> {
+    certificate_expiry(&crate::dirs::remote_api_dir().join("pki/server.pem"))
+        .ok()
+}
+
+/// Expiry of the certificate rbw issued to client `id`.
+pub fn client_expiry(id: &str) -> Option<CertificateExpiry> {
+    certificate_expiry(&client_export_paths(id).1).ok()
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn replace_private_file(
@@ -963,9 +1121,21 @@ fn replace_private_file(
 /// fingerprint. The private key is written with mode 0600.
 pub fn issue_client_certificate(
     id: &str,
+    valid_days: u32,
+) -> anyhow::Result<(String, std::path::PathBuf, std::path::PathBuf)> {
+    issue_client_certificate_in(
+        &crate::dirs::remote_api_dir().join("pki"),
+        id,
+        valid_days,
+    )
+}
+
+fn issue_client_certificate_in(
+    pki_dir: &std::path::Path,
+    id: &str,
+    valid_days: u32,
 ) -> anyhow::Result<(String, std::path::PathBuf, std::path::PathBuf)> {
     use rcgen::ExtendedKeyUsagePurpose;
-    let pki_dir = crate::dirs::remote_api_dir().join("pki");
     let ca_pem = std::fs::read_to_string(pki_dir.join("ca.pem"))?;
     let ca_key_pem = std::fs::read_to_string(pki_dir.join("ca-key.pem"))?;
     let ca_key = rcgen::KeyPair::from_pem(&ca_key_pem)?;
@@ -976,14 +1146,24 @@ pub fn issue_client_certificate(
         .distinguished_name
         .push(rcgen::DnType::CommonName, format!("rbw-client-{id}"));
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    set_validity(&mut params, unix_now(), i64::from(valid_days.max(1)))?;
     let cert = params.signed_by(&key, &issuer)?;
     let cert_path = pki_dir.join(format!("client-{id}.pem"));
     let key_path = pki_dir.join(format!("client-{id}-key.pem"));
-    write_private_file(&cert_path, cert.pem().as_bytes())?;
-    if let Err(error) =
-        write_private_file(&key_path, key.serialize_pem().as_bytes())
-    {
-        let _ = std::fs::remove_file(&cert_path);
+    let existed = cert_path.exists();
+    replace_private_file(
+        pki_dir,
+        &file_name(&cert_path),
+        cert.pem().as_bytes(),
+    )?;
+    if let Err(error) = replace_private_file(
+        pki_dir,
+        &file_name(&key_path),
+        key.serialize_pem().as_bytes(),
+    ) {
+        if !existed {
+            let _ = std::fs::remove_file(&cert_path);
+        }
         return Err(error);
     }
     Ok((certificate_fingerprint(cert.der()), cert_path, key_path))
@@ -1017,12 +1197,18 @@ pub fn client_export_paths(
 
 /// Create a new client identity with no grants. This is intentionally
 /// separate from policy grants so credentials start with no data access.
-pub fn create_client(name: &str) -> anyhow::Result<ClientPolicy> {
+pub fn create_client(
+    name: &str,
+    valid_days: Option<u32>,
+) -> anyhow::Result<ClientPolicy> {
     anyhow::ensure!(!name.trim().is_empty(), "client name must not be empty");
     let config = crate::config::Config::load()?;
     ensure_tls_material(&config.api)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let (fingerprint, _, _) = issue_client_certificate(&id)?;
+    let (fingerprint, _, _) = issue_client_certificate(
+        &id,
+        valid_days.unwrap_or(config.api.client_certificate_days),
+    )?;
     let policy = ClientPolicy {
         id: id.clone(),
         name: name.to_owned(),
@@ -1042,6 +1228,49 @@ pub fn create_client(name: &str) -> anyhow::Result<ClientPolicy> {
         return Err(error);
     }
     Ok(policy)
+}
+
+/// Issue a new certificate (and key) for an existing client.
+///
+/// Use it, for example,
+/// before the old one expires. The client keeps its id and every grant; the
+/// old certificate stops working at once because the policy now names the new
+/// fingerprint. The new files replace the old ones at the same paths.
+pub fn reissue_client(
+    id: &str,
+    valid_days: Option<u32>,
+) -> anyhow::Result<ClientPolicy> {
+    let config = crate::config::Config::load()?;
+    ensure_tls_material(&config.api)?;
+    anyhow::ensure!(
+        load_policy_store()?.clients.contains_key(id),
+        "remote API client was not found"
+    );
+    let (_, cert_path, key_path) = client_export_paths(id);
+    let old = (std::fs::read(&cert_path), std::fs::read(&key_path));
+    let (fingerprint, _, _) = issue_client_certificate(
+        id,
+        valid_days.unwrap_or(config.api.client_certificate_days),
+    )?;
+    let mut policy = None;
+    let updated = update_policy_store(|store| {
+        let client = store
+            .clients
+            .get_mut(id)
+            .context("remote API client was not found")?;
+        client.fingerprint.clone_from(&fingerprint);
+        policy = Some(client.clone());
+        Ok(())
+    });
+    if let Err(error) = updated {
+        // Put the working certificate back: the policy still names it.
+        if let (Ok(cert), Ok(key)) = old {
+            let _ = write_private_file(&cert_path, &cert);
+            let _ = write_private_file(&key_path, &key);
+        }
+        return Err(error);
+    }
+    policy.context("remote API client was not found")
 }
 
 fn direct_client_mut<'a>(
@@ -1304,6 +1533,9 @@ impl ErrorCode {
                 axum::http::StatusCode::LOCKED
             }
             Self::Unavailable => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            Self::TooManyRequests => {
+                axum::http::StatusCode::TOO_MANY_REQUESTS
+            }
         }
     }
 
@@ -1324,6 +1556,9 @@ impl ErrorCode {
                 false,
             ),
             Self::Unavailable => ("API is temporarily unavailable", true),
+            Self::TooManyRequests => {
+                ("Too many failed unlock attempts; try again later", true)
+            }
         }
     }
 }
@@ -1623,6 +1858,129 @@ if errors:
         first.join().unwrap().unwrap();
         second.join().unwrap().unwrap();
         assert_eq!(*order.lock().unwrap(), ["first", "second"]);
+    }
+
+    fn validity_seconds(path: &std::path::Path) -> (i64, i64) {
+        let pem = std::fs::read(path).unwrap();
+        let (_, pem) = x509_parser::pem::parse_x509_pem(&pem).unwrap();
+        let cert = pem.parse_x509().unwrap();
+        (
+            cert.validity().not_before.timestamp(),
+            cert.validity().not_after.timestamp(),
+        )
+    }
+
+    #[test]
+    fn new_certificates_have_finite_validity() {
+        let dir = tempfile::tempdir().unwrap();
+        create_pki(dir.path(), "localhost").unwrap();
+        // One extra day: certificates start a day in the past for clock skew.
+        let span = |name: &str| {
+            let (from, to) = validity_seconds(&dir.path().join(name));
+            (to - from) / SECONDS_PER_DAY
+        };
+        assert_eq!(span("ca.pem"), CA_VALIDITY_DAYS + 1);
+        assert_eq!(span("server.pem"), SERVER_VALIDITY_DAYS + 1);
+
+        let (fingerprint, cert, _) =
+            issue_client_certificate_in(dir.path(), "abc", 30).unwrap();
+        let (from, to) = validity_seconds(&cert);
+        assert_eq!((to - from) / SECONDS_PER_DAY, 31);
+        assert!(to > unix_now() && from < unix_now());
+
+        // Issuing again replaces the files with a new key and certificate.
+        let (again, same_cert, _) =
+            issue_client_certificate_in(dir.path(), "abc", 400).unwrap();
+        assert_eq!(same_cert, cert);
+        assert_ne!(again, fingerprint);
+        let (from, to) = validity_seconds(&cert);
+        assert_eq!((to - from) / SECONDS_PER_DAY, 401);
+    }
+
+    #[test]
+    fn rotation_is_due_within_thirty_days_of_expiry() {
+        let now = 1_800_000_000;
+        let day = SECONDS_PER_DAY;
+        assert!(!rotation_due(now + 31 * day, now));
+        assert!(!rotation_due(now + 30 * day, now));
+        assert!(rotation_due(now + 30 * day - 1, now));
+        assert!(rotation_due(now + day, now));
+        assert!(rotation_due(now - day, now));
+        // A certificate from before expiry was introduced never rotates.
+        assert!(!rotation_due(i64::MAX / 2, now));
+    }
+
+    #[test]
+    fn expiring_server_certificate_is_rotated_without_replacing_the_ca() {
+        let dir = tempfile::tempdir().unwrap();
+        create_pki(dir.path(), "localhost").unwrap();
+        let ca_before = std::fs::read(dir.path().join("ca.pem")).unwrap();
+        assert!(!server_certificate_needs_rotation(dir.path()).unwrap());
+
+        // Replace the server certificate by one that expires in ten days.
+        let ca_pem =
+            std::fs::read_to_string(dir.path().join("ca.pem")).unwrap();
+        let ca_key =
+            std::fs::read_to_string(dir.path().join("ca-key.pem")).unwrap();
+        let issuer = rcgen::Issuer::from_ca_cert_pem(
+            &ca_pem,
+            rcgen::KeyPair::from_pem(&ca_key).unwrap(),
+        )
+        .unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = server_params("localhost").unwrap();
+        set_validity(&mut params, unix_now(), 10).unwrap();
+        let cert = params.signed_by(&key, &issuer).unwrap();
+        std::fs::write(dir.path().join("server.pem"), cert.pem()).unwrap();
+        std::fs::write(
+            dir.path().join("server-key.pem"),
+            key.serialize_pem(),
+        )
+        .unwrap();
+        assert!(server_certificate_needs_rotation(dir.path()).unwrap());
+
+        ensure_server_certificate(dir.path(), "localhost").unwrap();
+        assert!(!server_certificate_needs_rotation(dir.path()).unwrap());
+        let (_, to) = validity_seconds(&dir.path().join("server.pem"));
+        assert!(to - unix_now() > 300 * SECONDS_PER_DAY);
+        assert_eq!(
+            std::fs::read(dir.path().join("ca.pem")).unwrap(),
+            ca_before
+        );
+    }
+
+    #[test]
+    fn expiry_summary_reports_days_left_and_unlimited_validity() {
+        let now = 1_800_000_000;
+        let soon = CertificateExpiry::at(now + 10 * SECONDS_PER_DAY, now);
+        assert_eq!(soon.days_left, 10);
+        assert!(soon.summary().ends_with("(10 days left)"));
+        let past = CertificateExpiry::at(now - 1, now);
+        assert!(past.days_left < 0);
+        assert!(past.summary().ends_with("(expired)"));
+        // rcgen's former default: year 4096.
+        let forever = CertificateExpiry::at(64_060_588_800, now);
+        assert_eq!(forever.summary(), "never");
+    }
+
+    #[test]
+    fn too_many_requests_carries_retry_after() {
+        let error = ApiError::too_many_requests(
+            std::time::Duration::from_millis(29_500),
+        );
+        assert_eq!(error.retry_after_secs, Some(30));
+        assert!(error.retryable);
+        assert_eq!(
+            error.code.status(),
+            axum::http::StatusCode::TOO_MANY_REQUESTS
+        );
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json["code"], "too_many_requests");
+        assert_eq!(json["retryAfterSecs"], 30);
+        // Other errors do not carry the field.
+        let plain = serde_json::to_value(ApiError::new(ErrorCode::Forbidden))
+            .unwrap();
+        assert!(plain.get("retryAfterSecs").is_none());
     }
 
     #[test]

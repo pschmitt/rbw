@@ -94,6 +94,10 @@ pub fn api_status(output: OutputMode) -> anyhow::Result<()> {
                 "bind": config.api.listen,
                 "serverUrl": api_server_url(&config)?,
                 "listener": status,
+                "certificates": {
+                    "ca": rbw::remote_api::ca_expiry(),
+                    "server": rbw::remote_api::server_expiry(),
+                },
             }),
             output,
         );
@@ -145,6 +149,12 @@ pub fn api_status(output: OutputMode) -> anyhow::Result<()> {
                     .to_string(),
             ));
         }
+        if let Some(expiry) = rbw::remote_api::ca_expiry() {
+            fields.push(("CA expires", expiry.summary()));
+        }
+        if let Some(expiry) = rbw::remote_api::server_expiry() {
+            fields.push(("Server certificate expires", expiry.summary()));
+        }
         if let Some(browser) = &config.api.browser {
             fields.push(("Browser origin", browser.origin.clone()));
             fields.push((
@@ -160,6 +170,12 @@ pub fn api_status(output: OutputMode) -> anyhow::Result<()> {
         config.api.listen,
         api_server_url(&config)?
     );
+    if let Some(expiry) = rbw::remote_api::ca_expiry() {
+        println!("ca_expires={}", expiry.summary());
+    }
+    if let Some(expiry) = rbw::remote_api::server_expiry() {
+        println!("server_expires={}", expiry.summary());
+    }
     if let Some(status) = status.filter(|status| status.listening) {
         for address in status.addresses {
             println!("listening={address}");
@@ -168,16 +184,50 @@ pub fn api_status(output: OutputMode) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn api_client_create(
-    name: &str,
+pub fn api_client_reissue(
+    id: &str,
+    valid_days: Option<u32>,
     output: OutputMode,
 ) -> anyhow::Result<()> {
-    let client = rbw::remote_api::create_client(name)?;
+    let client = rbw::remote_api::reissue_client(id, valid_days)?;
     let (ca, cert, key) = rbw::remote_api::client_export_paths(&client.id);
+    let expiry = rbw::remote_api::client_expiry(&client.id);
+    if output_is_structured(output) {
+        return write_api_output(
+            &serde_json::json!({
+                "action": "reissued", "name": client.name, "id": client.id,
+                "caCertificate": ca, "clientCertificate": cert, "privateKeyFile": key,
+                "certificateExpires": expiry,
+            }),
+            output,
+        );
+    }
+    println!(
+        "Reissued the certificate of client {} ({}); the old one no longer works",
+        client.name, client.id
+    );
+    if let Some(expiry) = expiry {
+        println!("Expires: {}", expiry.summary());
+    }
+    println!("Client certificate: {}", cert.display());
+    println!("Client private key: {}", key.display());
+    println!("Copy both to the client; the CA certificate is unchanged.");
+    Ok(())
+}
+
+pub fn api_client_create(
+    name: &str,
+    valid_days: Option<u32>,
+    output: OutputMode,
+) -> anyhow::Result<()> {
+    let client = rbw::remote_api::create_client(name, valid_days)?;
+    let (ca, cert, key) = rbw::remote_api::client_export_paths(&client.id);
+    let expiry = rbw::remote_api::client_expiry(&client.id);
     if output_is_structured(output) {
         return write_api_output(
             &serde_json::json!({
                 "name": client.name, "id": client.id, "auth": "mTLS",
+                "certificateExpires": expiry,
                 "caCertificate": ca, "clientCertificate": cert, "privateKeyFile": key,
                 "serverUrl": api_server_url(&rbw::config::Config::load()?)?,
             }),
@@ -189,6 +239,13 @@ pub fn api_client_create(
             ("Client", client.name),
             ("Client ID", client.id),
             ("Authentication", "mTLS".to_owned()),
+            (
+                "Certificate expires",
+                expiry.as_ref().map_or_else(
+                    || "unknown".to_owned(),
+                    rbw::remote_api::CertificateExpiry::summary,
+                ),
+            ),
             ("Access", "No grants".to_owned()),
             ("CA certificate", ca.display().to_string()),
             ("Client certificate", cert.display().to_string()),
@@ -221,6 +278,7 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
             serde_json::json!({
                 "id": client.id, "name": client.name, "auth": "mTLS",
                 "policy": policy, "accounts": accounts,
+                "certificateExpires": rbw::remote_api::client_expiry(&client.id),
                 "sourceAllowlist": store.access.source_allowlists.get(&client.id),
             })
         }).chain(store.browser.clients.iter().map(|(id, client)| {
@@ -264,12 +322,20 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
                 header: "grants",
                 style: TableColumnStyle::Default,
             },
+            TableColumn {
+                header: "certificate expires",
+                style: TableColumnStyle::Default,
+            },
         ];
+        let expires = |id: &str| {
+            rbw::remote_api::client_expiry(id)
+                .map_or_else(|| "—".to_owned(), |expiry| expiry.summary())
+        };
         let mut rows: Vec<_> = store.clients.values().map(|client| {
             if let Some(policy) = store.access.assignments.get(&client.id) {
                 let accounts = store.access.named.get(policy).into_iter().flat_map(|rules| rules.keys())
                     .cloned().collect::<Vec<_>>().join(", ");
-                return vec![client.name.clone(), client.id.clone(), "mTLS".to_owned(), accounts, policy.clone(), "—".to_owned()];
+                return vec![client.name.clone(), client.id.clone(), "mTLS".to_owned(), accounts, policy.clone(), "—".to_owned(), expires(&client.id)];
             }
             let fields = client.items.values().map(Vec::len).sum::<usize>();
             let status = rbw::remote_api::granted_status_accounts(client).len();
@@ -281,6 +347,7 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
                 "direct".to_owned(),
                 format!("{} items / {fields} fields / {} global / {status} status / {} unlock",
                     client.items.len(), client.all_items.len(), client.unlock_accounts.len()),
+                expires(&client.id),
             ]
         }).collect();
         rows.extend(store.browser.clients.iter().map(|(id, client)| {
@@ -290,6 +357,7 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
                 "browser".to_owned(),
                 client.account.clone(),
                 client.policy.clone(),
+                "—".to_owned(),
                 "—".to_owned(),
             ]
         }));
@@ -308,14 +376,17 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
                 .collect::<Vec<_>>()
                 .join(", ");
             println!(
-                "{}\t{}\t{accounts}\tpolicy {policy}",
-                client.id, client.name
+                "{}\t{}\t{accounts}\tpolicy {policy}\texpires {}",
+                client.id,
+                client.name,
+                rbw::remote_api::client_expiry(&client.id)
+                    .map_or_else(|| "?".to_owned(), |e| e.summary())
             );
             continue;
         }
         let fields: usize = client.items.values().map(Vec::len).sum();
         println!(
-            "{}\t{}\t{}\t{} item(s), {fields} field grant(s), account-wide fields [{}], status [{}], unlock [{}]",
+            "{}\t{}\t{}\t{} item(s), {fields} field grant(s), account-wide fields [{}], status [{}], unlock [{}], expires {}",
             client.id,
             client.name,
             client.account.as_deref().unwrap_or("unscoped"),
@@ -323,6 +394,8 @@ pub fn api_client_list(output: OutputMode) -> anyhow::Result<()> {
             client.all_items.iter().map(rbw::remote_api::FieldRef::path_token).collect::<Vec<_>>().join(", "),
             rbw::remote_api::granted_status_accounts(client).join(", "),
             client.unlock_accounts.join(", "),
+            rbw::remote_api::client_expiry(&client.id)
+                .map_or_else(|| "?".to_owned(), |e| e.summary()),
         );
     }
     for (id, client) in &store.browser.clients {

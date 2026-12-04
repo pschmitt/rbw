@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rbw::config::UnlockStore;
+use rbw::lockout::{Failures, Schedule};
 use rbw::unlock_ui::FingerprintStatus;
 use rbw::unlockd::{encode_line, read_line, valid_id, Event, Request};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -44,22 +45,11 @@ impl Verifier for Fprintd {
     }
 }
 
-#[derive(Default)]
-struct Failures {
-    count: u32,
-    last: Option<Instant>,
-}
-
-impl Failures {
-    fn locked_for(&self, now: Instant) -> Option<Duration> {
-        let excess = self.count.checked_sub(FREE_FAILURES)?;
-        let lockout = Duration::from_secs(30)
-            .saturating_mul(1 << excess.min(10))
-            .min(MAX_LOCKOUT);
-        let elapsed = now.duration_since(self.last?);
-        lockout.checked_sub(elapsed).filter(|wait| !wait.is_zero())
-    }
-}
+const SCHEDULE: Schedule = Schedule {
+    free: FREE_FAILURES,
+    base: Duration::from_secs(30),
+    max: MAX_LOCKOUT,
+};
 
 pub struct Context {
     pub state_dir: std::path::PathBuf,
@@ -114,7 +104,7 @@ impl Context {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(wait) = failures
             .get(&uid)
-            .and_then(|f| f.locked_for(Instant::now()))
+            .and_then(|f| f.locked_for(Instant::now(), &SCHEDULE))
         {
             anyhow::bail!(
                 "too many failed fingerprint scans; try again in {} seconds",
@@ -132,9 +122,7 @@ impl Context {
         if success {
             failures.remove(&uid);
         } else {
-            let entry = failures.entry(uid).or_default();
-            entry.count += 1;
-            entry.last = Some(Instant::now());
+            failures.entry(uid).or_default().record(Instant::now());
         }
     }
 }
@@ -607,28 +595,6 @@ mod tests {
         assert!(
             matches!(events.last(), Some(Event::Error { message }) if message.contains("no credential")),
             "{events:?}"
-        );
-    }
-
-    #[test]
-    fn lockout_grows_and_caps() {
-        let now = Instant::now();
-        let failures = |count| Failures {
-            count,
-            last: Some(now),
-        };
-        assert!(failures(FREE_FAILURES - 1).locked_for(now).is_none());
-        assert_eq!(
-            failures(FREE_FAILURES).locked_for(now),
-            Some(Duration::from_secs(30))
-        );
-        assert_eq!(
-            failures(FREE_FAILURES + 1).locked_for(now),
-            Some(Duration::from_secs(60))
-        );
-        assert_eq!(
-            failures(FREE_FAILURES + 20).locked_for(now),
-            Some(MAX_LOCKOUT)
         );
     }
 }

@@ -2984,8 +2984,31 @@ enum ApiClientCmd {
     Create {
         #[arg(help = "Human-readable client name")]
         name: String,
+        #[arg(
+            long,
+            value_name = "DAYS",
+            value_parser = clap::value_parser!(u32).range(1..=3650),
+            help = "Certificate validity in days (default: api.clientCertificateDays, 365)"
+        )]
+        valid_days: Option<u32>,
     },
-    #[command(about = "List client identities and grant counts")]
+    #[command(
+        about = "Issue a new certificate for a client, keeping its id and grants; the old one stops working"
+    )]
+    Reissue {
+        #[arg(help = "Client ID")]
+        id: String,
+        #[arg(
+            long,
+            value_name = "DAYS",
+            value_parser = clap::value_parser!(u32).range(1..=3650),
+            help = "Certificate validity in days (default: api.clientCertificateDays, 365)"
+        )]
+        valid_days: Option<u32>,
+    },
+    #[command(
+        about = "List client identities, grant counts and certificate expiry"
+    )]
     List,
     #[command(
         about = "Restrict a certificate client to source IP addresses or CIDRs"
@@ -4950,8 +4973,11 @@ fn main() {
                     }
                 },
                 ApiCmd::Client { client } => match client {
-                    ApiClientCmd::Create { name } => {
-                        commands::api_client_create(&name, output)
+                    ApiClientCmd::Create { name, valid_days } => {
+                        commands::api_client_create(&name, valid_days, output)
+                    }
+                    ApiClientCmd::Reissue { id, valid_days } => {
+                        commands::api_client_reissue(&id, valid_days, output)
                     }
                     ApiClientCmd::List => commands::api_client_list(output),
                     ApiClientCmd::AllowSource {

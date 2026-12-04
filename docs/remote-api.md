@@ -33,6 +33,14 @@ advertised URL. Add any other DNS names or IP addresses clients use to
 listener uses the same CA, server certificate, and client grants. Updating
 the names rotates the server certificate with the existing CA.
 
+The CA is created with ten years of validity, the server certificate with
+one year; the listener replaces the server certificate (same CA, same clients)
+once less than 30 days of it are left, checked when it starts and then every
+hour. `rbw api status` shows when the CA and the server certificate expire.
+An existing CA is never replaced, so installations created before expiry
+dates were introduced keep working unchanged; their old certificates have no
+practical expiry and are reported as `never`.
+
 Allow inbound TCP only from the intended client network in the host firewall.
 The default loopback address is suitable for clients running on the same
 machine. Do not expose the listener to an untrusted network.
@@ -72,6 +80,22 @@ the client over a trusted channel. Keep the private key confidential, install
 it with owner-only permissions, and remove any temporary transfer copy. Do not
 paste private key contents into chat, logs, shell arguments, or source control.
 The server keeps its own copy of the client key so rbw can revoke and remove it.
+
+Client certificates are valid for 365 days. Change that with
+`api.clientCertificateDays` (Home Manager: `programs.rbw.settings.api.clientCertificateDays`)
+or per client with `rbw api client create --valid-days N`. `rbw api client list`
+shows each client's expiry. Before a certificate expires, issue a new one:
+
+```sh
+rbw api client reissue '<client-id>' [--valid-days N]
+```
+
+The client keeps its id and every grant, the old certificate and key stop
+working at once (the policy now names the new fingerprint), and the new files
+replace the old ones at the paths `client create` printed. Copy them to the
+client as above; the CA certificate does not change, so clients need no new
+trust anchor. Certificates issued before this setting existed do not expire;
+reissue them whenever convenient.
 
 The client must connect using a DNS name or IP in the server certificate,
 trust the CA, and present its client certificate and key for every request. Client
@@ -176,6 +200,18 @@ For a least-privilege Home Assistant client, grant only the needed status accoun
 and item fields; do not grant unlock. Reads never unlock or prompt: secret reads
 against a locked vault fail with `vault_locked` (HTTP 423). There is no remote
 lock endpoint. These rules apply to the HTTPS API, not the local agent socket.
+
+Wrong passwords are limited: a client (certificate or paired browser) may fail
+three times, after that it must wait 30 seconds, doubling with every further
+failure up to 15 minutes, and ten failures across all clients together start the
+same backoff for everyone. Locked-out requests fail with HTTP 429, `code`
+`too_many_requests`, `retryAfterSecs` and a `Retry-After` header, without
+testing the password. A correct password clears the counters; attempts that do
+not reach the password check (agent unavailable) are not counted. The counters
+are in memory only and survive listener restarts, but not an agent restart.
+Requests are also limited in size (16 KiB for unlock, 64 KiB for the browser
+API, 2 MiB for passkey assertions) and in time (150 seconds each, body
+included).
 
 Older agents cannot load policies containing `unlockAccounts`; remove all unlock
 grants before downgrading. Downgrading restores the older implicit-unlock behavior.

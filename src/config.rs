@@ -315,6 +315,9 @@ pub struct ApiConfig {
     pub hostname_aliases: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<BrowserApiConfig>,
+    /// Days a newly issued client certificate stays valid.
+    #[serde(default = "default_client_certificate_days")]
+    pub client_certificate_days: u32,
 }
 
 #[derive(
@@ -423,8 +426,13 @@ impl Default for ApiConfig {
             hostname: default_api_hostname(),
             hostname_aliases: Vec::new(),
             browser: None,
+            client_certificate_days: default_client_certificate_days(),
         }
     }
+}
+
+const fn default_client_certificate_days() -> u32 {
+    crate::remote_api::DEFAULT_CLIENT_VALIDITY_DAYS
 }
 
 impl ApiConfig {

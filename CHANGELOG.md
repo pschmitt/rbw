@@ -2,7 +2,30 @@
 
 ## [Unreleased]
 
+### Security
+
+* The remote API's `/v1/unlock` (and the paired-browser unlock) now limits
+  wrong master passwords: three failures per client certificate or browser
+  key, then a backoff of 30 seconds doubling up to 15 minutes, and a shared
+  limit across all clients. A locked-out client gets HTTP 429 with
+  `retryAfterSecs` and `Retry-After` and its password is not tested. A leaked
+  certificate with unlock permission can no longer brute-force the master
+  password online. The counters live in memory and survive listener restarts.
+* The key derivation of a remote unlock runs on a blocking thread, so
+  concurrent unlock calls no longer stall the agent's async runtime.
+* The remote API's certificates now expire: new client certificates after 365
+  days (`api.clientCertificateDays`, `rbw api client create --valid-days`),
+  a new CA after ten years, and the server certificate after one year; the
+  listener replaces the server certificate 30 days before it expires. Existing
+  CAs and client certificates keep working and are not replaced.
+* Remote API requests have a 150-second time limit and `/v1/unlock` a 16 KiB
+  body limit.
+
 ### Added
+
+* `rbw api client reissue ID` issues a new certificate for an existing remote
+  API client, keeping its grants. `rbw api status` and `rbw api client list`
+  show certificate expiry dates.
 
 * Master password reprompt is editable everywhere: a `reprompt` key in
   `rbw edit --yaml/--json` (and `--patch`, MCP `create`/`edit`),

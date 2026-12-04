@@ -57,9 +57,46 @@ struct ApiState {
     names_reader: std::sync::Arc<
         dyn Fn(Vec<String>, String) -> NamesFuture + Send + Sync,
     >,
+    unlock_limiter:
+        Arc<std::sync::Mutex<rbw::remote_api::unlock_limit::UnlockLimiter>>,
 }
 
 impl ApiState {
+    /// Runs the unlock for `client` (a certificate fingerprint or browser
+    /// key) unless that client, or all clients together, have failed too
+    /// often. Each attempt counts as a failure until it succeeds.
+    async fn limited_unlock(
+        &self,
+        client: &str,
+        account: String,
+        mut password: String,
+    ) -> Result<UnlockResponse, ApiError> {
+        let admitted = self
+            .unlock_limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .begin(client, std::time::Instant::now());
+        if let Err(wait) = admitted {
+            zeroize::Zeroize::zeroize(&mut password);
+            return Err(ApiError::too_many_requests(wait));
+        }
+        let result = (self.unlocker)(account, password).await;
+        let mut limiter = self
+            .unlock_limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &result {
+            Ok(_) => limiter.succeeded(client),
+            Err(error)
+                if !matches!(error.code, ErrorCode::InvalidPassword) =>
+            {
+                limiter.refunded(client);
+            }
+            Err(_) => {}
+        }
+        result
+    }
+
     fn production(
         agent: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     ) -> Self {
@@ -170,6 +207,7 @@ impl ApiState {
             events_reader,
             unlocker,
             names_reader,
+            unlock_limiter: rbw::remote_api::unlock_limit::shared(),
         }
     }
 }
@@ -192,6 +230,10 @@ pub async fn supervise(
     // the same address less and less often and log the same error once,
     // instead of twice every 500 ms; a config change retries at once.
     let mut backoff = Backoff::default();
+    // The listener reads its certificate once, when it starts: look for one
+    // that is about to expire every hour, and restart the listener so that
+    // starting it rotates the certificate.
+    let mut last_certificate_check = std::time::Instant::now();
     loop {
         interval.tick().await;
         let config = match rbw::config::Config::load_async().await {
@@ -224,14 +266,29 @@ pub async fn supervise(
             continue;
         }
 
+        let certificate_due = running.is_some()
+            && last_certificate_check.elapsed()
+                >= std::time::Duration::from_secs(3600)
+            && {
+                last_certificate_check = std::time::Instant::now();
+                tokio::task::spawn_blocking(
+                    rbw::remote_api::server_certificate_rotation_due,
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or(false)
+            };
         let addresses = rbw::remote_api::listen_addresses(&config.api.listen);
-        if running.as_ref().is_some_and(|listener| {
-            listener.config == config.api
-                && addresses
-                    .as_ref()
-                    .is_ok_and(|addresses| listener.addresses == *addresses)
-                && !listener.task.is_finished()
-        }) {
+        if !certificate_due
+            && running.as_ref().is_some_and(|listener| {
+                listener.config == config.api
+                    && addresses.as_ref().is_ok_and(|addresses| {
+                        listener.addresses == *addresses
+                    })
+                    && !listener.task.is_finished()
+            })
+        {
             continue;
         }
         let listen_key = format!("{desired_listen} {addresses:?}");
@@ -607,12 +664,38 @@ fn router(state: ApiState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)),
         )
         .route("/v1/status", get(read_status))
-        .route("/v1/unlock", axum::routing::post(unlock_account))
+        .route(
+            "/v1/unlock",
+            axum::routing::post(unlock_account)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/v1/accounts", get(certificate_accounts))
         .layer(axum::middleware::from_fn_with_state(
             state,
             authorize_certificate_request,
         ))
+        .layer(axum::middleware::from_fn(request_timeout))
+}
+
+/// Longest a request may take, reading its body included. The longest
+/// legitimate one waits for a security-key PIN (two minutes at most); a client
+/// that trickles bytes must not hold a connection forever.
+const REQUEST_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(150);
+
+async fn request_timeout(
+    request: Request,
+    next: axum::middleware::Next,
+) -> Response {
+    tokio::time::timeout(REQUEST_TIMEOUT, next.run(request))
+        .await
+        .unwrap_or_else(|_| {
+            let mut response = api_response(Err::<(), _>(ApiError::new(
+                ErrorCode::Unavailable,
+            )));
+            *response.status_mut() = StatusCode::REQUEST_TIMEOUT;
+            response
+        })
 }
 
 async fn authorize_certificate_request(
@@ -888,6 +971,7 @@ fn api_audit_outcome<T>(result: &Result<T, ApiError>) -> &'static str {
                 "failure.reauthentication_required"
             }
             ErrorCode::Unavailable => "failure.unavailable",
+            ErrorCode::TooManyRequests => "failure.too_many_requests",
         },
         |_| "success",
     )
@@ -931,8 +1015,13 @@ fn api_response<T: serde::Serialize>(
         Err(error) => {
             let status = error.code.status();
             let retryable = error.retryable;
+            let retry_after = error.retry_after_secs;
             let mut response = (status, Json(error)).into_response();
-            if retryable {
+            if let Some(seconds) = retry_after {
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+            } else if retryable {
                 response.headers_mut().insert(
                     header::RETRY_AFTER,
                     HeaderValue::from_static("5"),
@@ -1115,7 +1204,12 @@ async fn unlock_account_inner(
             return (Err(err), requested_account.map(str::to_owned));
         }
     };
-    let result = (state.unlocker)(account.clone(), password).await;
+    let client = certificate_der
+        .map(rbw::remote_api::certificate_fingerprint)
+        .unwrap_or_default();
+    let result = state
+        .limited_unlock(&client, account.clone(), password)
+        .await;
     (result, Some(account))
 }
 
@@ -1369,6 +1463,92 @@ mod tests {
             .await
             .0
             .is_ok());
+    }
+
+    #[tokio::test]
+    async fn wrong_passwords_lock_the_client_out_with_retry_after() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let cert = b"synthetic-client";
+        let (mut state, _, _) =
+            test_state(cert, true, Arc::new(AtomicUsize::new(0)));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let unlock_calls = calls.clone();
+        state.unlocker = Arc::new(move |_, _| {
+            unlock_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err(ApiError::new(ErrorCode::InvalidPassword)) })
+        });
+        let attempt = || {
+            unlock_account_inner(
+                &state,
+                Some(cert),
+                Some("personal"),
+                "guess".into(),
+            )
+        };
+        for _ in 0..rbw::remote_api::unlock_limit::CLIENT_SCHEDULE.free {
+            let error = attempt().await.0.unwrap_err();
+            assert!(matches!(error.code, ErrorCode::InvalidPassword));
+        }
+        let error = attempt().await.0.unwrap_err();
+        assert!(matches!(error.code, ErrorCode::TooManyRequests));
+        assert!(error
+            .retry_after_secs
+            .is_some_and(|s| (1..=31).contains(&s)));
+        // The locked-out attempt never reached the unlocker.
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        let response = api_response(Err::<(), _>(error));
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
+    }
+
+    #[tokio::test]
+    async fn unavailable_agent_and_success_do_not_count_as_failures() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let cert = b"synthetic-client";
+        let (mut state, _, _) = test_state(
+            cert,
+            true,
+            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        );
+        let outage = Arc::new(AtomicBool::new(true));
+        let flag = outage.clone();
+        state.unlocker = Arc::new(move |account, _| {
+            let unavailable = flag.load(Ordering::SeqCst);
+            Box::pin(async move {
+                if unavailable {
+                    Err(ApiError::new(ErrorCode::Unavailable))
+                } else {
+                    Ok(UnlockResponse {
+                        account,
+                        state: VaultLockState::Unlocked,
+                    })
+                }
+            })
+        });
+        for _ in 0..10 {
+            let error = unlock_account_inner(
+                &state,
+                Some(cert),
+                Some("personal"),
+                "pw".into(),
+            )
+            .await
+            .0
+            .unwrap_err();
+            assert!(matches!(error.code, ErrorCode::Unavailable));
+        }
+        outage.store(false, Ordering::SeqCst);
+        for _ in 0..10 {
+            assert!(unlock_account_inner(
+                &state,
+                Some(cert),
+                Some("personal"),
+                "pw".into()
+            )
+            .await
+            .0
+            .is_ok());
+        }
     }
 
     #[test]
@@ -1844,6 +2024,7 @@ mod tests {
                 status_reader,
                 events_reader,
                 unlocker,
+                unlock_limiter: Arc::default(),
                 names_reader: Arc::new(|item_ids: Vec<String>, _account| {
                     Box::pin(async move {
                         Ok(item_ids
