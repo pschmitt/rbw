@@ -145,6 +145,9 @@ impl State {
     pub fn clear(&mut self) {
         self.accounts.clear();
         self.timeout.clear();
+        // A secret copied from the vault doesn't outlive the lock.
+        #[cfg(feature = "clipboard")]
+        crate::clipboard::locked(&mut self.clipboard);
     }
 
     // Lock a single account (the others stay unlocked, so the global

@@ -114,6 +114,9 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
         "clipboard" => {
             Some(clipboard_mechanism_str(config.clipboard).to_string())
         }
+        "clipboardClearAfter" => {
+            Some(config.clipboard_clear_after_secs().to_string())
+        }
         "defaultUriMatch" => {
             Some(uri_match_default_str(config.default_uri_match).to_string())
         }
@@ -385,6 +388,12 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
         "passwordGen.separator" => {
             config.password_gen.separator = Some(value.to_string());
         }
+        "clipboardClearAfter" => {
+            config.clipboard_clear_after =
+                Some(value.parse().context(
+                    "clipboardClearAfter must be a number of seconds (0 never clears)",
+                )?);
+        }
         "clipboard" => {
             config.clipboard = parse_clipboard_mechanism(value)?;
         }
@@ -512,6 +521,9 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
         }
         "clipboard" => {
             config.clipboard = rbw::config::ClipboardMechanism::default();
+        }
+        "clipboardClearAfter" => {
+            config.clipboard_clear_after = None;
         }
         "defaultUriMatch" => {
             config.default_uri_match =

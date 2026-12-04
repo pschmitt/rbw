@@ -257,6 +257,10 @@ pub fn serve(
     stream: tokio::net::UnixStream,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
 ) {
+    if !crate::sock::peer_is_same_user(&stream) {
+        log::warn!("refusing a connection from another user");
+        return;
+    }
     // Counted before the task starts, so a re-exec never misses it.
     let busy = crate::reexec::busy();
     tokio::spawn(async move {

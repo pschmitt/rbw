@@ -345,7 +345,8 @@ Security hardening following an internal review:
 
 - Live verification codes with a validity countdown and Copy control; secret
   fields in the editor have Show/Hide controls. Password history has Copy icons
-  using the agent clipboard policy.
+  using the agent clipboard policy (`clipboardClearAfter`, 30 seconds by
+  default).
 
 - Favorites render from a shared metadata-only cache across tabs, while site
   suggestions refresh independently. Concurrent searches share one request;
@@ -402,7 +403,9 @@ Security hardening following an internal review:
   be saved or used to update an existing matching login after approval in the
   popup. The badge indicates pending suggestions, which expire in two minutes.
 - Password, passphrase, numeric, alphanumeric and easy-to-read generators using
-  CLI defaults; native clipboard operations use the agent's clearing policy.
+  CLI defaults; native clipboard operations use the agent's clearing policy
+  (`clipboardClearAfter`: cleared after 30 seconds by default, only while
+  the clipboard still holds the copied value, and on lock).
 - Passkey approval in the toolbar popup, with a badge to resume if automatic
   opening is unavailable. Conditional requests wait for a toolbar click;
   dismissing the popup keeps the request pending until cancellation or expiry.

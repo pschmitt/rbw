@@ -34,9 +34,22 @@
 * MCP: `search` by `url` honors `limit`/`full`; oversized JSON output is no
   longer cut off mid-structure; `get --field password` without `reveal`
   points to `secret_to_file`.
+* `clipboardClearAfter` (also `rbw config set` and a Home Manager option,
+  default 30 seconds, `0` never): `rbw-agent` clears what it copied to the
+  system clipboard after that time, and when it locks, if the clipboard still
+  holds that value. Until now nothing ever cleared it, although the browser
+  documentation said so. OSC 52 copies can't be cleared.
 
 ### Changed
 
+* Restarting the agent in place (`rbw agent restart`) only runs a binary that
+  root protects (Nix store, `/usr/bin`) or that sits next to the running
+  agent, and only for a requesting `rbw` that passes the same check.
+* OSC 52 is written to the controlling terminal instead of stdout, so a
+  redirected or piped `rbw get -c` no longer puts the base64 secret into the
+  output. Without a controlling terminal OSC 52 isn't used.
+* The agent drops a client that sends no request for 30 seconds, refuses
+  oversized requests, and serves only connections of its own user.
 * The password strength estimate (`rbw audit`, vault health) recognises
   dictionary words, look-alike substitutions, repeats, sequences, keyboard
   rows and years instead of only counting characters.
@@ -58,6 +71,17 @@
   timer no longer locks the vault right after that request.
 * `sync` no longer creates an empty key entry for a locked account, which a
   re-exec handover counted as an unlocked account.
+* `rbw agent kill` only kills the pid file's process if it is an `rbw-agent`
+  of yours, not whatever process reused a stale pid.
+* An agent that went away mid-request is reported as "rbw-agent closed the
+  connection" instead of "EOF while parsing"; an agent that doesn't know a
+  request says so with its version, which points at a client and agent
+  version mismatch.
+* Text passed to pinentry (server error messages included) is
+  percent-escaped, so a newline in it can't inject Assuan commands.
+* The agent's request buffer and `BW_ACCOUNT_PASSWORD` copy are wiped after
+  use, and `Debug` output of protocol requests and responses redacts
+  passwords, decrypted values and clipboard text.
 
 ## [2.49.3] - 2026-12-04
 

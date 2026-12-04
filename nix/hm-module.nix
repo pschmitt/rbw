@@ -703,10 +703,21 @@ let
           Which mechanism `-c`/`--clipboard` and the TUI's copy actions use
           to copy text: `system` copies via the system clipboard (X11/
           Wayland/macOS, through the `rbw-agent`); `osc52` writes an OSC 52
-          terminal escape sequence to the client's own stdout instead,
+          terminal escape sequence to the controlling terminal instead,
           which works over SSH and in terminals without display-server
           access, provided the terminal (or multiplexer) supports it;
           `auto` tries both and succeeds if either one does.
+        '';
+      };
+      clipboardClearAfter = mkOption {
+        type = types.ints.unsigned;
+        default = 30;
+        description = ''
+          Seconds after which `rbw-agent` clears a value it copied to the
+          system clipboard (`-c`, the TUI's copy actions, the browser
+          extension's native copies), provided the clipboard still holds
+          that value. It also clears it when the agent locks. `0` never
+          clears. A value copied with OSC 52 can't be cleared.
         '';
       };
       redact = mkOption {

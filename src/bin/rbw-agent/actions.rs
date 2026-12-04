@@ -4,12 +4,18 @@ use anyhow::Context as _;
 use sha2::Digest as _;
 
 fn password_from_env() -> Option<rbw::locked::Password> {
-    let val = std::env::var("BW_ACCOUNT_PASSWORD").ok()?;
+    // Moved out of the environment as bytes (no extra copy) and wiped once
+    // the locked buffer holds it. The process's own environment block keeps
+    // the original for as long as the agent runs.
+    use std::os::unix::ffi::OsStringExt as _;
+    let val = zeroize::Zeroizing::new(
+        std::env::var_os("BW_ACCOUNT_PASSWORD")?.into_vec(),
+    );
     if val.is_empty() {
         return None;
     }
     let mut buf = rbw::locked::Vec::new();
-    buf.extend(val.bytes());
+    buf.extend(val.iter().copied());
     Some(rbw::locked::Password::new(buf))
 }
 
@@ -2652,6 +2658,12 @@ pub async fn clipboard_store(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     text: &str,
 ) -> anyhow::Result<()> {
+    let clear_after = rbw::config::Config::load_async()
+        .await
+        .map_or(rbw::config::DEFAULT_CLIPBOARD_CLEAR_AFTER, |config| {
+            config.clipboard_clear_after_secs()
+        });
+    let shared = state.clone();
     let mut state = state.lock().await;
     if state.clipboard.is_none() {
         // The agent may have started without a display (a service, or a
@@ -2686,6 +2698,7 @@ pub async fn clipboard_store(
         state.clipboard = None;
         anyhow::bail!("couldn't store value to clipboard: {e}");
     }
+    crate::clipboard::copied(shared, text, clear_after);
 
     respond_ack(sock).await?;
 

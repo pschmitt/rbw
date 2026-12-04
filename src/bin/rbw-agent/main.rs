@@ -3,6 +3,7 @@ use anyhow::Context as _;
 mod actions;
 mod agent;
 mod api;
+mod clipboard;
 mod daemon;
 mod debugger;
 mod notifications;

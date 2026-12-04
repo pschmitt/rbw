@@ -53,10 +53,7 @@ impl Sock {
         if line.is_empty() {
             return Ok(None);
         }
-        Ok(Some(
-            serde_json::from_str(&line)
-                .context("failed to parse message from agent")?,
-        ))
+        Ok(Some(parse_response(&line)?))
     }
 
     pub fn recv(&mut self) -> anyhow::Result<rbw::protocol::Response> {
@@ -66,8 +63,7 @@ impl Sock {
             let mut line = String::new();
             buf.read_line(&mut line)
                 .context("failed to read message from agent")?;
-            let response = serde_json::from_str(&line)
-                .context("failed to parse message from agent")?;
+            let response = parse_response(&line)?;
             if let rbw::protocol::Response::Progress { message } = response {
                 eprintln!("{message}");
             } else {
@@ -77,9 +73,35 @@ impl Sock {
     }
 }
 
+// An empty line means the agent closed the connection without answering
+// (restarted by an upgrade, crashed, or killed); say so instead of letting
+// the JSON parser report "EOF while parsing".
+fn parse_response(line: &str) -> anyhow::Result<rbw::protocol::Response> {
+    anyhow::ensure!(
+        !line.trim().is_empty(),
+        "rbw-agent closed the connection (it may have restarted or crashed)"
+    );
+    serde_json::from_str(line).context("failed to parse message from agent")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_connection_is_reported_as_such() {
+        for line in ["", "\n", "  "] {
+            let error = parse_response(line).unwrap_err().to_string();
+            assert!(error.contains("closed the connection"), "{error}");
+        }
+        let (client, agent) = std::os::unix::net::UnixStream::pair().unwrap();
+        drop(agent);
+        let error = Sock(client).recv().unwrap_err().to_string();
+        assert!(error.contains("closed the connection"), "{error}");
+        assert!(parse_response("{\"type\":\"Ack\"}\n").is_ok());
+        let error = format!("{:#}", parse_response("nope").unwrap_err());
+        assert!(error.contains("failed to parse"), "{error}");
+    }
 
     #[test]
     fn receives_final_response_after_buffered_progress_messages() {

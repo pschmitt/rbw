@@ -233,7 +233,7 @@ impl Environment {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type")]
 pub enum Action {
     // `password`/`totp` let the client supply a `credential_source`-resolved
@@ -389,6 +389,73 @@ pub enum Action {
     },
 }
 
+// Fields of requests and responses that carry secrets or plaintext. `Debug`
+// of `Action`, `Response` and `DecryptResult` prints their JSON with these
+// replaced, so a `{:?}` in a log line or an error message never leaks a
+// master password, a decrypted value or clipboard text. Matching by name
+// covers nested values too (a batch of results). The wire format is not
+// touched: only `Debug` is hand-written.
+const SECRET_FIELDS: &[&str] = &[
+    "password",
+    "current_password",
+    "new_password",
+    "totp",
+    "client_id",
+    "client_secret",
+    "plaintext",
+    "text",
+    "data",
+];
+
+fn redact(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if SECRET_FIELDS.contains(&key.as_str()) && !value.is_null() {
+                    *value = serde_json::Value::String("<redacted>".into());
+                } else {
+                    redact(value);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(redact);
+        }
+        _ => {}
+    }
+}
+
+fn fmt_redacted<T: serde::Serialize>(
+    value: &T,
+    f: &mut std::fmt::Formatter<'_>,
+) -> std::fmt::Result {
+    match serde_json::to_value(value) {
+        Ok(mut value) => {
+            redact(&mut value);
+            write!(f, "{value}")
+        }
+        Err(_) => f.write_str("<unprintable>"),
+    }
+}
+
+impl std::fmt::Debug for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_redacted(self, f)
+    }
+}
+
+impl std::fmt::Debug for Response {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_redacted(self, f)
+    }
+}
+
+impl std::fmt::Debug for DecryptResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_redacted(self, f)
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum LoginPromptKind {
     Password,
@@ -396,7 +463,7 @@ pub enum LoginPromptKind {
     Other,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type")]
 pub enum Response {
     Bytes {
@@ -458,7 +525,7 @@ pub struct DecryptRequest {
 // per entry rather than failing the whole batch, so the caller can decide
 // whether a given field is fatal (e.g. an entry name) or skippable (e.g. an
 // optional login field).
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 #[serde(tag = "type")]
 pub enum DecryptResult {
     Success { plaintext: String },
@@ -579,4 +646,103 @@ fn test_protocol_fixtures() {
         }
     }
     assert!(files > 0, "no protocol fixtures in {}", dir.display());
+}
+
+#[test]
+fn test_debug_output_redacts_secrets() {
+    let secret = "hunter2-very-secret";
+    let actions = [
+        Action::Unlock {
+            password: Some(secret.into()),
+        },
+        Action::Login {
+            password: Some(secret.into()),
+            totp: Some(secret.into()),
+        },
+        Action::Register {
+            client_id: Some(secret.into()),
+            client_secret: Some(secret.into()),
+        },
+        Action::ChangePassword {
+            current_password: secret.into(),
+            new_password: secret.into(),
+            hint: None,
+            rotate_key: false,
+        },
+        Action::ChangeKdf {
+            password: secret.into(),
+            kdf: 1,
+            iterations: 3,
+            memory: None,
+            parallelism: None,
+        },
+        Action::RotateKey {
+            password: secret.into(),
+        },
+        Action::PurgeVault {
+            password: Some(secret.into()),
+        },
+        Action::DeleteOrg {
+            org_id: "o".into(),
+            password: Some(secret.into()),
+        },
+        Action::VerifyMasterPassword {
+            password: secret.into(),
+        },
+        Action::Encrypt {
+            plaintext: secret.into(),
+            entry_key: None,
+            org_id: None,
+        },
+        Action::ClipboardStore {
+            text: secret.into(),
+        },
+        Action::CryptBytes {
+            data: secret.bytes().collect(),
+            decrypt: false,
+        },
+    ];
+    for action in actions {
+        let text = format!("{action:?}");
+        assert!(!text.contains(secret), "{text}");
+        assert!(text.contains("<redacted>"), "{text}");
+        let request = Request::new(Environment::default(), action);
+        let text = format!("{request:?}");
+        assert!(!text.contains(secret), "{text}");
+    }
+    let responses = [
+        Response::Decrypt {
+            plaintext: secret.into(),
+        },
+        Response::DecryptBatch {
+            results: vec![DecryptResult::Success {
+                plaintext: secret.into(),
+            }],
+        },
+        Response::Bytes {
+            data: secret.bytes().collect(),
+        },
+    ];
+    for response in responses {
+        let text = format!("{response:?}");
+        assert!(!text.contains(secret), "{text}");
+        assert!(text.contains("<redacted>"), "{text}");
+    }
+    // What is not secret stays readable, and a missing value stays visible.
+    let text = format!("{:?}", Action::Unlock { password: None });
+    assert!(text.contains("Unlock") && text.contains("null"), "{text}");
+    assert!(
+        format!("{:?}", Action::Reexec { exe: "/x".into() }).contains("/x")
+    );
+}
+
+// Redacting `Debug` must not change what goes over the socket.
+#[test]
+fn test_wire_format_keeps_secret_fields() {
+    let json = serde_json::to_value(Action::Unlock {
+        password: Some("pw".into()),
+    })
+    .unwrap();
+    assert_eq!(json["type"], "Unlock");
+    assert_eq!(json["password"], "pw");
 }

@@ -676,7 +676,7 @@ impl FzfConfig {
 #[serde(rename_all = "kebab-case")]
 pub enum ClipboardMechanism {
     // Best-effort: try both. OSC 52 is skipped silently whenever it
-    // wouldn't make sense (stdout isn't a terminal or SSH session); only
+    // wouldn't make sense (there is no controlling terminal); only
     // the system clipboard's result is reported back to the caller,
     // matching the behavior from before this option existed.
     #[default]
@@ -685,8 +685,7 @@ pub enum ClipboardMechanism {
     // 52 entirely.
     System,
     // Only the OSC 52 escape sequence -- never touches the system
-    // clipboard, and fails outright if stdout isn't a terminal or SSH
-    // session.
+    // clipboard, and fails outright without a controlling terminal.
     Osc52,
 }
 
@@ -1106,6 +1105,13 @@ pub struct Config {
     // to set the clipboard; see `ClipboardMechanism`.
     #[serde(default)]
     pub clipboard: ClipboardMechanism,
+    // Seconds after which `rbw-agent` clears a value it put on the system
+    // clipboard (`-c`, the TUI's copy actions, the browser extension's
+    // native copies), if the clipboard still holds that value. `None` is the
+    // default (`DEFAULT_CLIPBOARD_CLEAR_AFTER`); `0` never clears. The agent
+    // also clears it when it locks. OSC 52 can't be cleared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipboard_clear_after: Option<u64>,
     // Match type for login URIs that have none of their own; see
     // `UriMatchDefault`.
     #[serde(default, skip_serializing_if = "UriMatchDefault::is_default")]
@@ -1122,6 +1128,10 @@ pub struct Config {
     #[serde(skip_serializing)]
     pub device_id: Option<String>,
 }
+
+/// How long a copied secret stays on the system clipboard unless
+/// `clipboardClearAfter` says otherwise, in seconds.
+pub const DEFAULT_CLIPBOARD_CLEAR_AFTER: u64 = 30;
 
 pub fn default_lock_timeout() -> u64 {
     3600
@@ -1154,6 +1164,13 @@ pub fn default_hide_trashed() -> bool {
 impl Config {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Seconds until a copied value is cleared from the system clipboard;
+    /// `0` means never.
+    pub fn clipboard_clear_after_secs(&self) -> u64 {
+        self.clipboard_clear_after
+            .unwrap_or(DEFAULT_CLIPBOARD_CLEAR_AFTER)
     }
 
     pub fn load() -> Result<Self> {
@@ -2033,6 +2050,29 @@ mod test {
         assert_eq!(c.aliases.len(), 0);
         let yaml = serde_yaml::to_string(&c).unwrap();
         assert!(!yaml.contains("aliases"));
+    }
+
+    // The clipboard clears after 30 seconds unless configured; `0` turns it
+    // off, and the default isn't written back out.
+    #[test]
+    fn clipboard_clear_after_defaults_to_thirty_seconds() {
+        let config: Config = serde_yaml::from_str("{}").unwrap();
+        assert_eq!(config.clipboard_clear_after, None);
+        assert_eq!(config.clipboard_clear_after_secs(), 30);
+        assert!(!serde_yaml::to_string(&config)
+            .unwrap()
+            .contains("clipboardClearAfter"));
+
+        let config: Config =
+            serde_yaml::from_str("clipboardClearAfter: 0\n").unwrap();
+        assert_eq!(config.clipboard_clear_after_secs(), 0);
+        assert!(serde_yaml::to_string(&config)
+            .unwrap()
+            .contains("clipboardClearAfter: 0"));
+
+        let config: Config =
+            serde_yaml::from_str("clipboardClearAfter: 90\n").unwrap();
+        assert_eq!(config.clipboard_clear_after_secs(), 90);
     }
 
     #[test]

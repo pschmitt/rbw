@@ -357,12 +357,61 @@ pub fn kill() -> anyhow::Result<()> {
         }
         Err(e) => return Err(e),
     };
+    // The pid file can outlive the agent (a crash, a reboot, a restored
+    // backup) and its pid then belong to some other process of the user.
+    match pid_is_own_agent(pid) {
+        Some(true) => {}
+        Some(false) => {
+            eprintln!(
+                "the pid file names process {} which is not an rbw-agent \
+                 of yours; not killing it",
+                pid.as_raw_nonzero()
+            );
+            return Ok(());
+        }
+        // No such process.
+        None => return Ok(()),
+    }
     match rustix::process::kill_process(pid, rustix::process::Signal::KILL) {
         Ok(()) => wait_for_exit(pid),
         Err(e) if e == rustix::io::Errno::SRCH => (),
         Err(e) => return Err(e.into()),
     }
     Ok(())
+}
+
+// Whether `pid` is a running `rbw-agent` of ours (`None`: no such process).
+// Where /proc can't tell (not Linux), it is assumed to be.
+fn pid_is_own_agent(pid: rustix::process::Pid) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let raw = pid.as_raw_nonzero();
+        let proc = std::path::PathBuf::from(format!("/proc/{raw}"));
+        let owner = std::fs::metadata(&proc).ok()?.uid();
+        let exe = std::fs::read_link(proc.join("exe")).ok();
+        Some(
+            owner == rustix::process::getuid().as_raw()
+                && exe.is_some_and(|exe| is_agent_exe(&exe)),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        Some(true)
+    }
+}
+
+// The binary of an agent, also after it was replaced on disk (the kernel
+// then reports "/path/rbw-agent (deleted)").
+#[cfg(any(target_os = "linux", test))]
+fn is_agent_exe(exe: &std::path::Path) -> bool {
+    let name = exe.to_string_lossy();
+    let name = name.strip_suffix(" (deleted)").unwrap_or(&name);
+    std::path::Path::new(name)
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().contains("rbw-agent"))
 }
 
 // Plaintexts fetched ahead of time by `prefetch_decrypts`, keyed by account,
@@ -789,4 +838,38 @@ pub fn verify_master_password(password: &str) -> anyhow::Result<()> {
     simple_action(rbw::protocol::Action::VerifyMasterPassword {
         password: password.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_agent_binaries_are_killed() {
+        let agent = std::path::Path::new("/nix/store/h-rbw/bin/rbw-agent");
+        assert!(is_agent_exe(agent));
+        assert!(is_agent_exe(std::path::Path::new(
+            "/home/u/rbw-agent (deleted)"
+        )));
+        assert!(!is_agent_exe(std::path::Path::new("/usr/bin/sleep")));
+        assert!(!is_agent_exe(std::path::Path::new(
+            "/nix/store/h-rbw/bin/rbw"
+        )));
+        // A directory called rbw-agent doesn't make its content an agent.
+        assert!(!is_agent_exe(std::path::Path::new("/opt/rbw-agent/bash")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_pid_is_not_taken_for_the_agent() {
+        // This test process is ours, but no rbw-agent.
+        let me = rustix::process::Pid::from_raw(
+            i32::try_from(std::process::id()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(pid_is_own_agent(me), Some(false));
+        // pid 1 belongs to somebody else (or isn't visible at all).
+        let init = rustix::process::Pid::from_raw(1).unwrap();
+        assert_ne!(pid_is_own_agent(init), Some(true));
+    }
 }

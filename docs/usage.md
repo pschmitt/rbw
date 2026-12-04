@@ -18,7 +18,14 @@ agent, use `rbw agent restart`: it replaces the agent with this rbw's
 socket), so every account stays unlocked. An agent older than 2.45 (or one not
 on Linux) can't hand over and is stopped instead, which locks every account;
 so does `rbw agent restart --lock`. `rbw agent restart --unlock` unlocks right
-away afterwards. With `upgrade.autoRestart` set, the first `rbw` command after
+away afterwards. The agent only runs a binary that root protects (the file and
+all its directories are owned by root and can't be written by others, as in the
+Nix store or `/usr/bin`) or one that sits in the same directory as the running
+agent (so a rebuilt `target/debug/rbw-agent` works), and only on the request of
+an `rbw` binary that passes the same test; anything else is refused with a
+reason and the old agent keeps running. A copy somewhere else (for example in
+`~/Downloads`) has to be started by hand after `rbw agent stop`. With
+`upgrade.autoRestart` set, the first `rbw` command after
 an upgrade does this by itself (see [Configuration](configuration.md)).
 
 On Linux and Android, interactive `rbw login` opens the terminal setup and sign-in dialog

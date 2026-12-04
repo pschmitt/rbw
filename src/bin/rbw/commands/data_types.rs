@@ -421,6 +421,7 @@ pub const CONFIG_KEYS: &[&str] = &[
     "passwordGen.capitalize",
     "passwordGen.includeNumber",
     "clipboard",
+    "clipboardClearAfter",
     "defaultUriMatch",
     "redact",
     "browser.clients",

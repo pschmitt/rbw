@@ -86,11 +86,127 @@ fn resume(state: &std::sync::Arc<tokio::sync::Mutex<crate::state::State>>) {
     }
 }
 
-// Only a binary that you or root own and nobody else can change, so the
-// socket can't be used to make the agent run anything else. (A socket client
-// can already decrypt everything; this keeps it from becoming code
-// execution with the keys in memory.)
-fn trusted_exe(exe: &str) -> anyhow::Result<std::path::PathBuf> {
+// What the agent checks before it execs a binary with the unlocked keys, or
+// lets a client ask for that. A socket client can already decrypt
+// everything; this keeps the socket from also becoming code execution with
+// the keys in memory, by any program the user owns that happens to be named
+// `rbw-agent`.
+//
+// A binary is trusted when
+//
+// 1. it is protected by root: the file and every directory above it are owned
+//    by root and not writable by anyone else (a directory that is group
+//    writable but sticky counts: that is how `/nix/store` looks, and
+//    entries in a sticky directory can't be replaced by others). This is
+//    where a packaged rbw lives (the Nix store, `/usr/bin`); or
+// 2. it is in the same directory as the agent's own executable, and only the
+//    user (or root) can change it. This keeps `cargo build` and
+//    `cargo install` working: the rebuilt `target/debug/rbw-agent` is a
+//    sibling of the running, now replaced, one. A user-owned binary
+//    anywhere else (a download, `/tmp`, a copy in `$PATH`) is refused.
+//
+// For `Action::Reexec` the target must pass this, and so must the program
+// that asks (the peer of the socket, `/proc/PID/exe`), which has to be an
+// `rbw*` binary.
+
+// Owner and permission bits of one file or directory.
+#[derive(Clone, Copy, Debug)]
+struct Perm {
+    uid: u32,
+    mode: u32,
+}
+
+impl Perm {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt as _;
+        Self {
+            uid: meta.uid(),
+            mode: meta.mode(),
+        }
+    }
+
+    // Nobody but `uid` (and root) can change it.
+    fn only_owner_writes(self, uid: u32) -> bool {
+        (self.uid == 0 || self.uid == uid) && self.mode & 0o022 == 0
+    }
+
+    fn root_file(self) -> bool {
+        self.uid == 0 && self.mode & 0o022 == 0
+    }
+
+    fn root_dir(self) -> bool {
+        // Group writable is fine when sticky (`/nix/store`).
+        self.uid == 0
+            && self.mode & 0o002 == 0
+            && (self.mode & 0o020 == 0 || self.mode & 0o1000 != 0)
+    }
+}
+
+// Rule 1: a file and all the directories above it belong to root.
+fn root_protected(file: Perm, dirs: &[Perm]) -> bool {
+    file.root_file() && dirs.iter().all(|dir| dir.root_dir())
+}
+
+// Rule 2: user-owned, but only if it sits next to the agent's own binary.
+fn sibling_of_own(
+    path: &std::path::Path,
+    own: &std::path::Path,
+    file: Perm,
+    dir: Perm,
+    uid: u32,
+) -> bool {
+    path.parent()
+        .is_some_and(|parent| Some(parent) == own.parent())
+        && file.only_owner_writes(uid)
+        && dir.only_owner_writes(uid)
+}
+
+// The path of the running agent, without the " (deleted)" the kernel adds
+// after the binary was replaced on disk.
+fn own_exe() -> anyhow::Result<std::path::PathBuf> {
+    let exe = std::fs::read_link("/proc/self/exe")
+        .context("failed to find the agent's own executable")?;
+    Ok(strip_deleted(&exe))
+}
+
+fn strip_deleted(exe: &std::path::Path) -> std::path::PathBuf {
+    let text = exe.to_string_lossy();
+    std::path::PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text))
+}
+
+// Apply the rules to `path` (absolute, symlinks resolved), whose own
+// metadata is `file`.
+fn check_binary(
+    path: &std::path::Path,
+    file: &std::fs::Metadata,
+    own: &std::path::Path,
+) -> anyhow::Result<()> {
+    let uid = rustix::process::getuid().as_raw();
+    let dirs: Vec<Perm> = path
+        .ancestors()
+        .skip(1)
+        .filter_map(|dir| std::fs::metadata(dir).ok())
+        .map(|meta| Perm::of(&meta))
+        .collect();
+    let file_perm = Perm::of(file);
+    if root_protected(file_perm, &dirs) {
+        return Ok(());
+    }
+    let parent = dirs.first().copied().context("no parent directory")?;
+    anyhow::ensure!(
+        sibling_of_own(path, own, file_perm, parent, uid),
+        "{} is neither owned by root in a root-owned directory, nor next \
+         to the running agent ({})",
+        path.display(),
+        own.display()
+    );
+    Ok(())
+}
+
+fn trusted_exe(
+    exe: &str,
+    own: &std::path::Path,
+) -> anyhow::Result<std::path::PathBuf> {
     use std::os::unix::fs::MetadataExt as _;
 
     let path = std::path::Path::new(exe);
@@ -106,29 +222,39 @@ fn trusted_exe(exe: &str) -> anyhow::Result<std::path::PathBuf> {
         "{} is not an rbw-agent",
         path.display()
     );
-    let uid = rustix::process::getuid().as_raw();
-    let dir = path.parent().context("rbw-agent has no parent directory")?;
-    for p in [path.as_path(), dir] {
-        let meta = std::fs::metadata(p)
-            .with_context(|| format!("failed to stat {}", p.display()))?;
-        anyhow::ensure!(
-            meta.uid() == 0 || meta.uid() == uid,
-            "{} is owned by another user",
-            p.display()
-        );
-        anyhow::ensure!(
-            meta.mode() & 0o022 == 0,
-            "{} is writable by others",
-            p.display()
-        );
-    }
-    let meta = std::fs::metadata(&path)?;
+    let meta = std::fs::metadata(&path)
+        .with_context(|| format!("failed to stat {}", path.display()))?;
     anyhow::ensure!(
         meta.is_file() && meta.mode() & 0o100 != 0,
         "{} is not an executable file",
         path.display()
     );
+    check_binary(&path, &meta, own)?;
     Ok(path)
+}
+
+// The program on the other end of the socket must be a trusted `rbw` too:
+// otherwise any process of the user could start a restart into a binary of
+// its choice (within the rules above) or at a moment of its choice.
+#[cfg(target_os = "linux")]
+fn trusted_client(pid: i32, own: &std::path::Path) -> anyhow::Result<()> {
+    let link = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .context("failed to find the requesting program")?;
+    let path = strip_deleted(&link);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    anyhow::ensure!(
+        name.trim_start_matches('.').starts_with("rbw"),
+        "the requesting program ({}) is not rbw",
+        path.display()
+    );
+    // The metadata of the process's binary itself, which also works after it
+    // was replaced on disk.
+    let meta = std::fs::metadata(format!("/proc/{pid}/exe"))
+        .context("failed to stat the requesting program")?;
+    check_binary(&path, &meta, own).context("the requesting program")
 }
 
 // Wait until this request is the only one left (other requests finish,
@@ -171,7 +297,15 @@ pub async fn reexec(
     }
     #[cfg(target_os = "linux")]
     {
-        let exe = trusted_exe(exe)?;
+        let own = own_exe()?;
+        let pid =
+            sock.inner()
+                .peer_cred()
+                .ok()
+                .and_then(|cred| cred.pid())
+                .context("can't tell which program asked for the restart")?;
+        trusted_client(pid, &own)?;
+        let exe = trusted_exe(exe, &own)?;
         let listener =
             *LISTENER_FD.get().context("the agent socket is unknown")?;
         {
@@ -597,13 +731,90 @@ mod tests {
         assert!(decode(&buf).is_err());
     }
 
+    fn perm(uid: u32, mode: u32) -> Perm {
+        Perm { uid, mode }
+    }
+
+    #[test]
+    fn root_protected_binaries_need_a_root_owned_chain() {
+        let file = perm(0, 0o100_555);
+        let store = perm(0, 0o041_775); // sticky, group writable
+        let root = perm(0, 0o040_755);
+        assert!(root_protected(file, &[root, store, root]));
+        // Not sticky: the group may replace entries.
+        assert!(!root_protected(file, &[perm(0, 0o040_775)]));
+        // World writable, even sticky (like /tmp).
+        assert!(!root_protected(file, &[perm(0, 0o041_777)]));
+        // A directory of the user anywhere above the binary.
+        assert!(!root_protected(file, &[root, perm(1000, 0o040_755)]));
+        // A user-owned or writable file.
+        assert!(!root_protected(perm(1000, 0o100_755), &[root]));
+        assert!(!root_protected(perm(0, 0o100_775), &[root]));
+        assert!(!root_protected(perm(0, 0o100_757), &[root]));
+    }
+
+    #[test]
+    fn user_binaries_are_only_trusted_next_to_the_agent() {
+        use std::path::Path;
+        let file = perm(1000, 0o100_755);
+        let dir = perm(1000, 0o040_755);
+        let own = Path::new("/home/u/target/debug/rbw-agent");
+        let sibling = Path::new("/home/u/target/debug/rbw-agent-new");
+        assert!(sibling_of_own(sibling, own, file, dir, 1000));
+        // Same path: the replaced binary itself.
+        assert!(sibling_of_own(own, own, file, dir, 1000));
+        // Another directory.
+        assert!(!sibling_of_own(
+            Path::new("/tmp/rbw-agent"),
+            own,
+            file,
+            dir,
+            1000
+        ));
+        // Another user's file, or one that others can change.
+        assert!(!sibling_of_own(
+            sibling,
+            own,
+            perm(1001, 0o100_755),
+            dir,
+            1000
+        ));
+        assert!(!sibling_of_own(
+            sibling,
+            own,
+            perm(1000, 0o100_775),
+            dir,
+            1000
+        ));
+        assert!(!sibling_of_own(
+            sibling,
+            own,
+            file,
+            perm(1000, 0o040_757),
+            1000
+        ));
+    }
+
+    #[test]
+    fn the_replaced_marker_is_not_part_of_the_path() {
+        assert_eq!(
+            strip_deleted(std::path::Path::new("/a/rbw-agent (deleted)")),
+            std::path::PathBuf::from("/a/rbw-agent")
+        );
+        assert_eq!(
+            strip_deleted(std::path::Path::new("/a/rbw-agent")),
+            std::path::PathBuf::from("/a/rbw-agent")
+        );
+    }
+
     #[test]
     fn only_trusted_agents_are_executed() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        assert!(trusted_exe("rbw-agent").is_err());
-        assert!(trusted_exe("/bin/sh").is_err());
-        assert!(trusted_exe("/nonexistent/rbw-agent").is_err());
+        let own = std::path::Path::new("/nonexistent/own/rbw-agent");
+        assert!(trusted_exe("rbw-agent", own).is_err());
+        assert!(trusted_exe("/bin/sh", own).is_err());
+        assert!(trusted_exe("/nonexistent/rbw-agent", own).is_err());
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("rbw-agent");
         std::fs::write(&exe, "#!/bin/sh\n").unwrap();
@@ -617,12 +828,25 @@ mod tests {
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
-        assert!(trusted_exe(exe.to_str().unwrap()).is_ok());
+        // A user's binary elsewhere than next to the agent is refused ...
+        assert!(trusted_exe(exe.to_str().unwrap(), own).is_err());
+        // ... and accepted next to it.
+        let sibling_of = dir.path().join("rbw-agent-old");
+        assert!(trusted_exe(exe.to_str().unwrap(), &sibling_of).is_ok());
+        // Not an rbw-agent by name.
+        let other = dir.path().join("other");
+        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(
+            &other,
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert!(trusted_exe(other.to_str().unwrap(), &sibling_of).is_err());
         std::fs::set_permissions(
             &exe,
             std::fs::Permissions::from_mode(0o777),
         )
         .unwrap();
-        assert!(trusted_exe(exe.to_str().unwrap()).is_err());
+        assert!(trusted_exe(exe.to_str().unwrap(), &sibling_of).is_err());
     }
 }

@@ -51,7 +51,20 @@ The main sections are:
   cannot work (every set off, minimums above the length) make generation
   fail with an explanation. Every key is also an `rbw config set
   passwordGen.KEY` key and a `programs.rbw.settings.passwordGen` option.
-* `clipboard`: one of `auto`, `system`, or `osc52`.
+* `clipboard`: one of `auto`, `system`, or `osc52`. `system` goes through
+  the agent; `osc52` writes the escape sequence to the controlling terminal
+  (`/dev/tty`, never to stdout, so `rbw get x -c | tee f` and
+  `ssh host 'rbw get x -c > f'` stay clean). Without a controlling terminal
+  (a plain `ssh host rbw get x -c`) OSC 52 isn't used.
+* `clipboardClearAfter`: seconds after which `rbw-agent` clears a value it
+  copied to the system clipboard (`-c`, the TUI, the browser extension's
+  native copies), default `30`, `0` never. It only clears if the clipboard
+  still holds what the agent put there (it keeps a keyed hash of the value,
+  not the value, to compare), so something you copied meanwhile stays. The
+  agent also clears it when it locks. A restart of the agent in place forgets
+  a pending clear. OSC 52 can't be cleared: the terminal never says what its
+  clipboard holds, so the value stays until you copy something else.
+  `rbw config set clipboardClearAfter 60` changes it.
 * `aliases`: a list of shortcut names for `rbw get`. Each entry has an
   `alias` (a single name, or a list of names sharing the same target), an
   `item` (name or UUID, matched the same way as `rbw get NAME`), and

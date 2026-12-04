@@ -4,6 +4,23 @@ use std::convert::TryFrom as _;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
+// Assuan commands are lines, and `%`, CR and LF are the characters that
+// need escaping inside a command's argument. Text that comes from outside
+// (a server's error message, an account name) could otherwise end the
+// command with a newline and add one of its own.
+fn assuan_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            '\r' => out.push_str("%0D"),
+            '\n' => out.push_str("%0A"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 pub async fn getpin(
     pinentry: &str,
     prompt: &str,
@@ -80,18 +97,22 @@ pub async fn getpin(
         .map_err(|source| Error::WriteStdin { source })?;
     ncommands += 1;
     stdin
-        .write_all(format!("SETPROMPT {prompt}\n").as_bytes())
+        .write_all(
+            format!("SETPROMPT {}\n", assuan_escape(prompt)).as_bytes(),
+        )
         .await
         .map_err(|source| Error::WriteStdin { source })?;
     ncommands += 1;
     stdin
-        .write_all(format!("SETDESC {desc}\n").as_bytes())
+        .write_all(format!("SETDESC {}\n", assuan_escape(desc)).as_bytes())
         .await
         .map_err(|source| Error::WriteStdin { source })?;
     ncommands += 1;
     if let Some(err) = err {
         stdin
-            .write_all(format!("SETERROR {err}\n").as_bytes())
+            .write_all(
+                format!("SETERROR {}\n", assuan_escape(err)).as_bytes(),
+            )
             .await
             .map_err(|source| Error::WriteStdin { source })?;
         ncommands += 1;
@@ -399,4 +420,18 @@ async fn test_getpin_cancelled_when_client_disconnects() {
     );
 
     assert!(matches!(res, Err(Error::PinentryCancelled)));
+}
+
+#[test]
+fn test_assuan_escape() {
+    assert_eq!(assuan_escape("plain text"), "plain text");
+    assert_eq!(assuan_escape("100%"), "100%25");
+    assert_eq!(assuan_escape("a\nb\rc"), "a%0Ab%0Dc");
+    // A server-supplied message can't start a second command.
+    let escaped = assuan_escape("bad\nSETDESC pwned\nGETPIN");
+    assert!(!escaped.contains('\n') && !escaped.contains('\r'));
+    assert_eq!(escaped, "bad%0ASETDESC pwned%0AGETPIN");
+    // `%` is escaped first, so an escape sequence in the input stays literal.
+    assert_eq!(assuan_escape("%0A"), "%250A");
+    assert_eq!(assuan_escape("ünï"), "ünï");
 }

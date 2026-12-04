@@ -1,6 +1,6 @@
 // OSC 52 ("Operating System Command 52") lets an application ask the
 // terminal emulator itself to set the system clipboard, by writing a
-// specially-formatted escape sequence to its own stdout. Unlike the
+// specially-formatted escape sequence to its terminal. Unlike the
 // `arboard`-based system clipboard (see `rbw-agent`'s `state::clipboard`),
 // this works over a plain SSH session, inside containers, and anywhere else
 // the process has no direct X11/Wayland/pasteboard access -- as long as the
@@ -10,13 +10,20 @@
 // `rbw::config::ClipboardMechanism`.
 //
 // Terminals that don't understand OSC 52 simply ignore the escape sequence.
-// Keep ordinary redirected output clean, but allow it for SSH sessions: an
-// `ssh host rbw get ... --clipboard` command commonly has no remote PTY even
-// though its stdout still goes directly to the local terminal emulator.
+//
+// The sequence goes to the controlling terminal (`/dev/tty`), never to
+// stdout: stdout can be a pipe or a file (`rbw get x -c | tee f`,
+// `ssh host 'rbw get x -c > f'`), and the base64 of the secret must not end
+// up there. Without a controlling terminal (a cron job, `ssh host cmd`
+// without a pty) there is nobody to ask, so OSC 52 isn't used; the system
+// clipboard still works where there is one.
+//
+// OSC 52 can only write: the terminal never tells us what the clipboard
+// holds, so unlike the system clipboard it can't be cleared after
+// `clipboardClearAfter` (that would mean overwriting whatever the user copied
+// since). It stays until something else is copied.
 
 use std::io::Write as _;
-
-use is_terminal::IsTerminal as _;
 
 // GNU screen refuses to forward any single DCS passthrough sequence longer
 // than this many bytes; xterm/tmux/etc. have no such limit, but chunking is
@@ -24,30 +31,28 @@ use is_terminal::IsTerminal as _;
 const SCREEN_CHUNK_LIMIT: usize = 750;
 
 pub fn copy(text: &str) -> anyhow::Result<()> {
-    if !std::io::stdout().is_terminal() && !is_ssh_session() {
-        return Err(anyhow::anyhow!(
-            "stdout is not a terminal or SSH session, can't use OSC 52 to set the clipboard"
-        ));
-    }
+    copy_to(std::path::Path::new("/dev/tty"), text)
+}
 
-    let sequence = wrap_for_multiplexer(&format!(
-        "\x1b]52;c;{}\x07",
-        rbw::base64::encode(text.as_bytes())
-    ));
-
-    let mut stdout = std::io::stdout();
-    stdout.write_all(sequence.as_bytes())?;
-    stdout.flush()?;
-
+fn copy_to(tty: &std::path::Path, text: &str) -> anyhow::Result<()> {
+    let mut tty = std::fs::OpenOptions::new()
+        .write(true)
+        .open(tty)
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "no controlling terminal, can't use OSC 52 to set the clipboard ({e})"
+            )
+        })?;
+    tty.write_all(sequence(text).as_bytes())?;
+    tty.flush()?;
     Ok(())
 }
 
-fn is_ssh_session() -> bool {
-    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
-        .into_iter()
-        .any(|name| {
-            std::env::var_os(name).is_some_and(|value| !value.is_empty())
-        })
+fn sequence(text: &str) -> String {
+    wrap_for_multiplexer(&format!(
+        "\x1b]52;c;{}\x07",
+        rbw::base64::encode(text.as_bytes())
+    ))
 }
 
 // tmux and GNU screen both intercept escape sequences from the programs
@@ -90,7 +95,7 @@ fn wrap_for_multiplexer(sequence: &str) -> String {
 
 #[cfg(test)]
 mod test {
-    use super::{is_ssh_session, wrap_for_multiplexer};
+    use super::{copy_to, wrap_for_multiplexer};
 
     // Serializes tests that mutate `$TMUX`/`$STY`, since env vars are
     // process-global and `cargo test` runs tests in parallel by default.
@@ -125,48 +130,28 @@ mod test {
         result
     }
 
-    fn with_ssh_env<T>(value: Option<&str>, f: impl FnOnce() -> T) -> T {
-        let _guard = ENV_LOCK
-            .get_or_init(|| std::sync::Mutex::new(()))
-            .lock()
-            .unwrap();
-        let old_values = [
-            ("SSH_CONNECTION", std::env::var_os("SSH_CONNECTION")),
-            ("SSH_CLIENT", std::env::var_os("SSH_CLIENT")),
-            ("SSH_TTY", std::env::var_os("SSH_TTY")),
-        ];
-
-        for (name, _) in &old_values {
-            std::env::remove_var(name);
-        }
-        if let Some(value) = value {
-            std::env::set_var("SSH_CONNECTION", value);
-        }
-
-        let result = f();
-
-        for (name, value) in old_values {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
-
-        result
-    }
-
     #[test]
-    fn ssh_session_is_detected_without_a_pty() {
-        with_ssh_env(Some("192.0.2.1 192.0.2.2 22 54321"), || {
-            assert!(is_ssh_session());
+    fn the_sequence_goes_to_the_given_terminal_only() {
+        with_multiplexer_env(None, None, || {
+            let dir = tempfile::tempdir().unwrap();
+            let tty = dir.path().join("tty");
+            std::fs::write(&tty, "").unwrap();
+            copy_to(&tty, "hi").unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&tty).unwrap(),
+                "\x1b]52;c;aGk=\x07"
+            );
         });
     }
 
     #[test]
-    fn empty_ssh_environment_is_not_a_session() {
-        with_ssh_env(None, || {
-            assert!(!is_ssh_session());
-        });
+    fn without_a_terminal_nothing_is_written_anywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = copy_to(&dir.path().join("missing"), "secret")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no controlling terminal"), "{error}");
+        assert!(!error.contains("secret"));
     }
 
     // With no multiplexer detected, the sequence passes through unchanged.
