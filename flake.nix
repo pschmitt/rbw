@@ -334,6 +334,7 @@
                 enabled = false;
                 hostname = "localhost";
                 listen = "127.0.0.1:24871";
+                clientCertificateDays = 365;
               };
               audit = {
                 enabled = true;
@@ -369,6 +370,7 @@
               };
               passkeyCounter = false;
               clipboard = "auto";
+              clipboardClearAfter = 30;
               redact = false;
               defaultUriMatch = "domain";
             }
