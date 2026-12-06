@@ -2880,6 +2880,189 @@ pub async fn subscribe_to_notifications(
     Ok(())
 }
 
+// Custom-field marker controlling whether an SSH-Key item is served by the
+// built-in ssh agent, so a vault with many rarely-used keys can advertise only
+// the ones in active use without deleting the rest. Per item, the field
+// `present-ssh-agent` is read as a tri-state:
+//   * present, truthy (or no/other value)  -> Yes: serve it
+//   * present, falsy ("false"/"no"/"0"/"off"/checkbox unchecked) -> No: hide it
+//   * absent                               -> defer to the account-wide fallback
+// Fallback across the (primary) account's SSH keys: if ANY key is marked Yes,
+// only the Yes keys are served (allowlist mode); if NO key carries the field at
+// all, every key is served (the prior behaviour, so nothing breaks until you
+// opt in). Enforced in BOTH the identity listing and the signing path, so a
+// hidden key can neither be advertised nor used to sign.
+const PRESENT_SSH_AGENT_FIELD: &str = "present-ssh-agent";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SshPresent {
+    Yes,
+    No,
+    Unset,
+}
+
+// A decrypted `present-ssh-agent` value -> marker. A checkbox field stores
+// "true"/"false"; a text field may hold "yes"/"no"/etc. Anything not explicitly
+// falsy counts as Yes, so simply adding the field opts the key in.
+fn present_from_value(value: &str) -> SshPresent {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "false" | "no" | "0" | "off" => SshPresent::No,
+        _ => SshPresent::Yes,
+    }
+}
+
+// The serve decision over all of an account's SSH-Key markers: if any key is
+// Yes, serve only the Yes keys; otherwise serve every key that isn't an
+// explicit No. Pure, so it can be unit-tested without a vault.
+fn serve_ids(
+    markers: Vec<(String, SshPresent)>,
+) -> std::collections::HashSet<String> {
+    let allowlist = markers.iter().any(|(_, m)| *m == SshPresent::Yes);
+    markers
+        .into_iter()
+        .filter(|(_, m)| match m {
+            SshPresent::No => false,
+            SshPresent::Yes => true,
+            SshPresent::Unset => !allowlist,
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+async fn ssh_present_marker(
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    entry: &rbw::db::Entry,
+    account: &rbw::config::Account,
+) -> SshPresent {
+    for field in &entry.fields {
+        let Some(name_enc) = field.name.as_ref() else {
+            continue;
+        };
+        let Ok(name) = decrypt_cipher(
+            state.clone(),
+            environment,
+            name_enc,
+            entry.key.as_deref(),
+            entry.org_id.as_deref(),
+            None,
+            None,
+            account,
+        )
+        .await
+        else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case(PRESENT_SSH_AGENT_FIELD) {
+            continue;
+        }
+        let value = match field.value.as_ref() {
+            Some(value_enc) => decrypt_cipher(
+                state.clone(),
+                environment,
+                value_enc,
+                entry.key.as_deref(),
+                entry.org_id.as_deref(),
+                None,
+                None,
+                account,
+            )
+            .await
+            .unwrap_or_default(),
+            None => String::new(),
+        };
+        return present_from_value(&value);
+    }
+    SshPresent::Unset
+}
+
+// Ids of the SSH-Key entries the agent should serve, after applying the
+// `present-ssh-agent` marker logic. Shared by the listing and signing paths.
+async fn served_ssh_entry_ids(
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    db: &rbw::db::Db,
+    account: &rbw::config::Account,
+) -> std::collections::HashSet<String> {
+    let mut markers: Vec<(String, SshPresent)> = Vec::new();
+    for entry in &db.entries {
+        if let rbw::db::EntryData::SshKey {
+            public_key: Some(_),
+            ..
+        } = &entry.data
+        {
+            let marker = ssh_present_marker(
+                state.clone(),
+                environment,
+                entry,
+                account,
+            )
+            .await;
+            markers.push((entry.id.clone(), marker));
+        }
+    }
+    serve_ids(markers)
+}
+
+#[cfg(test)]
+mod present_ssh_agent_tests {
+    use super::{present_from_value, serve_ids, SshPresent};
+    use std::collections::BTreeSet;
+
+    fn served(markers: &[(&str, SshPresent)]) -> BTreeSet<String> {
+        serve_ids(
+            markers
+                .iter()
+                .map(|(id, m)| ((*id).to_string(), *m))
+                .collect(),
+        )
+        .into_iter()
+        .collect()
+    }
+
+    fn set(ids: &[&str]) -> BTreeSet<String> {
+        ids.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn value_truthiness() {
+        for v in ["", "yes", "true", "1", "on", "other", " YES "] {
+            assert_eq!(present_from_value(v), SshPresent::Yes, "{v:?}");
+        }
+        for v in ["no", "false", "0", "off", " No "] {
+            assert_eq!(present_from_value(v), SshPresent::No, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn no_field_anywhere_serves_all() {
+        assert_eq!(
+            served(&[("a", SshPresent::Unset), ("b", SshPresent::Unset)]),
+            set(&["a", "b"])
+        );
+    }
+
+    #[test]
+    fn any_yes_switches_to_allowlist() {
+        assert_eq!(
+            served(&[
+                ("a", SshPresent::Yes),
+                ("b", SshPresent::Unset),
+                ("c", SshPresent::No),
+            ]),
+            set(&["a"])
+        );
+    }
+
+    #[test]
+    fn explicit_no_hides_without_allowlist() {
+        assert_eq!(
+            served(&[("a", SshPresent::Unset), ("b", SshPresent::No)]),
+            set(&["a"])
+        );
+    }
+}
+
 pub async fn get_ssh_public_keys(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
 ) -> anyhow::Result<Vec<String>> {
@@ -2894,6 +3077,9 @@ pub async fn get_ssh_public_keys(
     unlock_state(state.clone(), &environment, None, None, &account).await?;
 
     let db = load_db(&account).await?;
+    let served =
+        served_ssh_entry_ids(state.clone(), &environment, &db, &account)
+            .await;
     let mut pubkeys = Vec::new();
 
     for entry in db.entries {
@@ -2902,6 +3088,9 @@ pub async fn get_ssh_public_keys(
             ..
         } = &entry.data
         {
+            if !served.contains(&entry.id) {
+                continue;
+            }
             let plaintext = decrypt_cipher(
                 state.clone(),
                 &environment,
@@ -2945,6 +3134,9 @@ pub async fn find_ssh_private_key(
     let request_bytes = request_public_key.to_bytes();
 
     let db = load_db(&account).await?;
+    let served =
+        served_ssh_entry_ids(state.clone(), &environment, &db, &account)
+            .await;
 
     for entry in db.entries {
         if let rbw::db::EntryData::SshKey {
@@ -2956,6 +3148,9 @@ pub async fn find_ssh_private_key(
             let Some(public_key_enc) = public_key else {
                 continue;
             };
+            if !served.contains(&entry.id) {
+                continue;
+            }
             let public_key_plaintext = decrypt_cipher(
                 state.clone(),
                 &environment,
