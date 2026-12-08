@@ -2815,6 +2815,14 @@
   "siteAdded": {
     "message": "Site added"
   },
+  "siteBlocksExtensions": {
+    "message": "Your browser doesn't let extensions run on $P1$, so rbw can't fill logins or answer passkey prompts on this page.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "slow": {
     "message": "Slow"
   },

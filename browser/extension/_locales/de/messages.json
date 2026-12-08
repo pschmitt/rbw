@@ -2815,6 +2815,14 @@
   "siteAdded": {
     "message": "Seite hinzugefügt"
   },
+  "siteBlocksExtensions": {
+    "message": "Dein Browser lässt auf $P1$ keine Erweiterungen laufen, daher kann rbw auf dieser Seite weder Anmeldedaten ausfüllen noch Passkey-Anfragen beantworten.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "slow": {
     "message": "Langsam"
   },

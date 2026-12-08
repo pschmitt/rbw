@@ -583,6 +583,26 @@ async function activeApproval() {
   const requests = await request("pending");
   return requests.find(p => p.tabId === tab?.id)?.id || null;
 }
+// Hosts browsers keep every extension off by default: Firefox's
+// extensions.webextensions.restrictedDomains (161) and the Chrome Web Store.
+// A user can shorten Firefox's list, so a host counts only when scripting it
+// fails too; the list keeps error pages (which can't be scripted either) out.
+const BLOCKED_HOSTS = new Set([
+  "accounts-static.cdn.mozilla.net", "accounts.firefox.com", "addons.cdn.mozilla.net", "addons.mozilla.org",
+  "api.accounts.firefox.com", "content.cdn.mozilla.net", "discovery.addons.mozilla.org", "oauth.accounts.firefox.com",
+  "profile.accounts.firefox.com", "support.mozilla.org", "sync.services.mozilla.com",
+  "chromewebstore.google.com", "chrome.google.com",
+]);
+// The host of the active tab when the browser keeps rbw off it, so fills and
+// passkeys can't work there.
+async function blockedSite() {
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  let url;
+  try { url = new URL(tab?.url); } catch { return null; }
+  if (!["https:", "http:"].includes(url.protocol) || !BLOCKED_HOSTS.has(url.hostname)) return null;
+  if (!await api.permissions.contains({ origins: [`${url.origin}/*`] }).catch(() => false)) return null;
+  try { await api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: () => true }); return null; } catch { return url.host; }
+}
 async function finishApproval(text, kind = "info") {
   approvalId = null; message(text, false, null, "", kind);
   // The window opened just for this request (see `approvalWindow`) closes too.
@@ -2309,6 +2329,8 @@ attempt(async () => {
     if (notice && !approvalId && !draft) message(notice.text, notice.error);
     const syncFailure = !notice && !approvalId && !draft ? await request("passkey_sync_failure").catch(() => null) : null;
     if (syncFailure) message(t("passkeySyncFailed", new URL(syncFailure.origin).host), true, { label: t("syncNow"), run: async () => { noticeQuiet(t("working")); await request("sync"); message(""); await refresh(); } });
+    const blockedHost = !notice && !approvalId && !draft && !syncFailure ? await blockedSite().catch(() => null) : null;
+    if (blockedHost) noticeWarn(t("siteBlocksExtensions", blockedHost));
   } finally { loading(false); }
 });
 

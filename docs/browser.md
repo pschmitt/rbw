@@ -111,6 +111,16 @@ or `programs.rbw.settings.browser.passkeyAssumeVerified = true;` in Home
 Manager. Anyone at your unlocked desktop can then use your passkeys on sites
 that rely on that verification, so keep the lock timeout short.
 
+Browsers keep every extension off a few of their own sites, so rbw can neither
+fill nor answer passkey prompts there, and the browser shows its own security-key
+prompt instead; the popup says so when it opens on one. Firefox's list is the
+`extensions.webextensions.restrictedDomains` preference (accounts.firefox.com,
+addons.mozilla.org, support.mozilla.org and others); Chromium blocks its Web
+Store. To use a vault passkey for your Mozilla account, remove
+`accounts.firefox.com` from that preference in `about:config` (or with
+`programs.firefox.profiles.<name>.settings` in Home Manager). Every installed
+extension then gets access to those pages, which also guard your Sync keys.
+
 When a request fails, the native host answers with a specific message and a
 sanitized `detail` (the error chain, with long opaque tokens redacted); the
 extension shows the message in its banner and the detail behind a "Details"
