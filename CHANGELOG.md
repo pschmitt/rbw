@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.51.0] - 2026-12-08
+
 ### Added
 
 * Entries that share a password: `rbw follows set ENTRY --leader LEADER`
