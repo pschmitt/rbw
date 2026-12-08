@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+* Browser: the popup says when the browser keeps every extension off the
+  current site (Firefox's `extensions.webextensions.restrictedDomains`, such
+  as accounts.firefox.com and addons.mozilla.org, or the Chrome Web Store), so
+  rbw can neither fill nor answer passkey prompts there and the browser shows
+  its own security-key prompt instead. `docs/browser.md` explains how to
+  allow accounts.firefox.com.
+
+### Changed
+
+* Update the psl, rcgen and serde_json Rust crates, refresh the lock file and
+  run the Home Assistant tests on Python 3.15.
+
 ## [2.50.0] - 2026-12-04
 
 ### Security
