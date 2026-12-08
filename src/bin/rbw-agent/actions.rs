@@ -2880,9 +2880,12 @@ pub async fn subscribe_to_notifications(
     Ok(())
 }
 
+// The SSH keys the agent offers, as (OpenSSH public key, item name) pairs;
+// the name becomes the identity's comment, so `ssh-add -l` shows which item
+// each key is. A name that fails to decrypt leaves the comment empty.
 pub async fn get_ssh_public_keys(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
-) -> anyhow::Result<Vec<String>> {
+) -> anyhow::Result<Vec<(String, String)>> {
     let environment = {
         let state = state.lock().await;
         state.set_timeout();
@@ -2913,8 +2916,20 @@ pub async fn get_ssh_public_keys(
                 &account,
             )
             .await?;
+            let name = decrypt_cipher(
+                state.clone(),
+                &environment,
+                &entry.name,
+                entry.key.as_deref(),
+                entry.org_id.as_deref(),
+                None,
+                None,
+                &account,
+            )
+            .await
+            .unwrap_or_default();
 
-            pubkeys.push(plaintext);
+            pubkeys.push((plaintext, name));
         }
     }
 

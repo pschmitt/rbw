@@ -135,11 +135,11 @@ impl ssh_agent_lib::agent::Session for SshAgent {
             .map_err(|e| ssh_agent_lib::error::AgentError::Other(e.into()))
             .and_then(|keys| {
                 keys.into_iter()
-                    .map(|p| {
+                    .map(|(p, name)| {
                         p.parse::<ssh_agent_lib::ssh_key::PublicKey>()
                             .map(|pk| ssh_agent_lib::proto::Identity {
                                 credential: pk.key_data().clone().into(),
-                                comment: String::new(),
+                                comment: name,
                             })
                             .map_err(ssh_agent_lib::error::AgentError::other)
                     })

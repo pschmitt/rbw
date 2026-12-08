@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+* SSH agent: each key's comment is now its item's name, so `ssh-add -l`
+  shows which vault item a key belongs to.
+
 ## [2.50.1] - 2026-12-08
 
 ### Added
