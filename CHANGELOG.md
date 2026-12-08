@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.50.1] - 2026-12-08
+
 ### Added
 
 * Browser: the popup says when the browser keeps every extension off the
