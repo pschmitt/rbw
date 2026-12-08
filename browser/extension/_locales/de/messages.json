@@ -871,6 +871,12 @@
   "dragToMove": {
     "message": "Zum Verschieben ziehen · Pfeiltasten zum Anpassen · Pos1 zum Zurücksetzen"
   },
+  "driftedNote": {
+    "message": "Diese Logins folgen dem Passwort eines anderen Logins, haben aber ein anderes"
+  },
+  "driftedPasswords": {
+    "message": "Nicht synchrone Folger"
+  },
   "duplicate": {
     "message": "Duplizieren"
   },
@@ -1251,6 +1257,55 @@
   "folders": {
     "message": "Ordner"
   },
+  "follow": {
+    "message": "Folgen"
+  },
+  "followAnother": {
+    "message": "Einem anderen Login folgen"
+  },
+  "followDrifted": {
+    "message": "nicht synchron"
+  },
+  "followInSync": {
+    "message": "synchron"
+  },
+  "followMissing": {
+    "message": "Eintrag fehlt"
+  },
+  "followPassword": {
+    "message": "Passwort eines anderen Logins folgen"
+  },
+  "followPasswordHint": {
+    "message": "Hält dieses Login auf demselben Passwort wie ein anderes: rbw kopiert es bei jeder Änderung"
+  },
+  "followPickLogin": {
+    "message": "Wähle ein Login aus der Liste"
+  },
+  "followSearch": {
+    "message": "Login, dem gefolgt wird"
+  },
+  "followedBy": {
+    "message": "Gefolgt von"
+  },
+  "followersSynced_one": {
+    "message": "$P1$ folgender Eintrag aktualisiert",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "followersSynced_other": {
+    "message": "$P1$ folgende Einträge aktualisiert",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "follows": {
+    "message": "Passwort folgt"
+  },
   "format": {
     "message": "Format"
   },
@@ -1531,6 +1586,12 @@
   "linkedFieldUnknown": {
     "message": "Verknüpftes Feld (dieser rbw-Host nennt das Ziel nicht; es lässt sich nicht speichern)"
   },
+  "linkedFrom": {
+    "message": "Verknüpft von"
+  },
+  "linkedItem": {
+    "message": "Verknüpfter Eintrag"
+  },
   "linkedTo": {
     "message": "Verknüpft mit $P1$",
     "placeholders": {
@@ -1692,6 +1753,9 @@
   },
   "maxViews": {
     "message": "Max. Aufrufe"
+  },
+  "missingItem": {
+    "message": "Ein fehlender Eintrag"
   },
   "mode": {
     "message": "Modus"
@@ -1916,6 +1980,9 @@
   "noLoginsMatch": {
     "message": "Keine passenden Zugangsdaten."
   },
+  "noLongerFollowing": {
+    "message": "Folgt keinem anderen Passwort mehr"
+  },
   "noMatchingCards": {
     "message": "Keine passenden Karten."
   },
@@ -2056,6 +2123,14 @@
   },
   "noticeUnlockToAutofill": {
     "message": "Entsperre deinen Tresor, um diese Seite auszufüllen."
+  },
+  "nowFollowing": {
+    "message": "Folgt jetzt $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   },
   "off": {
     "message": "Aus"
@@ -2315,6 +2390,9 @@
   },
   "regularExpression": {
     "message": "Regulärer Ausdruck"
+  },
+  "relations": {
+    "message": "Verknüpfte Einträge"
   },
   "remoteAgent": {
     "message": "Remote-Agent"
@@ -2852,6 +2930,9 @@
   "stopAutoClose": {
     "message": "Automatisches Schließen stoppen"
   },
+  "stopFollowing": {
+    "message": "Nicht mehr folgen"
+  },
   "strengthExcellent": {
     "message": "Hervorragend"
   },
@@ -2889,6 +2970,9 @@
         "content": "$1"
       }
     }
+  },
+  "syncFollowers": {
+    "message": "Passwörter angleichen"
   },
   "syncNotAvailable": {
     "message": "In diesem Browser nicht verfügbar."
@@ -2951,6 +3035,9 @@
   },
   "thisSiteAsksYouTo": {
     "message": "Diese Seite möchte, dass du dich bestätigst. Gib dein Master-Passwort ein, um fortzufahren."
+  },
+  "tileDrifted": {
+    "message": "Nicht synchron"
   },
   "tileExposed": {
     "message": "Offengelegt"

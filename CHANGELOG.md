@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+* Entries that share a password: `rbw follows set ENTRY --leader LEADER`
+  makes a login follow another login's password (the `rbw.follows` custom
+  field). Whenever rbw changes the leader's password (`set`, `edit`, the TUI,
+  the browser extension), it copies it into the followers. `rbw follows`
+  lists them, `rbw follows sync` fixes the ones changed in other clients,
+  and `rbw audit` and the vault health page report them as out of sync
+  instead of as reused passwords. Following also adds a Keyguard item link
+  (`keyguard.link.N`).
+* `rbw show`, the TUI and the extension's item view show an entry's related
+  items: what it follows, what follows it, and Keyguard's linked items both
+  ways. The TUI's `F` and the extension's *Related items* section set or stop
+  following. See "Entries that share a password" in `docs/usage.md`.
+
 ### Changed
 
 * SSH agent: each key's comment is now its item's name, so `ssh-add -l`

@@ -27,7 +27,8 @@ The main sections are:
   actions and their default keys: `copyField` (`c`, pick any field to copy),
   `showHistory` (`H`, password history), `moveToFolder` (`m`), `restore`
   (`R`, bring back a trashed item), `cycleTrashFilter` (`T`),
-  `editCollections` (`C`), `showPasskeys` (`P`) and `openSends` (`W`). The
+  `editCollections` (`C`), `followPassword` (`F`, follow another login's
+  password), `showPasskeys` (`P`) and `openSends` (`W`). The
   passkey list and the Sends view have their own actions, active only there:
   `passkeyClose`, `passkeyMoveDown`, `passkeyMoveUp`, `passkeyDelete`,
   `sendClose`, `sendMoveDown`, `sendMoveUp`, `sendNew`, `sendNewFile`,

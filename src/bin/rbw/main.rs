@@ -414,6 +414,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
             "code",
             "history",
             "audit",
+            "follows",
             "add",
             "generate",
             "edit",
@@ -2241,6 +2242,22 @@ enum Opt {
         yaml: bool,
     },
 
+    #[command(
+        about = "Keep entries on the same password as another entry",
+        long_about = "Keep entries on the same password as another entry\n\n\
+            An entry that follows another one (the `rbw.follows` custom \
+            field) gets a copy of its password whenever rbw changes it \
+            (`rbw set`, `rbw edit`, the TUI, the browser extension). Use it \
+            for one login known under another username on another site. \
+            Changes made in other clients are caught by `rbw follows sync`. \
+            Following also adds a Keyguard item link (`keyguard.link.N`), \
+            so Keyguard shows the two entries as linked."
+    )]
+    Follows {
+        #[command(subcommand)]
+        follows: Option<Follows>,
+    },
+
     #[command(about = "View the password history for a given entry")]
     History {
         #[command(flatten)]
@@ -2748,6 +2765,7 @@ impl Opt {
                 | Self::Org { .. }
                 | Self::History { .. }
                 | Self::Audit { .. }
+                | Self::Follows { .. }
                 | Self::Lock { .. }
                 | Self::Purge { .. }
                 | Self::PurgeVault { .. }
@@ -2823,6 +2841,10 @@ impl Opt {
             Self::Org { org } => format!("org {}", org.subcommand_name()),
             Self::History { .. } => "history".to_string(),
             Self::Audit { .. } => "audit".to_string(),
+            Self::Follows { follows } => format!(
+                "follows {}",
+                follows.as_ref().map_or("list", Follows::subcommand_name)
+            ),
             Self::Lock { .. } => "lock".to_string(),
             Self::Purge { .. } => "purge".to_string(),
             Self::PurgeVault { .. } => "purge-vault".to_string(),
@@ -4544,6 +4566,65 @@ enum Org {
     },
 }
 
+#[derive(clap::Subcommand, Debug)]
+enum Follows {
+    #[command(
+        about = "List the entries following another one's password",
+        visible_alias = "ls"
+    )]
+    List {
+        #[arg(short, long, value_enum, help = "Output mode: json, yaml")]
+        output: Option<OutputArg>,
+        #[arg(
+            short = 'j',
+            long,
+            visible_alias = "json",
+            help = "Display output as JSON"
+        )]
+        raw: bool,
+        #[arg(long, help = "Display output as YAML")]
+        yaml: bool,
+    },
+    #[command(
+        about = "Make an entry follow another entry's password",
+        long_about = "Make an entry follow another entry's password\n\n\
+            The entry gets the leader's password right away (its old one \
+            goes to its history), and from then on whenever rbw changes \
+            the leader's."
+    )]
+    Set {
+        #[command(flatten)]
+        find_args: FindArgs,
+        #[arg(
+            long,
+            value_name = "ENTRY",
+            value_parser = commands::parse_needle,
+            help = "The entry whose password to follow (name, URI or UUID)"
+        )]
+        leader: commands::Needle,
+    },
+    #[command(about = "Stop an entry from following another one's password")]
+    Unset {
+        #[command(flatten)]
+        find_args: FindArgs,
+    },
+    #[command(
+        about = "Give every out-of-sync follower its leader's password"
+    )]
+    Sync,
+}
+
+impl Follows {
+    fn subcommand_name(&self) -> &'static str {
+        match self {
+            Self::List { .. } => "list",
+            Self::Set { .. } => "set",
+            Self::Unset { .. } => "unset",
+            Self::Sync => "sync",
+        }
+    }
+}
+
 impl Org {
     fn subcommand_name(&self) -> String {
         match self {
@@ -4835,6 +4916,13 @@ fn route_to_entry_account(opt: &Opt) -> anyhow::Result<()> {
         Opt::Edit { find_args, .. }
         | Opt::Remove { find_args, .. }
         | Opt::History { find_args, .. }
+        | Opt::Follows {
+            follows:
+                Some(
+                    Follows::Set { find_args, .. }
+                    | Follows::Unset { find_args },
+                ),
+        }
         | Opt::Move { find_args, .. }
         | Opt::Attachment {
             attachment:
@@ -6384,6 +6472,37 @@ fn main() {
             yaml,
         } => resolve_output_mode(output, raw, yaml)
             .and_then(|output| commands::audit(min_bits, hibp, output, fail)),
+        Opt::Follows { follows } => match follows.unwrap_or(Follows::List {
+            output: None,
+            raw: false,
+            yaml: false,
+        }) {
+            Follows::List { output, raw, yaml } => {
+                resolve_output_mode(output, raw, yaml)
+                    .and_then(commands::follows_list)
+            }
+            Follows::Set { find_args, leader } => commands::follows_set(
+                find_args.needles,
+                find_args.user.as_deref(),
+                find_args.folder.as_deref(),
+                find_args.collection.as_deref(),
+                find_args.org.as_deref(),
+                find_args.ignorecase,
+                find_args.exact,
+                Some(leader),
+            ),
+            Follows::Unset { find_args } => commands::follows_set(
+                find_args.needles,
+                find_args.user.as_deref(),
+                find_args.folder.as_deref(),
+                find_args.collection.as_deref(),
+                find_args.org.as_deref(),
+                find_args.ignorecase,
+                find_args.exact,
+                None,
+            ),
+            Follows::Sync => commands::follows_sync(),
+        },
         Opt::History {
             find_args,
             restore,

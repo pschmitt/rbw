@@ -612,6 +612,21 @@ fn opt_row(
     }
 }
 
+// A relation row, its value in yellow when out of sync.
+fn status_row(
+    label: &str,
+    value: String,
+    status: commands::FollowStatus,
+) -> Line<'static> {
+    let mut line = row(label, value);
+    if status != commands::FollowStatus::InSync {
+        if let Some(span) = line.spans.last_mut() {
+            span.style = span.style.fg(Color::Yellow);
+        }
+    }
+    line
+}
+
 #[cfg(test)]
 fn detail_lines(
     detail: &DecryptedCipher,
@@ -864,10 +879,21 @@ fn detail_lines_with_scope(
         }
     }
 
-    if !detail.fields.is_empty() {
+    // With the relations known, their raw fields (`rbw.follows`,
+    // `keyguard.link.N`) are shown as the entries they point at instead.
+    let relations = scope.map(|scope| &scope.relations);
+    let fields: Vec<&commands::DecryptedField> = detail
+        .fields
+        .iter()
+        .filter(|field| {
+            relations.is_none_or(commands::EntryRelations::is_empty)
+                || !commands::is_relation_field(field)
+        })
+        .collect();
+    if !fields.is_empty() {
         lines.push(Line::raw(""));
         lines.push(section("custom fields"));
-        for field in &detail.fields {
+        for field in fields {
             let label = field.name.clone().unwrap_or_default();
             let value = field.value.clone().unwrap_or_default();
             let hidden =
@@ -890,6 +916,41 @@ fn detail_lines_with_scope(
                     "",
                 ));
             }
+        }
+    }
+
+    if let Some(relations) = relations.filter(|r| !r.is_empty()) {
+        lines.push(Line::raw(""));
+        lines.push(section("relations"));
+        let names = |refs: &[commands::EntryRef]| {
+            refs.iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if let Some(follows) = &relations.follows {
+            let leader = follows
+                .leader
+                .as_ref()
+                .map_or(follows.leader_id.as_str(), |l| l.name.as_str());
+            lines.push(status_row(
+                "follows",
+                format!("{leader} ({})", follows.status),
+                follows.status,
+            ));
+        }
+        for follower in &relations.followers {
+            lines.push(status_row(
+                "followed by",
+                format!("{} ({})", follower.follower.name, follower.status),
+                follower.status,
+            ));
+        }
+        if !relations.links.is_empty() {
+            lines.push(row("linked", names(&relations.links)));
+        }
+        if !relations.linked_from.is_empty() {
+            lines.push(row("linked from", names(&relations.linked_from)));
         }
     }
 
@@ -1987,6 +2048,10 @@ fn render_help(f: &mut Frame, app: &App, area: Rect) {
         ),
         (dc(TuiAction::MoveToFolder), "move item to a folder"),
         (
+            dc(TuiAction::FollowPassword),
+            "keep the login on another login's password (or stop)",
+        ),
+        (
             dc(TuiAction::EditCollections),
             "choose the collections of an organization item (⇥ ticks)",
         ),
@@ -2438,6 +2503,7 @@ mod test {
         let scope = TuiEntryScope {
             organization: Some("Acme".to_string()),
             collections: vec!["Production".to_string(), "Shared".to_string()],
+            ..TuiEntryScope::default()
         };
         let text: String =
             detail_lines_with_scope(&cipher, false, "", Some(&scope))

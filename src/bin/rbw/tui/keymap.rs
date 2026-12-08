@@ -229,6 +229,8 @@ pub enum TuiAction {
     MoveToFolder,
     // Choose the collections of the selected organization item.
     EditCollections,
+    // Choose the login whose password the selected one follows.
+    FollowPassword,
     // List the selected login's passkeys, to delete one.
     ShowPasskeys,
     // The Sends view.
@@ -314,6 +316,7 @@ impl TuiAction {
         Self::StartAdd,
         Self::MoveToFolder,
         Self::EditCollections,
+        Self::FollowPassword,
         Self::ShowPasskeys,
         Self::OpenSends,
         Self::OpenAccounts,
@@ -432,6 +435,7 @@ impl TuiAction {
             Self::StartAdd => "add",
             Self::MoveToFolder => "moveToFolder",
             Self::EditCollections => "editCollections",
+            Self::FollowPassword => "followPassword",
             Self::ShowPasskeys => "showPasskeys",
             Self::OpenSends => "openSends",
             Self::OpenAccounts => "openAccounts",
@@ -503,6 +507,7 @@ impl TuiAction {
             Self::ShowHistory => &["H"],
             Self::MoveToFolder => &["m"],
             Self::EditCollections => &["C"],
+            Self::FollowPassword => &["F"],
             Self::ShowPasskeys => &["P"],
             Self::OpenSends => &["W"],
             Self::RestoreEntry => &["R"],
@@ -828,6 +833,7 @@ mod test {
             ('H', TuiAction::ShowHistory),
             ('m', TuiAction::MoveToFolder),
             ('C', TuiAction::EditCollections),
+            ('F', TuiAction::FollowPassword),
             ('P', TuiAction::ShowPasskeys),
             ('W', TuiAction::OpenSends),
             ('R', TuiAction::RestoreEntry),

@@ -871,6 +871,12 @@
   "dragToMove": {
     "message": "Drag to move · Arrow keys to adjust · Home to reset"
   },
+  "driftedNote": {
+    "message": "These logins follow another login's password but have a different one"
+  },
+  "driftedPasswords": {
+    "message": "Out-of-sync followers"
+  },
   "duplicate": {
     "message": "Duplicate"
   },
@@ -1251,6 +1257,55 @@
   "folders": {
     "message": "Folders"
   },
+  "follow": {
+    "message": "Follow"
+  },
+  "followAnother": {
+    "message": "Follow a different login"
+  },
+  "followDrifted": {
+    "message": "out of sync"
+  },
+  "followInSync": {
+    "message": "in sync"
+  },
+  "followMissing": {
+    "message": "item missing"
+  },
+  "followPassword": {
+    "message": "Follow another login's password"
+  },
+  "followPasswordHint": {
+    "message": "Keep this login on the same password as another one: rbw copies it whenever it changes"
+  },
+  "followPickLogin": {
+    "message": "Pick a login from the list"
+  },
+  "followSearch": {
+    "message": "Login to follow"
+  },
+  "followedBy": {
+    "message": "Followed by"
+  },
+  "followersSynced_one": {
+    "message": "Updated $P1$ follower",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "followersSynced_other": {
+    "message": "Updated $P1$ followers",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "follows": {
+    "message": "Password follows"
+  },
   "format": {
     "message": "Format"
   },
@@ -1531,6 +1586,12 @@
   "linkedFieldUnknown": {
     "message": "Linked field (this rbw host does not say to which; it cannot be saved)"
   },
+  "linkedFrom": {
+    "message": "Linked from"
+  },
+  "linkedItem": {
+    "message": "Linked item"
+  },
   "linkedTo": {
     "message": "Linked to $P1$",
     "placeholders": {
@@ -1692,6 +1753,9 @@
   },
   "maxViews": {
     "message": "Max views"
+  },
+  "missingItem": {
+    "message": "A missing item"
   },
   "mode": {
     "message": "Mode"
@@ -1916,6 +1980,9 @@
   "noLoginsMatch": {
     "message": "No logins match."
   },
+  "noLongerFollowing": {
+    "message": "No longer follows another password"
+  },
   "noMatchingCards": {
     "message": "No matching cards."
   },
@@ -2056,6 +2123,14 @@
   },
   "noticeUnlockToAutofill": {
     "message": "Unlock your vault to autofill this page."
+  },
+  "nowFollowing": {
+    "message": "Now follows $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   },
   "off": {
     "message": "Off"
@@ -2315,6 +2390,9 @@
   },
   "regularExpression": {
     "message": "Regular expression"
+  },
+  "relations": {
+    "message": "Related items"
   },
   "remoteAgent": {
     "message": "Remote agent"
@@ -2852,6 +2930,9 @@
   "stopAutoClose": {
     "message": "Stop the auto-close timer"
   },
+  "stopFollowing": {
+    "message": "Stop following"
+  },
   "strengthExcellent": {
     "message": "Excellent"
   },
@@ -2889,6 +2970,9 @@
         "content": "$1"
       }
     }
+  },
+  "syncFollowers": {
+    "message": "Sync passwords"
   },
   "syncNotAvailable": {
     "message": "Not available in this browser."
@@ -2951,6 +3035,9 @@
   },
   "thisSiteAsksYouTo": {
     "message": "This site asks you to verify it is you. Enter your master password to continue."
+  },
+  "tileDrifted": {
+    "message": "Out of sync"
   },
   "tileExposed": {
     "message": "Exposed"

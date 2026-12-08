@@ -369,6 +369,13 @@ pub use history_audit::*;
     clippy::wildcard_imports,
     reason = "the command modules share one namespace, as they did in a single file"
 )]
+mod follows;
+pub use follows::*;
+
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the command modules share one namespace, as they did in a single file"
+)]
 mod process_cmds;
 pub use process_cmds::*;
 

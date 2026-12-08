@@ -147,16 +147,70 @@ pub fn audit(
             issues.push(crate::audit::Issue::Insecure { uri: uri.clone() });
         }
     }
+    // Entries that follow another one's password (`rbw.follows`) share it
+    // on purpose: they are no reuse among themselves, but a follower with
+    // another password has drifted.
+    let follows: std::collections::HashMap<&str, String> = logins
+        .iter()
+        .filter_map(|login| {
+            Some((
+                login.cipher.id.as_str(),
+                follows_target(&login.cipher.fields)?,
+            ))
+        })
+        .collect();
+    let family = |id: &str| -> String {
+        let mut current = id.to_string();
+        for _ in 0..=follows.len() {
+            match follows.get(current.as_str()) {
+                Some(leader) => current.clone_from(leader),
+                None => break,
+            }
+        }
+        current
+    };
+    let families: Vec<String> = logins
+        .iter()
+        .map(|login| family(&login.cipher.id))
+        .collect();
+    for (login, issues) in logins.iter().zip(issues.iter_mut()) {
+        let Some(leader_id) = follows.get(login.cipher.id.as_str()) else {
+            continue;
+        };
+        match db
+            .entries
+            .iter()
+            .find(|entry| entry.id == *leader_id && !entry.deleted)
+        {
+            None => issues.push(crate::audit::Issue::FollowsMissing {
+                follows: leader_id.clone(),
+            }),
+            Some(_) => {
+                if let Some(leader) =
+                    logins.iter().find(|l| l.cipher.id == *leader_id)
+                {
+                    if leader.password != login.password {
+                        issues.push(crate::audit::Issue::Drifted {
+                            follows: leader.cipher.name.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
     for group in crate::audit::reused_groups(
         logins.iter().map(|login| login.password.as_str()),
     ) {
         for &index in &group {
-            let with = group
+            let with: Vec<String> = group
                 .iter()
                 .filter(|&&other| other != index)
+                .filter(|&&other| families[other] != families[index])
                 .map(|&other| logins[other].cipher.name.clone())
                 .collect();
-            issues[index].push(crate::audit::Issue::Reused { with });
+            if !with.is_empty() {
+                issues[index].push(crate::audit::Issue::Reused { with });
+            }
         }
     }
     if hibp {

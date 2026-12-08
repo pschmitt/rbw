@@ -102,3 +102,19 @@ test("results from before a lock are not shown again", async () => {
   context.renderAudit(audit);
   assert.doesNotMatch(textOf(everything(results).find(entry => entry.id === "health-exposed")), /Leaked/);
 });
+
+test("out-of-sync followers get a section and a tile, with a sync button", async () => {
+  const {results, calls, context} = harness({sync_follows: () => ({updated: 1}), audit: () => audit});
+  context.renderAudit({...audit, drifted_items: [item("c", "SSO portal")]});
+  assert.match(titles(results).join("|"), /Out-of-sync followers/);
+  assert.ok(everything(results).some(entry => entry.className.includes("health-tile") && textOf(entry).includes("Out of sync")));
+  const sync = everything(results).find(entry => entry.text === "Sync passwords");
+  await sync.onclick();
+  assert.deepEqual(calls.slice(0, 1), ["sync_follows"]);
+});
+
+test("no section when every follower is in sync", () => {
+  const {results, context} = harness({});
+  context.renderAudit({...audit, drifted_items: []});
+  assert.doesNotMatch(titles(results).join("|"), /Out-of-sync/);
+});

@@ -15,6 +15,9 @@ pub struct TuiVault {
 pub struct TuiEntryScope {
     pub organization: Option<String>,
     pub collections: Vec<String>,
+    // What the entry follows, what follows it, what it links to (live
+    // vaults only; filled in by the TUI from its per-vault index).
+    pub relations: EntryRelations,
 }
 
 pub fn tui_entry_scope(
@@ -56,6 +59,7 @@ pub fn tui_entry_scope(
     TuiEntryScope {
         organization,
         collections,
+        relations: EntryRelations::default(),
     }
 }
 
@@ -193,6 +197,7 @@ pub fn tui_file_entry_scope(
         // dropping the organization association from the preview.
         organization: extra.org_id.clone(),
         collections,
+        relations: EntryRelations::default(),
     }
 }
 
@@ -1039,6 +1044,30 @@ pub fn tui_save_edit(
         })
         .transpose()?;
 
+    // A new password, to copy to the entries following this one.
+    let changed_password = match (&entry.data, &updated.data) {
+        (
+            rbw::db::EntryData::Login { password: old, .. },
+            EditableData::Login {
+                password: Some(new),
+                ..
+            },
+        ) => {
+            let old = old
+                .as_deref()
+                .map(|old| {
+                    crate::actions::decrypt(
+                        old,
+                        entry.key.as_deref(),
+                        entry.org_id.as_deref(),
+                    )
+                })
+                .transpose()?;
+            (old.as_ref() != Some(new)).then(|| new.clone())
+        }
+        _ => None,
+    };
+
     let mut history = entry.history.clone();
     if let (
         rbw::db::EntryData::Login {
@@ -1096,6 +1125,9 @@ pub fn tui_save_edit(
     )?;
 
     after_server_write(db, tokens)?;
+    if let Some(password) = changed_password {
+        after_password_change(db, &entry.id, &password, true)?;
+    }
     Ok(())
 }
 

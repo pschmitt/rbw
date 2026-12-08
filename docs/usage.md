@@ -341,6 +341,44 @@ Archived entries are hidden by default, same as trashed ones -- see
   and attachments.
 * `rbw copy <entry> --to ACCOUNT` (alias `cp`): the same as `move --keep`.
 
+## Entries that share a password
+
+Some logins are one account under two names: the same password, but another
+username on another site (an SSO portal that wants `jdoe` where the identity
+provider wants `jdoe@example.com`). Keep them as two entries, so every client
+fills the right username, and let the second one follow the first one's
+password:
+
+```sh
+rbw follows set 'SSO portal' --leader 'Example (work)'
+rbw follows              # every follower, and whether it's in sync
+rbw follows sync         # copy the leader's password to drifted followers
+rbw follows unset 'SSO portal'
+```
+
+`follows set` gives the follower the leader's password right away (its old
+one goes to its history). From then on, whenever rbw changes the leader's
+password (`rbw set`, `rbw edit`, the TUI, the browser extension), it copies
+the new one into every follower, and on to theirs. A password changed in
+another client (the web vault, a phone app) is not copied: `rbw follows`,
+`rbw audit`, `rbw show`, the TUI and the extension's item view and vault
+health page say which followers are out of sync, and `rbw follows sync` (or
+the extension's *Sync passwords*) fixes them. Followers don't count as reused
+passwords in `rbw audit` or the vault health page.
+
+The relation is stored in the follower as a plain text custom field,
+`rbw.follows = keyguard://cipher/<leader id>`, so it survives every
+Bitwarden client. `follows set` also adds a `keyguard.link.N` field with the
+same value: that is how [Keyguard](https://keyguard.dev) stores its "Linked
+items", so Keyguard shows the two entries as linked (and "Referenced by" on
+the leader). rbw shows Keyguard's links too: `rbw show`, the TUI and the
+extension list an entry's linked items and the entries linking to it, in
+place of the raw fields.
+
+In the TUI, `F` picks the login whose password the selected one follows, or
+stops following. In the extension, an item's *Related items* section has the
+same controls.
+
 ## Using the official Bitwarden server
 
 *Note to users of the official Bitwarden server (at bitwarden.com)*: The

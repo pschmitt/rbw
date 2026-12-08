@@ -526,6 +526,7 @@ fn test_search_match_supports_field_scoped_query_syntax() {
     let scope = TuiEntryScope {
         organization: Some("Acme Engineering".to_string()),
         collections: vec!["Production".to_string()],
+        ..TuiEntryScope::default()
     };
     assert!(entry.search_match_with_scope(
         "org:acme col:prod",

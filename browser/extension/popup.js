@@ -83,7 +83,7 @@ async function request(action, values = {}) {
   const busy = !["preferences", "pending", "save_offers", "popup_notice", "passkey_sync_failure", "status", "favicon", "popup_state", "save_popup_state", "edit_draft", "save_edit_draft", "totp"].includes(action);
   if (busy) loading(true);
   // A changed vault makes the breach check's answers stale: it runs again.
-  if (["save", "mutate", "move", "history_restore", "import"].includes(action)) dropExposed();
+  if (["save", "mutate", "move", "history_restore", "import", "follow", "sync_follows"].includes(action)) dropExposed();
   try {
     const response = await api.runtime.sendMessage({ action, account: $("account").value, ...values });
     if (response?.error) {
@@ -1183,9 +1183,13 @@ async function openDetail(item, trashed = false, from) {
     : customFields;
   for (const [i, field] of orderedCustomFields.entries()) {
     const sourceIndex = data.type === "card" ? field.originalIndex : i;
+    // Shown as the entries they point at (relationsSection) when the host knows them.
+    if (detail.relations && isRelationField(field)) continue;
     if (field.type === "linked") { content.append(detailField(field.name || t("customField"), field.linked ? t("linkedTo", fieldLabel("login", field.linked)) : t("linkedToLogin"), item, null)); continue; }
     content.append(detailField(field.name || t("customField"), field.value || "", item, copyable(`custom/${sourceIndex}`), field.type === "hidden"));
   }
+  const relations = relationsSection(detail, item, trashed || detail.remote === true);
+  if (relations) content.append(relations);
   if (detail.attachments?.length) {
     content.append(element("h3", t("attachmentsCount", detail.attachments.length)));
     for (const attachment of detail.attachments) {
@@ -1208,6 +1212,63 @@ async function openDetail(item, trashed = false, from) {
   $("header-favorite-label").textContent = detail.favorite ? t("unfavorite") : t("favorite");
   $("header-favorite").classList.toggle("is-favorite", detail.favorite);
   $("header-archive-label").textContent = detail.archived ? t("unarchive") : t("archive");
+}
+// Relation fields: `rbw.follows` (this login's password follows another login's) and Keyguard's
+// item links (`keyguard.link.N`), both holding `keyguard://cipher/<uuid>`.
+function isRelationField(field) {
+  return (field.type === "text" || !field.type) && /^(rbw\.follows|keyguard\.link\.[1-9]\d*)$/.test(field.name || "")
+    && /^\s*keyguard:\/\/cipher\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$/i.test(field.value || "");
+}
+const followStatusKeys = { in_sync: "followInSync", drifted: "followDrifted", missing_leader: "followMissing" };
+// One related item: opens it on click, with the follow status when there is one.
+function relationRow(label, entry, status) {
+  const row = element("button", null, "relation-row"); row.type = "button";
+  row.append(element("small", label), element("strong", entry ? entry.name : t("missingItem")));
+  if (status) row.append(element("span", t(followStatusKeys[status] || "followDrifted"), `relation-status is-${status.replace("_", "-")}`));
+  if (entry) row.onclick = () => attempt(() => openDetail(entry.id));
+  else row.disabled = true;
+  return row;
+}
+// What the item follows, what follows it and what it links to, with the controls to change that.
+function relationsSection(detail, item, readOnly) {
+  const relations = detail.relations || {};
+  const candidates = detail.follow_candidates;
+  const followers = relations.followers || [], links = relations.links || [], linkedFrom = relations.linked_from || [];
+  const canFollow = !readOnly && Array.isArray(candidates);
+  if (!relations.follows && !followers.length && !links.length && !linkedFrom.length && !canFollow) return null;
+  const section = element("div", null, "relations");
+  section.append(element("h3", t("relations")));
+  const drifted = [relations.follows, ...followers].some(relation => relation && relation.status === "drifted");
+  if (relations.follows) section.append(relationRow(t("follows"), relations.follows.leader, relations.follows.status));
+  for (const follower of followers) section.append(relationRow(t("followedBy"), follower.follower, follower.status));
+  for (const link of links) section.append(relationRow(t("linkedItem"), link));
+  for (const link of linkedFrom) section.append(relationRow(t("linkedFrom"), link));
+  if (readOnly) return section;
+  const actions = element("div", null, "relation-actions");
+  if (drifted) actions.append(actionButton(t("syncFollowers"), "refresh", async () => {
+    const result = await request("sync_follows"); noticeOk(tn("followersSynced", result.updated || 0)); await openDetail(item);
+  }, ""));
+  if (relations.follows) actions.append(actionButton(t("stopFollowing"), "close", async () => {
+    await request("follow", { item, leader: null }); noticeOk(t("noLongerFollowing")); await openDetail(item);
+  }, ""));
+  if (canFollow && candidates.length) {
+    const picker = element("div", null, "follow-picker"); picker.hidden = true;
+    const input = element("input"); input.type = "search"; input.placeholder = t("followSearch"); input.setAttribute("aria-label", t("followSearch"));
+    const list = element("datalist"); list.id = `follow-candidates-${++fieldLabelCount}`; input.setAttribute("list", list.id);
+    const label = candidate => candidate.user ? `${candidate.name} (${candidate.user})` : candidate.name;
+    for (const candidate of candidates) { const option = element("option"); option.value = label(candidate); list.append(option); }
+    const confirm = actionButton(t("follow"), "check", async () => {
+      const leader = candidates.find(candidate => label(candidate) === input.value.trim());
+      if (!leader) throw new Error(t("followPickLogin"));
+      await request("follow", { item, leader: leader.id }); noticeOk(t("nowFollowing", leader.name)); await openDetail(item);
+    }, "");
+    picker.append(input, list, confirm);
+    const open = actionButton(relations.follows ? t("followAnother") : t("followPassword"), "link", async () => { picker.hidden = false; open.hidden = true; input.focus(); }, "");
+    open.title = t("followPasswordHint");
+    actions.append(open);
+    section.append(actions, picker);
+  } else section.append(actions);
+  return section;
 }
 // Dates from the vault are ISO timestamps; show them in the user's locale.
 function formatDate(value) {

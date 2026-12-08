@@ -176,6 +176,13 @@ pub enum PickerKind {
         id: String,
         ids: Vec<String>,
     },
+    // Choose the login whose password the item `id` follows: `leaders`
+    // are parallel to the picker's items, `None` for "stop following".
+    FollowLeader {
+        owner: usize,
+        id: String,
+        leaders: Vec<Option<String>>,
+    },
 }
 
 const CREDENTIAL_SOURCE_AUTO_ITEM: &str = "(auto by URI)";
@@ -501,6 +508,9 @@ pub struct App {
     // still-encrypted name visibly flash before the real one landed.
     // Invalidated everywhere `detail_cache` is.
     scope_cache: HashMap<(usize, String), commands::TuiEntryScope>,
+    // Each live vault's follow/link relations (`commands::RelationIndex`),
+    // built on first use and dropped with that vault's `scope_cache`.
+    relation_index: HashMap<usize, commands::RelationIndex>,
     // When each `detail_cache` entry was last used, so decrypted secrets
     // don't stay in memory for as long as the session lives: see
     // `expire_detail_cache`.
@@ -729,6 +739,7 @@ impl App {
             slot: Vec::new(),
             detail_cache: HashMap::new(),
             scope_cache: HashMap::new(),
+            relation_index: HashMap::new(),
             detail_stamp: HashMap::new(),
             parked_form: None,
             background: None,
@@ -884,9 +895,30 @@ impl App {
         )) {
             log::warn!("{e:#}");
         }
-        let scope = self.scope_for_index(i)?;
+        let mut scope = self.scope_for_index(i)?;
+        scope.relations = self.relations_of(key.0, &key.1);
         self.scope_cache.insert(key, scope.clone());
         Some(scope)
+    }
+
+    // The follow/link relations of entry `id` in live vault `owner` (none
+    // for a `--from-file` vault). Builds the vault's index on first use;
+    // the caller has made `owner` the active account.
+    fn relations_of(
+        &mut self,
+        owner: usize,
+        id: &str,
+    ) -> commands::EntryRelations {
+        let Some(vault) = self.vaults.get(owner) else {
+            return commands::EntryRelations::default();
+        };
+        if vault.file_save.is_some() || vault.decrypted.is_some() {
+            return commands::EntryRelations::default();
+        }
+        self.relation_index
+            .entry(owner)
+            .or_insert_with(|| commands::RelationIndex::build(&vault.db))
+            .relations(id)
     }
 
     fn scope_for_index(&self, i: usize) -> Option<commands::TuiEntryScope> {
@@ -1001,8 +1033,9 @@ impl App {
         }
         match commands::decrypt_cipher(&entry) {
             Ok(detail) => {
-                let scope =
+                let mut scope =
                     commands::tui_entry_scope(&self.vaults[o].db, &entry);
+                scope.relations = self.relations_of(o, &id);
                 self.scope_cache.insert((o, id.clone()), scope);
                 self.detail_cache.insert((o, id), redact_detail(detail));
             }
@@ -1298,6 +1331,109 @@ impl App {
         ));
     }
 
+    // `F`: pick the login whose password the selected one follows (see
+    // `commands::follows`), or stop following.
+    fn start_follow(&mut self) {
+        if self.reject_if_read_only()
+            || self.refuse_if_redacted("following another password")
+        {
+            return;
+        }
+        let (Some(owner), Some(entry)) =
+            (self.current_owner(), self.current_entry())
+        else {
+            self.set_status(Level::Warn, "nothing selected");
+            return;
+        };
+        if self.vaults[owner].decrypted.is_some() {
+            self.set_status(
+                Level::Warn,
+                "following needs a live vault, not a --from-file one",
+            );
+            return;
+        }
+        if !matches!(entry.data, rbw::db::EntryData::Login { .. }) {
+            self.set_status(
+                Level::Warn,
+                "only a login can follow another login's password",
+            );
+            return;
+        }
+        if let Err(e) = self.activate_current() {
+            self.set_status(Level::Error, format!("{e:#}"));
+            return;
+        }
+        let relations = self.relations_of(owner, &entry.id);
+        let Some(index) = self.relation_index.get(&owner) else {
+            return;
+        };
+        let mut items = Vec::new();
+        let mut leaders = Vec::new();
+        if let Some(follows) = &relations.follows {
+            let name = follows
+                .leader
+                .as_ref()
+                .map_or(follows.leader_id.as_str(), |l| l.name.as_str());
+            items.push(format!("(stop following {name})"));
+            leaders.push(None);
+        }
+        for candidate in index.leader_candidates(&entry.id) {
+            items.push(candidate.user.as_deref().map_or_else(
+                || candidate.name.clone(),
+                |user| format!("{} ({user})", candidate.name),
+            ));
+            leaders.push(Some(candidate.id));
+        }
+        self.mode = Mode::Picker(PickerView::new(
+            "Follow the password of".to_string(),
+            "type to filter · ↑/↓ select · ⏎ follow (copies its password now) · esc cancel",
+            items,
+            None,
+            PickerKind::FollowLeader {
+                owner,
+                id: entry.id.clone(),
+                leaders,
+            },
+        ));
+    }
+
+    fn set_follow(&mut self, owner: usize, id: &str, leader: Option<&str>) {
+        self.mode = Mode::Normal;
+        let db = &self.vaults[owner].db;
+        let (Some(entry), leader) = (
+            db.entries.iter().find(|e| e.id == id).cloned(),
+            leader
+                .and_then(|l| db.entries.iter().find(|e| e.id == l).cloned()),
+        ) else {
+            self.set_status(Level::Error, "item unavailable");
+            return;
+        };
+        let result = crate::actions::set_active_account(Some(
+            self.vaults[owner].name.clone(),
+        ))
+        .and_then(|()| {
+            commands::set_follows(
+                &mut self.vaults[owner].db,
+                &entry,
+                leader.as_ref(),
+            )
+        });
+        match result {
+            Ok(()) => {
+                self.reload_vault(owner);
+                self.set_status(
+                    Level::Success,
+                    if leader.is_some() {
+                        "following; password copied"
+                    } else {
+                        "no longer following"
+                    },
+                );
+            }
+            Err(e) => self.set_status(Level::Error, format!("{e:#}")),
+        }
+    }
+
     fn move_to_folder(&mut self, folder: &str) {
         self.mode = Mode::Normal;
         let folder = folder.trim();
@@ -1578,6 +1714,8 @@ impl App {
                 self.vaults[owner].search = search;
                 self.detail_cache.retain(|(o, _), _| *o != owner);
                 self.scope_cache.retain(|(o, _), _| *o != owner);
+                self.relation_index.remove(&owner);
+                self.relation_index.remove(&owner);
                 self.rebuild_flat();
                 self.recompute_filter();
                 self.restore_selection(keep);
@@ -1603,6 +1741,7 @@ impl App {
         self.vaults[owner].search = search;
         self.detail_cache.retain(|(o, _), _| *o != owner);
         self.scope_cache.retain(|(o, _), _| *o != owner);
+        self.relation_index.remove(&owner);
         self.rebuild_flat();
         self.recompute_filter();
         self.restore_selection(keep);
@@ -1646,6 +1785,7 @@ impl App {
         self.detail_cache.clear();
         self.detail_stamp.clear();
         self.scope_cache.clear();
+        self.relation_index.clear();
         self.rebuild_flat();
         self.recompute_filter();
         self.restore_selection(keep);
@@ -2173,6 +2313,7 @@ impl App {
             self.vaults[pos].search = vault.search;
             self.detail_cache.retain(|(o, _), _| *o != pos);
             self.scope_cache.retain(|(o, _), _| *o != pos);
+            self.relation_index.remove(&pos);
         } else {
             self.vaults.push(AccountVault {
                 name: vault.account,
@@ -2304,6 +2445,7 @@ impl App {
         self.detail_cache.clear();
         self.detail_stamp.clear();
         self.scope_cache.clear();
+        self.relation_index.clear();
         self.rebuild_flat();
         self.recompute_filter();
         self.ensure_detail();
@@ -2410,6 +2552,7 @@ impl App {
         self.detail_cache.clear();
         self.detail_stamp.clear();
         self.scope_cache.clear();
+        self.relation_index.clear();
         // Force anything currently displayed unmasked back to hidden.
         self.reveal = false;
         // An unsaved form keeps its non-secret edits, its secrets go.
@@ -2519,6 +2662,7 @@ impl App {
         self.detail_cache.clear();
         self.detail_stamp.clear();
         self.scope_cache.clear();
+        self.relation_index.clear();
         self.reveal = false;
         self.park_form();
         self.mode = Mode::ScreenLocked(name);
@@ -2881,6 +3025,18 @@ impl App {
             PickerKind::MoveFolder => {
                 let folder = view.current_value();
                 self.move_to_folder(&folder);
+            }
+            PickerKind::FollowLeader { owner, id, leaders } => {
+                let leader = view
+                    .highlighted_index()
+                    .and_then(|i| leaders.get(i).cloned());
+                let (owner, id) = (*owner, id.clone());
+                if let Some(leader) = leader {
+                    self.set_follow(owner, &id, leader.as_deref());
+                } else {
+                    self.mode = Mode::Normal;
+                    self.set_status(Level::Warn, "nothing selected");
+                }
             }
             PickerKind::Collections { owner, id, ids } => {
                 let chosen: Vec<String> = view
@@ -3377,6 +3533,7 @@ impl App {
             Some(TuiAction::ShowHistory) => self.open_history(),
             Some(TuiAction::MoveToFolder) => self.start_move_folder(),
             Some(TuiAction::EditCollections) => self.start_collections(),
+            Some(TuiAction::FollowPassword) => self.start_follow(),
             Some(TuiAction::ShowPasskeys) => self.open_passkeys(),
             Some(TuiAction::OpenSends) => self.open_sends(),
             Some(TuiAction::RestoreEntry) => self.restore_entry(),

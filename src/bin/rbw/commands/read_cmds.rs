@@ -595,7 +595,7 @@ pub(super) fn show_from_file(
     } else if output == OutputMode::Name {
         println!("{}", decrypted.name);
     } else {
-        decrypted.display_show(mask);
+        decrypted.display_show(mask, None);
     }
     Ok(())
 }
@@ -640,7 +640,7 @@ pub fn show(
         user.map_or_else(String::new, |s| format!("{s}@")),
         needle_str
     );
-    let (_, _, decrypted) = find_entry_multi(
+    let (account, entry, decrypted) = find_entry_multi(
         &target_accounts,
         needles,
         user,
@@ -652,6 +652,15 @@ pub fn show(
     )
     .with_context(|| format!("couldn't find entry for '{desc}'"))?;
     let mask = redact_enabled();
+    // What the entry follows, what follows it, what it links to.
+    let relations = (!output_is_structured(output)
+        && output != OutputMode::Name)
+        .then(|| -> anyhow::Result<EntryRelations> {
+            crate::actions::set_active_account(Some(account))?;
+            Ok(entry_relations(&load_db()?, &entry.id))
+        })
+        .transpose()
+        .unwrap_or_default();
     let decrypted = if mask {
         decrypted.redacted()
     } else {
@@ -662,7 +671,7 @@ pub fn show(
     } else if output == OutputMode::Name {
         println!("{}", decrypted.name);
     } else {
-        decrypted.display_show(mask);
+        decrypted.display_show(mask, relations.as_ref());
     }
     Ok(())
 }

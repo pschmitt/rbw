@@ -14,6 +14,11 @@ pub enum Issue {
     Reused { with: Vec<String> },
     Breached { count: u64 },
     Insecure { uri: String },
+    // Follows another entry's password (`rbw.follows`) but has a different
+    // one; `rbw follows sync` copies it over.
+    Drifted { follows: String },
+    // Follows an entry that is gone.
+    FollowsMissing { follows: String },
 }
 
 impl std::fmt::Display for Issue {
@@ -27,6 +32,12 @@ impl std::fmt::Display for Issue {
             }
             Self::Breached { count } => write!(f, "breached ({count}x)"),
             Self::Insecure { .. } => write!(f, "http site"),
+            Self::Drifted { follows } => {
+                write!(f, "out of sync with {follows}")
+            }
+            Self::FollowsMissing { .. } => {
+                write!(f, "follows a missing entry")
+            }
         }
     }
 }

@@ -635,7 +635,13 @@ impl DecryptedCipher {
     // `mask` replaces every secret value (password, TOTP seed, card
     // number/CVV, SSN, SSH private key, hidden fields) with a fixed run of
     // dots, so neither the value nor its length is shown.
-    pub(super) fn display_show(&self, mask: bool) {
+    // `relations` (from the live vault) replaces the raw relation fields
+    // (`rbw.follows`, `keyguard.link.N`) with the entries they point at.
+    pub(super) fn display_show(
+        &self,
+        mask: bool,
+        relations: Option<&EntryRelations>,
+    ) {
         let c = stdout_supports_color();
         let lbl = |s: &str| style::label(&format!("{s:<12}"), c);
         let dim = |s: &str| {
@@ -847,9 +853,14 @@ impl DecryptedCipher {
         }
 
         // Custom fields
-        if !self.fields.is_empty() {
+        let fields: Vec<&DecryptedField> = self
+            .fields
+            .iter()
+            .filter(|field| relations.is_none() || !is_relation_field(field))
+            .collect();
+        if !fields.is_empty() {
             println!("\n{}", section("FIELDS"));
-            for field in &self.fields {
+            for field in fields {
                 let name = field.name.as_deref().unwrap_or("(unnamed)");
                 let value = field.value.as_deref().unwrap_or("");
                 let is_hidden =
@@ -863,6 +874,43 @@ impl DecryptedCipher {
                 } else {
                     println!("{} {value}", lbl(name));
                 }
+            }
+        }
+
+        // Follows and links
+        if let Some(relations) = relations.filter(|r| !r.is_empty()) {
+            println!("\n{}", section("RELATIONS"));
+            let names = |refs: &[EntryRef]| {
+                refs.iter()
+                    .map(|r| r.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            if let Some(follows) = &relations.follows {
+                let leader = follows
+                    .leader
+                    .as_ref()
+                    .map_or(follows.leader_id.as_str(), |l| l.name.as_str());
+                println!("{} {leader} ({})", lbl("Follows"), follows.status);
+            }
+            if !relations.followers.is_empty() {
+                let followers = relations
+                    .followers
+                    .iter()
+                    .map(|f| format!("{} ({})", f.follower.name, f.status))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!("{} {followers}", lbl("Followed by"));
+            }
+            if !relations.links.is_empty() {
+                println!("{} {}", lbl("Linked"), names(&relations.links));
+            }
+            if !relations.linked_from.is_empty() {
+                println!(
+                    "{} {}",
+                    lbl("Linked from"),
+                    names(&relations.linked_from)
+                );
             }
         }
 

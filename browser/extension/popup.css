@@ -980,3 +980,18 @@ html[data-page=locked] button.avatar { animation:rage-shake 1.8s linear infinite
 .item-main small mark { color:var(--text); }
 .item-main small.item-hit { font-family:ui-monospace,monospace; font-size:11px; }
 .item-hit-label { margin-right:6px; padding:0 4px; border-radius:3px; background:var(--surface-2, rgba(128,128,128,.2)); color:var(--muted); font-family:inherit; font-size:10px; text-transform:uppercase; }
+/* Related items: what a login's password follows, what follows it, Keyguard item links. */
+.relations { margin:4px 0 12px; }
+.relation-row { display:flex; align-items:center; gap:8px; width:100%; margin:0 0 6px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+.relation-row:hover:not(:disabled) { border-color:var(--accent); }
+.relation-row:disabled { cursor:default; opacity:.7; }
+.relation-row small { flex:none; min-width:96px; color:var(--muted); }
+.relation-row strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.relation-status { flex:none; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid currentColor; }
+.relation-status.is-in-sync { color:var(--ok); }
+.relation-status.is-drifted, .relation-status.is-missing-leader { color:var(--warn); }
+.relation-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.relation-actions button { margin:0; }
+.follow-picker { display:flex; gap:8px; margin-top:8px; }
+.follow-picker input { flex:1; min-width:0; }
+.follow-picker button { margin:0; }

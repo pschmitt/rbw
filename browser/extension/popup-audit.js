@@ -54,7 +54,7 @@ function renderAudit(result) {
   const named = items => items.map(item => typeof item === "string" ? { name: item } : item);
   const reused = result.reused_items || result.reused.map(named), short = result.short_items || named(result.short);
   const noTotp = result.without_totp_items || [], noTotpCount = result.without_totp_items ? noTotp.length : result.without_totp;
-  const weak = result.weak_items || [], insecure = result.insecure_items || [];
+  const weak = result.weak_items || [], insecure = result.insecure_items || [], drifted = result.drifted_items || [];
   const sharing = reused.reduce((total, group) => total + group.length, 0);
   const card = (body, entries) => { const box = element("div", null, "health-group"); body.append(box); auditPaged(box, entries, AUDIT_PAGE.items, auditItem); };
   const [exposed, exposedCount] = exposedSection(card);
@@ -70,8 +70,18 @@ function renderAudit(result) {
       if (noTotp.length) card(body, noTotp); else body.append(element("p", t("noTotpSaved", noTotpCount), "hint"));
     }),
   ];
+  const tileList = [[t("tileReused"), reused.length, "danger", sections[0]], [t("tileExposed"), exposedCount, "danger", sections[1]], [t("tileWeak"), weak.length, "danger", sections[2]], [t("tileShort"), short.length, "warn", sections[3]], [t("tileUnsecured"), insecure.length, "warn", sections[4]], [t("tileNoTotp"), noTotpCount, "warn", sections[5]]];
+  // Logins following another login's password (`rbw.follows`) that no longer have it; only shown when there are some.
+  if (drifted.length) {
+    const section = auditSection("health-drifted", "refresh", t("driftedPasswords"), "warn", drifted.length, t("driftedNote"), body => {
+      const sync = element("button", t("syncFollowers"), "health-check"); sync.type = "button";
+      sync.onclick = () => attempt(async () => { await request("sync_follows"); await runAudit(); });
+      body.append(sync); card(body, drifted);
+    });
+    sections.push(section); tileList.push([t("tileDrifted"), drifted.length, "warn", section]);
+  }
   const tiles = element("div", null, "health-tiles");
-  for (const [label, count, tone, section] of [[t("tileReused"), reused.length, "danger", sections[0]], [t("tileExposed"), exposedCount, "danger", sections[1]], [t("tileWeak"), weak.length, "danger", sections[2]], [t("tileShort"), short.length, "warn", sections[3]], [t("tileUnsecured"), insecure.length, "warn", sections[4]], [t("tileNoTotp"), noTotpCount, "warn", sections[5]]]) {
+  for (const [label, count, tone, section] of tileList) {
     const unchecked = count === null;
     const tile = element("button", null, `health-tile${unchecked ? "" : ` tone-${count ? tone : "ok"}`}`); tile.type = "button"; tile.append(element("strong", unchecked ? "?" : String(count)), element("small", label));
     tile.onclick = () => { if (section.tagName === "DETAILS") section.open = true; section.scrollIntoView({ block: "start", behavior: "smooth" }); };

@@ -276,7 +276,7 @@ async function refreshVaultLockState(preferences = null) {
 // Toolbar feedback while the vault syncs: the crab gets a small badge with
 // rotating sync arrows in the top-right corner, standing in for the match
 // count until the sync ends. Writes sync afterwards, so they count as well.
-const SYNCING_ACTIONS = ["sync", "save", "save_with_passkey_removals", "mutate", "import", "set_collections", "upload_finish", "attachment_delete"];
+const SYNCING_ACTIONS = ["sync", "save", "save_with_passkey_removals", "mutate", "import", "set_collections", "upload_finish", "attachment_delete", "follow", "sync_follows"];
 const { redEyeFrame, syncFrame, hopFrame, playHop, spinner } = globalThis.rbwToolbarIcon;
 const syncAnimation = { active: 0, timer: null, frame: 0, bitmaps: null };
 // Locked: the crab's eyes turn red (drawn in toolbar-icon.js).
@@ -1075,7 +1075,7 @@ async function fill(message, account) {
 }
 async function handle(message) {
   const account = message.account || null;
-  if (["lock", "sync", "save", "mutate", "set_collections", "folders", "import", "save_offer_apply", "unsaved_login_apply", "passkey_approve", "move"].includes(message.action)) clearMetadata();
+  if (["lock", "sync", "save", "mutate", "set_collections", "folders", "import", "save_offer_apply", "unsaved_login_apply", "passkey_approve", "move", "follow", "sync_follows"].includes(message.action)) clearMetadata();
   switch (message.action) {
     case "agent_connection": return remoteAgent.connection();
     case "set_agent_connection": {
@@ -1239,6 +1239,9 @@ async function handle(message) {
         account, item: message.item || null, revision: message.revision || null, cipher: message.cipher, remove_passkeys: removals });
     }
     case "mutate": return native({ action: "mutate", account, item: message.item, mutation: message.mutation });
+    // Make a login follow another login's password (`leader: null` stops it), or resync every drifted follower.
+    case "follow": return native({ action: "follow", account, item: message.item, leader: message.leader || null });
+    case "sync_follows": return native({ action: "sync_follows", account });
     case "copy": {
       const { mode, origin } = await remoteAgent.connection();
       if (mode === "remote") return {

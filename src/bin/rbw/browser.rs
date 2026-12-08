@@ -192,6 +192,15 @@ enum Operation {
         item: String,
         mutation: String,
     },
+    // Make a login's password follow another login's (`rbw.follows`), or
+    // with no leader, stop following.
+    Follow {
+        item: String,
+        #[serde(default)]
+        leader: Option<String>,
+    },
+    // Copy each drifted follower's leader password into it.
+    SyncFollows,
     Export {
         format: String,
         password: Option<String>,
@@ -303,6 +312,8 @@ impl Operation {
             Self::Detail { .. } => "browser.detail",
             Self::Save { .. } => "browser.save",
             Self::Mutate { .. } => "browser.mutate",
+            Self::Follow { .. } => "browser.follow",
+            Self::SyncFollows => "browser.sync_follows",
             Self::Export { .. } => "browser.export",
             Self::Import { .. } => "browser.import",
             Self::AgentSettings => "browser.agent_settings",
@@ -703,6 +714,7 @@ fn request_item(operation: &Operation) -> Option<&str> {
         | Operation::PasskeyVerify { item, .. }
         | Operation::Detail { item, .. }
         | Operation::Mutate { item, .. }
+        | Operation::Follow { item, .. }
         | Operation::SetCollections { item, .. }
         | Operation::AttachmentDownload { item, .. }
         | Operation::AttachmentDelete { item, .. }
@@ -1681,6 +1693,23 @@ fn dispatch(
                     result["collection_options"] = json!(options);
                     result["collection_ids"] = json!(entry.collection_ids);
                     result["org_id"] = json!(entry.org_id);
+                    // What the item follows (`rbw.follows`), what follows
+                    // it, its Keyguard links, and for a login the logins it
+                    // could follow.
+                    if !trashed {
+                        let index = commands::RelationIndex::build(&db);
+                        let relations = index.relations(&entry.id);
+                        if !relations.is_empty() {
+                            result["relations"] = json!(relations);
+                        }
+                        if matches!(
+                            entry.data,
+                            rbw::db::EntryData::Login { .. }
+                        ) {
+                            result["follow_candidates"] =
+                                json!(index.leader_candidates(&entry.id));
+                        }
+                    }
                     result["account"] = json!(actions::current_account()
                         .unwrap_or_else(|| rbw::config::Config::load()
                             .map(|c| c.primary_account_name())
@@ -1973,6 +2002,26 @@ fn dispatch(
                     }
                     Ok(json!(true))
                 }
+                Operation::Follow { item, leader } => {
+                    let mut db = db;
+                    let follower = entry(&db, &item)?.clone();
+                    let leader = leader
+                        .as_deref()
+                        .filter(|id| !id.is_empty())
+                        .map(|id| entry(&db, id).cloned())
+                        .transpose()?;
+                    commands::set_follows(
+                        &mut db,
+                        &follower,
+                        leader.as_ref(),
+                    )?;
+                    Ok(json!(true))
+                }
+                Operation::SyncFollows => {
+                    let mut db = db;
+                    let fixed = commands::sync_followers(&mut db)?;
+                    Ok(json!({ "updated": fixed.len() }))
+                }
                 Operation::Send { method, data } => {
                     sends::dispatch(&mut { db }, transfers, &method, &data)
                 }
@@ -2064,11 +2113,66 @@ fn dispatch(
                                 &b["name"].as_str().map(str::to_lowercase),
                             )
                         };
+                    // Entries following one another's password share it
+                    // on purpose: a group is only reuse if it spans more
+                    // than one such family.
+                    let index = commands::RelationIndex::build(&db);
+                    let roots = index.follow_roots();
+                    let root = |item: &serde_json::Value| {
+                        let id = item["id"].as_str().unwrap_or_default();
+                        roots.get(id).map_or(id, String::as_str).to_string()
+                    };
                     let mut reused = passwords
                         .values()
-                        .filter(|v| v.len() > 1)
+                        .filter(|v| {
+                            v.iter()
+                                .map(&root)
+                                .collect::<std::collections::HashSet<_>>()
+                                .len()
+                                > 1
+                        })
                         .cloned()
                         .collect::<Vec<_>>();
+                    // Followers whose password differs from their leader's.
+                    let mut drifted = Vec::new();
+                    for relation in index.follow_relations() {
+                        let Some(item) =
+                            db.entries
+                                .iter()
+                                .find(|e| e.id == relation.follower.id)
+                                .and_then(|entry| match &entry.data {
+                                    rbw::db::EntryData::Login {
+                                        username,
+                                        ..
+                                    } => audit_item(entry, username.as_ref())
+                                        .ok(),
+                                    _ => None,
+                                })
+                        else {
+                            continue;
+                        };
+                        match (relation.status, &relation.leader) {
+                            (
+                                commands::FollowStatus::Drifted,
+                                Some(leader),
+                            ) => {
+                                drifted.push(with_detail(
+                                    &item,
+                                    "Follows",
+                                    &leader.name,
+                                ));
+                            }
+                            (commands::FollowStatus::MissingLeader, _) => {
+                                drifted.push(with_detail(
+                                    &item,
+                                    "Follows",
+                                    "a missing entry",
+                                ));
+                            }
+                            _ => {}
+                        }
+                    }
+                    drifted.sort_by(by_name);
                     for group in &mut reused {
                         group.sort_by(by_name);
                     }
@@ -2105,6 +2209,7 @@ fn dispatch(
                         "without_totp_items": without_totp,
                         "weak_items": weak,
                         "insecure_items": insecure,
+                        "drifted_items": drifted,
                         "reused": reused.iter().map(|g| names(g)).collect::<Vec<_>>(),
                         "short": names(&short),
                         "without_totp": without_totp.len(),

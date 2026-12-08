@@ -202,6 +202,15 @@ pub(super) fn edit_structured(
         )?;
 
         after_server_write(&mut db, tokens)?;
+        if password_changed {
+            if let EditableData::Login {
+                password: Some(password),
+                ..
+            } = &updated.data
+            {
+                after_password_change(&mut db, &entry.id, password, false)?;
+            }
+        }
         Ok(())
     })();
     after_editor(&contents, interactive, result)
@@ -1144,8 +1153,43 @@ pub(super) fn apply_field_updates_decrypted(
     }
 }
 
+// `write_entry_update`, then (with a new password) the same password for
+// the entries following this one (see `follows`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_entry_update(
+    db: &mut rbw::db::Db,
+    entry: &rbw::db::Entry,
+    new_name: Option<&str>,
+    new_username: Option<&str>,
+    new_password: Option<&str>,
+    new_notes: Option<&str>,
+    new_uris: &[String],
+    new_totp: Option<&str>,
+    new_fields: &[(String, String)],
+    has_field_changes: bool,
+    new_attachments: &[std::path::PathBuf],
+) -> anyhow::Result<()> {
+    write_entry_update(
+        db,
+        entry,
+        new_name,
+        new_username,
+        new_password,
+        new_notes,
+        new_uris,
+        new_totp,
+        new_fields,
+        has_field_changes,
+        new_attachments,
+    )?;
+    if let Some(password) = new_password.filter(|_| has_field_changes) {
+        after_password_change(db, &entry.id, password, false)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_entry_update(
     db: &mut rbw::db::Db,
     entry: &rbw::db::Entry,
     new_name: Option<&str>,
