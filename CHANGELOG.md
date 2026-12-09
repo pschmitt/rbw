@@ -12,6 +12,17 @@
   `rbw config set sshAgent.*` keys. See "Choosing which keys are served" in
   `docs/ssh-agent.md`. Based on a proposal by @adamjacobmuller (#215, #216).
 
+### Fixed
+
+* `services.rbw`: the `rbw-mirror` unit defaults to `TasksMax=4096`, so
+  mirroring a large vault no longer fails with "OS can't spawn worker
+  thread" on hosts with a low task limit.
+
+### Changed
+
+* Update the env_logger, psl, rand, rmcp and serde (1.0.229 was yanked) Rust
+  crates.
+
 ## [2.51.0] - 2026-12-08
 
 ### Added
