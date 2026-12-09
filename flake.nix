@@ -310,6 +310,7 @@
             settings = {
               pinentry.command = "pinentry-gtk2";
               agent.lockTimeout = 120;
+              sshAgent.keys = [ "github" ];
               unlockUi = "auto";
               unlockNoEcho = false;
               primaryAccount = "personal";
@@ -341,6 +342,7 @@
                 retentionDays = 15;
               };
               upgrade.autoRestart = false;
+              sshAgent.keys = [ "github" ];
               pinentry = {
                 command = "pinentry-gtk2";
                 timeout = 300;

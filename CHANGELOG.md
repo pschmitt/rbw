@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+* SSH agent: the new `sshAgent` config section picks which SSH keys this
+  machine's agent offers and signs with, by item name or id (`keys`, with
+  `*`/`?` wildcards), folder (`folders`) or a custom field that is explicitly
+  true (`field`). Unset, every key is served as before. Also a
+  `programs.rbw.settings.sshAgent` Home Manager option and
+  `rbw config set sshAgent.*` keys. See "Choosing which keys are served" in
+  `docs/ssh-agent.md`. Based on a proposal by @adamjacobmuller (#215, #216).
+
 ## [2.51.0] - 2026-12-08
 
 ### Added

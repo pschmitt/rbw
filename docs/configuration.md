@@ -20,6 +20,10 @@ The main sections are:
 * `audit`: local security event logging, enabled by default; `retentionDays`
   keeps 15 calendar days by default (valid range: 1–3650). See
   [Audit log](audit-log.md) for event coverage and privacy details.
+* `sshAgent`: which SSH keys the agent's ssh agent serves: `keys` (item
+  names with `*`/`?` wildcards, or ids), `folders` (folder names) and
+  `field` (a custom field that must be explicitly true). With none set, every
+  key is served. See [SSH agent](ssh-agent.md).
 * `pinentry`: `command` selects the pinentry executable and `timeout` sets
   its input timeout.
 * `tui`: `lockTimeout` controls inactivity locking and `keys` contains

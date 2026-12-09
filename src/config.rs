@@ -410,6 +410,106 @@ impl AuditConfig {
     }
 }
 
+/// Which SSH keys rbw-agent's ssh agent offers and signs with.
+///
+/// Every selector is an allowlist: with none set, every SSH key item
+/// of the primary account is served (the behaviour before this existed);
+/// with any set, only the keys that at least one of them selects. It lives
+/// in the local config, so each machine picks its own keys.
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct SshAgentConfig {
+    /// Item names (with `*` and `?` wildcards) or item ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
+    /// Folder names (with `*` and `?` wildcards); a key in a matching
+    /// folder is served.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
+    /// A custom field name; a key whose field of that name is explicitly
+    /// true (`true`, `yes`, `1`, `on`) is served. Any other value, a
+    /// missing field or one that fails to decrypt leaves the key out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+impl SshAgentConfig {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    /// No selector is set: every key is served.
+    pub fn serves_all(&self) -> bool {
+        self.keys.is_empty()
+            && self.folders.is_empty()
+            && self.field.is_none()
+    }
+
+    /// Whether `keys` selects the item with this id and (decrypted) name.
+    /// A name that failed to decrypt (`None`) can still match by id.
+    pub fn key_selected(&self, id: &str, name: Option<&str>) -> bool {
+        self.keys.iter().any(|pattern| {
+            pattern.eq_ignore_ascii_case(id)
+                || name.is_some_and(|name| glob_match(pattern, name))
+        })
+    }
+
+    /// Whether `folders` selects an item in this (decrypted) folder.
+    pub fn folder_selected(&self, folder: Option<&str>) -> bool {
+        folder.is_some_and(|folder| {
+            self.folders
+                .iter()
+                .any(|pattern| glob_match(pattern, folder))
+        })
+    }
+
+    /// Whether a value of the `field` custom field selects its item: only
+    /// an explicit true does.
+    pub fn field_value_selects(value: &str) -> bool {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "true" | "yes" | "1" | "on"
+        )
+    }
+}
+
+/// Case-insensitive wildcard match: `*` matches any run of characters
+/// (`/` included, so `SSH/*` covers nested folders), `?` any single one.
+/// An empty pattern matches nothing.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    if pattern.is_empty() {
+        return false;
+    }
+    let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut p, mut t) = (0, 0);
+    // Position after the last `*` and the text position it was tried at.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p + 1, t));
+                p += 1;
+            }
+            Some(&c) if c == '?' || c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => match star {
+                Some((sp, st)) => {
+                    p = sp;
+                    t = st + 1;
+                    star = Some((sp, st + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
 const fn default_audit_enabled() -> bool {
     true
 }
@@ -1075,6 +1175,9 @@ pub struct Config {
     pub audit: AuditConfig,
     #[serde(default, skip_serializing_if = "UpgradeConfig::is_default")]
     pub upgrade: UpgradeConfig,
+    // Which SSH keys the agent's ssh agent serves; see `SshAgentConfig`.
+    #[serde(default, skip_serializing_if = "SshAgentConfig::is_default")]
+    pub ssh_agent: SshAgentConfig,
     #[serde(default)]
     pub pinentry: PinentryConfig,
     #[serde(default, skip_serializing_if = "UnlockUi::is_auto")]
@@ -2277,5 +2380,91 @@ mod test {
         assert!(serde_json::to_string(&config)
             .unwrap()
             .contains(r#""unlockFingerprint":"never""#));
+    }
+
+    #[test]
+    fn glob_match_wildcards() {
+        use super::glob_match;
+        assert!(glob_match("github", "GitHub"));
+        assert!(glob_match("work-*", "work-laptop"));
+        assert!(glob_match("work-*", "work-"));
+        assert!(glob_match("*", "anything"));
+        assert!(glob_match("SSH/*", "ssh/active/nested"));
+        assert!(glob_match("k?y", "key"));
+        assert!(glob_match("*a*b", "xxaxxb"));
+        assert!(!glob_match("work-*", "homework-key"));
+        assert!(!glob_match("k?y", "ky"));
+        assert!(!glob_match("github", "github2"));
+        assert!(!glob_match("", ""));
+        assert!(!glob_match("", "x"));
+    }
+
+    #[test]
+    fn ssh_agent_selection() {
+        use super::SshAgentConfig;
+        let all = SshAgentConfig::default();
+        assert!(all.serves_all());
+
+        let config = SshAgentConfig {
+            keys: vec![
+                "github".to_string(),
+                "work-*".to_string(),
+                "6F0F2F4C-0000-4000-8000-000000000001".to_string(),
+            ],
+            folders: vec!["SSH/active".to_string()],
+            field: None,
+        };
+        assert!(!config.serves_all());
+        assert!(config.key_selected("x", Some("GitHub")));
+        assert!(config.key_selected("x", Some("work-laptop")));
+        assert!(
+            config.key_selected("6f0f2f4c-0000-4000-8000-000000000001", None)
+        );
+        assert!(!config.key_selected("x", Some("personal")));
+        assert!(!config.key_selected("x", None));
+        assert!(config.folder_selected(Some("ssh/active")));
+        assert!(!config.folder_selected(Some("SSH/archive")));
+        assert!(!config.folder_selected(None));
+
+        let field_only = SshAgentConfig {
+            field: Some("present-ssh-agent".to_string()),
+            ..SshAgentConfig::default()
+        };
+        assert!(!field_only.serves_all());
+        assert!(!field_only.key_selected("x", Some("github")));
+        assert!(!field_only.folder_selected(Some("SSH")));
+    }
+
+    #[test]
+    fn ssh_agent_field_needs_explicit_true() {
+        use super::SshAgentConfig;
+        for value in ["true", "TRUE", " yes ", "1", "on"] {
+            assert!(SshAgentConfig::field_value_selects(value), "{value}");
+        }
+        for value in ["", "false", "no", "0", "off", "n", "disabled", "y"] {
+            assert!(!SshAgentConfig::field_value_selects(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn ssh_agent_config_round_trips_and_defaults_away() {
+        let file = std::path::Path::new("config.yaml");
+        let config = parse_config(
+            "sshAgent:\n  keys: [github, \"work-*\"]\n  folders: [SSH/active]\n  field: present-ssh-agent\n",
+            file,
+        )
+        .unwrap();
+        assert_eq!(config.ssh_agent.keys, ["github", "work-*"]);
+        assert_eq!(config.ssh_agent.folders, ["SSH/active"]);
+        assert_eq!(
+            config.ssh_agent.field.as_deref(),
+            Some("present-ssh-agent")
+        );
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains(r#""sshAgent":{"keys":["github","work-*"]"#));
+
+        let empty = parse_config("{}\n", file).unwrap();
+        assert!(empty.ssh_agent.serves_all());
+        assert!(!serde_json::to_string(&empty).unwrap().contains("sshAgent"));
     }
 }

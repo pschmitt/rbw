@@ -59,6 +59,13 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
         "hide.trashed" => Some(config.hide.trashed.to_string()),
         "fzf.enabled" => Some(config.fzf.enabled.to_string()),
         "fzf.options" => config.fzf.options,
+        "sshAgent.keys" => {
+            Some(serde_json::to_string(&config.ssh_agent.keys)?)
+        }
+        "sshAgent.folders" => {
+            Some(serde_json::to_string(&config.ssh_agent.folders)?)
+        }
+        "sshAgent.field" => config.ssh_agent.field,
         "browser.fingerprintAutoStart" => {
             Some(config.browser.fingerprint_auto_start.to_string())
         }
@@ -289,6 +296,15 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
                 value.parse().context("fzf.enabled must be true or false")?;
         }
         "fzf.options" => config.fzf.options = Some(value.to_string()),
+        "sshAgent.keys" => config.ssh_agent.keys = pattern_list(value)?,
+        "sshAgent.folders" => config.ssh_agent.folders = pattern_list(value)?,
+        "sshAgent.field" => {
+            anyhow::ensure!(
+                !value.is_empty(),
+                "sshAgent.field must not be empty; unset it instead"
+            );
+            config.ssh_agent.field = Some(value.to_string());
+        }
         "browser.fingerprintAutoStart" => {
             config.browser.fingerprint_auto_start = value.parse().context(
                 "browser.fingerprintAutoStart must be true or false",
@@ -453,6 +469,9 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
         "termux.keyAlias" => config.termux.key_alias = None,
         "fzf.enabled" => config.fzf.enabled = false,
         "fzf.options" => config.fzf.options = None,
+        "sshAgent.keys" => config.ssh_agent.keys.clear(),
+        "sshAgent.folders" => config.ssh_agent.folders.clear(),
+        "sshAgent.field" => config.ssh_agent.field = None,
         "browser.fingerprintAutoStart" => {
             config.browser.fingerprint_auto_start = false;
         }
@@ -544,4 +563,14 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
     stop_agent_for("config_change")?;
 
     Ok(())
+}
+
+// A list setting's value: a JSON array of strings, or a single entry.
+fn pattern_list(value: &str) -> anyhow::Result<Vec<String>> {
+    if value.trim_start().starts_with('[') {
+        serde_json::from_str(value)
+            .context("expected a JSON array of strings, e.g. [\"github\"]")
+    } else {
+        Ok(vec![value.to_string()])
+    }
 }

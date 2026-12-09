@@ -2880,9 +2880,114 @@ pub async fn subscribe_to_notifications(
     Ok(())
 }
 
+// Whether the ssh agent may serve `entry` under `selector` (the config's
+// `sshAgent`). `name` is the item's decrypted name, when it decrypted. The
+// folder name and custom fields are decrypted only when a selector needs
+// them, and a value that fails to decrypt selects nothing: an error never
+// widens the set of served keys.
+async fn ssh_key_selected(
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    selector: &rbw::config::SshAgentConfig,
+    entry: &rbw::db::Entry,
+    name: Option<&str>,
+    account: &rbw::config::Account,
+) -> bool {
+    if selector.serves_all() || selector.key_selected(&entry.id, name) {
+        return true;
+    }
+    if !selector.folders.is_empty() {
+        if let Some(folder) = &entry.folder {
+            // Folders belong to the user's own vault, so their names are
+            // always encrypted with the personal key.
+            let folder = decrypt_cipher(
+                state.clone(),
+                environment,
+                folder,
+                None,
+                None,
+                None,
+                None,
+                account,
+            )
+            .await
+            .ok();
+            if selector.folder_selected(folder.as_deref()) {
+                return true;
+            }
+        }
+    }
+    let Some(wanted) = &selector.field else {
+        return false;
+    };
+    // The first custom field with that name decides.
+    for field in &entry.fields {
+        let Some(field_name) = &field.name else {
+            continue;
+        };
+        let Ok(field_name) = decrypt_cipher(
+            state.clone(),
+            environment,
+            field_name,
+            entry.key.as_deref(),
+            entry.org_id.as_deref(),
+            None,
+            None,
+            account,
+        )
+        .await
+        else {
+            continue;
+        };
+        if field_name != *wanted {
+            continue;
+        }
+        let Some(value) = &field.value else {
+            return false;
+        };
+        return decrypt_cipher(
+            state.clone(),
+            environment,
+            value,
+            entry.key.as_deref(),
+            entry.org_id.as_deref(),
+            None,
+            None,
+            account,
+        )
+        .await
+        .is_ok_and(|value| {
+            rbw::config::SshAgentConfig::field_value_selects(&value)
+        });
+    }
+    false
+}
+
+// The item name of an SSH key entry, `None` when it fails to decrypt.
+async fn ssh_key_item_name(
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    entry: &rbw::db::Entry,
+    account: &rbw::config::Account,
+) -> Option<String> {
+    decrypt_cipher(
+        state,
+        environment,
+        &entry.name,
+        entry.key.as_deref(),
+        entry.org_id.as_deref(),
+        None,
+        None,
+        account,
+    )
+    .await
+    .ok()
+}
+
 // The SSH keys the agent offers, as (OpenSSH public key, item name) pairs;
 // the name becomes the identity's comment, so `ssh-add -l` shows which item
-// each key is. A name that fails to decrypt leaves the comment empty.
+// each key is. A name that fails to decrypt leaves the comment empty. Only
+// the keys the config's `sshAgent` selects are offered.
 pub async fn get_ssh_public_keys(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
 ) -> anyhow::Result<Vec<(String, String)>> {
@@ -2891,6 +2996,7 @@ pub async fn get_ssh_public_keys(
         state.set_timeout();
         state.last_environment().clone()
     };
+    let selector = rbw::config::Config::load_async().await?.ssh_agent;
     // The ssh agent has no per-request account, so it operates on the
     // primary account.
     let account = resolve_account(None).await?;
@@ -2899,12 +3005,31 @@ pub async fn get_ssh_public_keys(
     let db = load_db(&account).await?;
     let mut pubkeys = Vec::new();
 
-    for entry in db.entries {
+    for entry in &db.entries {
         if let rbw::db::EntryData::SshKey {
             public_key: Some(encrypted),
             ..
         } = &entry.data
         {
+            let name = ssh_key_item_name(
+                state.clone(),
+                &environment,
+                entry,
+                &account,
+            )
+            .await;
+            if !ssh_key_selected(
+                state.clone(),
+                &environment,
+                &selector,
+                entry,
+                name.as_deref(),
+                &account,
+            )
+            .await
+            {
+                continue;
+            }
             let plaintext = decrypt_cipher(
                 state.clone(),
                 &environment,
@@ -2916,20 +3041,8 @@ pub async fn get_ssh_public_keys(
                 &account,
             )
             .await?;
-            let name = decrypt_cipher(
-                state.clone(),
-                &environment,
-                &entry.name,
-                entry.key.as_deref(),
-                entry.org_id.as_deref(),
-                None,
-                None,
-                &account,
-            )
-            .await
-            .unwrap_or_default();
 
-            pubkeys.push((plaintext, name));
+            pubkeys.push((plaintext, name.unwrap_or_default()));
         }
     }
 
@@ -2952,6 +3065,7 @@ pub async fn find_ssh_private_key(
         state.set_timeout();
         state.last_environment().clone()
     };
+    let selector = rbw::config::Config::load_async().await?.ssh_agent;
     // The ssh agent has no per-request account, so it operates on the
     // primary account.
     let account = resolve_account(None).await?;
@@ -2990,6 +3104,27 @@ pub async fn find_ssh_private_key(
                 .to_bytes();
 
             if public_key_bytes == request_bytes {
+                // A key the agent doesn't offer can't sign either. Another
+                // item may hold the same key and be selected, so go on.
+                let item_name = ssh_key_item_name(
+                    state.clone(),
+                    &environment,
+                    &entry,
+                    &account,
+                )
+                .await;
+                if !ssh_key_selected(
+                    state.clone(),
+                    &environment,
+                    &selector,
+                    &entry,
+                    item_name.as_deref(),
+                    &account,
+                )
+                .await
+                {
+                    continue;
+                }
                 let private_key_enc =
                     private_key.as_ref().ok_or_else(|| {
                         anyhow::anyhow!("Matching entry has no private key")
@@ -3006,18 +3141,6 @@ pub async fn find_ssh_private_key(
                     &account,
                 )
                 .await?;
-                let item_name = decrypt_cipher(
-                    state.clone(),
-                    &environment,
-                    &entry.name,
-                    entry.key.as_deref(),
-                    entry.org_id.as_deref(),
-                    None,
-                    None,
-                    &account,
-                )
-                .await
-                .ok();
                 let key = ssh_agent_lib::ssh_key::PrivateKey::from_openssh(
                     private_key_plaintext,
                 )

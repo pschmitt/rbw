@@ -593,6 +593,46 @@ let
         default = { };
         description = "What happens to a running agent when rbw is upgraded.";
       };
+      sshAgent = mkOption {
+        type = types.submodule {
+          options = {
+            keys = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [
+                "github"
+                "work-*"
+              ];
+              description = ''
+                SSH key items the agent offers and signs with, by item name
+                (`*` and `?` wildcards, case-insensitive) or item id. Empty,
+                together with `folders` and `field`: every SSH key of the
+                primary account is served.
+              '';
+            };
+            folders = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "SSH/active" ];
+              description = ''
+                Serve the SSH keys in these folders (names, `*` and `?`
+                wildcards, case-insensitive).
+              '';
+            };
+            field = mkNullOrStr ''
+              Serve the SSH keys whose custom field of this name is explicitly
+              true (`true`, `yes`, `1` or `on`). Any other value, or a field
+              that fails to decrypt, leaves the key out.
+            '';
+          };
+        };
+        default = { };
+        description = ''
+          Which SSH keys rbw-agent's ssh agent serves. A key is served when
+          any of `keys`, `folders` or `field` selects it; with none of them
+          set, every key is served.
+        '';
+      };
       unlockNoEcho = mkOption {
         type = types.bool;
         default = false;
