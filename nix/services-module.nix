@@ -687,6 +687,10 @@ in
               # A mirror that rewrites every entry (the first run, or after the
               # state is lost) takes a while; never let it run into the next one.
               TimeoutStartSec = "2h";
+              # The mirror builds an HTTP client (with its own worker threads)
+              # per entry, so a large vault blows through the common limit
+              # ("OS can't spawn worker thread", EAGAIN). Hosts can override it.
+              TasksMax = lib.mkDefault 4096;
             };
           };
         };
