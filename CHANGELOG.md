@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.52.0] - 2026-12-09
+
 ### Added
 
 * SSH agent: the new `sshAgent` config section picks which SSH keys this
