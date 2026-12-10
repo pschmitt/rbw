@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.53.0] - 2026-12-10
+
 ### Added
 
 * `rbw passkey create ENTRY --origin ORIGIN` (the page's
