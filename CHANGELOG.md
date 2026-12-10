@@ -8,6 +8,8 @@
   live ones, in an "Archived and trash" section that starts collapsed
   (from Home too, which used to leave them out; All items used to mix
   them in). The 200-item limit now drops them before any live match.
+* Update the ecdsa Rust dependency (0.17.0 was yanked) and the pinned
+  dtolnay/rust-toolchain action.
 
 ## [2.52.0] - 2026-12-09
 
