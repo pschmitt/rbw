@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.53.1] - 2026-12-11
+
 ### Added
 
 * `upgrade.lockOnChange` (off by default; Home Manager
