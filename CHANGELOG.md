@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.52.1] - 2026-12-10
+
 ### Changed
 
 * Browser extension: a search lists archived and trashed matches below the
