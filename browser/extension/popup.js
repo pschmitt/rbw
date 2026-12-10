@@ -671,7 +671,10 @@ async function refresh(knownStatus = null, skipList = false) {
 }
 async function search(retry = false) {
   const current = ++epoch;
-  const filters = { query: $("query").value, kind: $("kind").value, folder: $("folder").value, collection: $("collection").value, view: $("view").value === "vault" ? "all" : $("view").value };
+  // A search from Home or All items also finds archived and trashed items;
+  // renderSearch shows them in a collapsed section below the live hits.
+  const view = $("view").value === "vault" || ($("view").value === "home" && $("query").value.trim()) ? "all" : $("view").value;
+  const filters = { query: $("query").value, kind: $("kind").value, folder: $("folder").value, collection: $("collection").value, view };
   const snapshot = await request("search", { ...filters, snapshot: true });
   if (current !== epoch) return;
   if (snapshot) renderSearch(snapshot);
@@ -683,6 +686,8 @@ async function search(retry = false) {
   if (!validFilters() && !retry) { syncChips(); return search(true); }
   syncChips();
 }
+// Whether the archived and trash section of the search is open (it starts closed).
+let inactiveOpen = false;
 function renderSearch(result) {
   clearItemSelection();
   syncChips();
@@ -692,8 +697,13 @@ function renderSearch(result) {
     ["suggestions", t("autofillSuggestions"), t("autofillSuggestions")], ["card", t("cards"), t("favoriteCards")], ["login", t("logins"), t("favoriteLogins")],
     ["secure_note", t("secureNotes"), t("favoriteSecureNotes")], ["identity", t("identities"), t("favoriteIdentities")], ["ssh_key", t("sshKeys"), t("favoriteSshKeys")],
   ];
+  // Outside the Archive and Trash views, archived and trashed hits go below
+  // the live ones, in a section that starts collapsed.
+  const separate = !["archive", "trash"].includes($("view").value);
+  const inactive = separate ? result.items.filter(item => item.archived || item.deleted) : [];
+  const live = separate ? result.items.filter(item => !item.archived && !item.deleted) : result.items;
   const groups = new Map(sections.map(([key]) => [key, []]));
-  for (const item of result.items) (groups.get(item.matched ? "suggestions" : item.type) || groups.get("login")).push(item);
+  for (const item of live) (groups.get(item.matched ? "suggestions" : item.type) || groups.get("login")).push(item);
   faviconObserver.disconnect(); $("items").replaceChildren();
   for (const [key, title, favoriteTitle] of sections) {
     const items = groups.get(key); if (!items.length) continue;
@@ -701,7 +711,7 @@ function renderSearch(result) {
     $("items").append(element("h3", `${heading} · ${items.length}`));
     for (const item of items) $("items").append(itemRow(item));
   }
-  if (!result.items.length) {
+  if (!live.length) {
     const empty = element("div", null, "empty");
     // Favorites + suggestions is empty for an account without favorites: offer the rest.
     if ($("view").value === "home" && !$("query").value) {
@@ -711,7 +721,15 @@ function renderSearch(result) {
     } else empty.append(element("p", t("noItems")));
     $("items").append(empty);
   }
-  $("count").textContent = result.total > result.limit ? t("itemsOfTotal", result.limit, result.total) : tn("itemCount", result.total);
+  if (inactive.length) {
+    const section = element("details", null, "collapsible-section inactive-section");
+    section.open = inactiveOpen; section.ontoggle = () => { inactiveOpen = section.open; };
+    const summary = element("summary"); summary.append(element("h3", `${t("archivedAndTrash")} · ${inactive.length}`), icon("chevron-down"));
+    section.append(summary, ...inactive.map(item => itemRow(item)));
+    $("items").append(section);
+  }
+  const total = result.total - inactive.length;
+  $("count").textContent = result.total > result.limit ? t("itemsOfTotal", result.limit, result.total) : tn("itemCount", total);
 
 }
 const faviconObserver = new IntersectionObserver(entries => {
@@ -1925,7 +1943,8 @@ $("filter-toggle").onclick = () => { showFilters($("filters").hidden || !$("filt
 // the search field or the list), Enter opens the highlighted item and
 // Shift+Enter fills it where filling is offered.
 let activeRow = -1;
-const itemRows = () => [...$("items").querySelectorAll("article")];
+// Rows in a collapsed section are skipped.
+const itemRows = () => [...$("items").querySelectorAll("article")].filter(row => !row.closest("details:not([open])"));
 function highlightRow(index, focus) {
   const rows = itemRows(); activeRow = index >= 0 && rows.length ? Math.min(index, rows.length - 1) : -1;
   rows.forEach((row, i) => row.classList.toggle("is-active", i === activeRow));

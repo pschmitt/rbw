@@ -284,6 +284,9 @@
   "archived": {
     "message": "Archiviert."
   },
+  "archivedAndTrash": {
+    "message": "Archiv und Papierkorb"
+  },
   "archivedStatus": {
     "message": "Archiviert"
   },

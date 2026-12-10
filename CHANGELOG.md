@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+* Browser extension: a search lists archived and trashed matches below the
+  live ones, in an "Archived and trash" section that starts collapsed
+  (from Home too, which used to leave them out; All items used to mix
+  them in). The 200-item limit now drops them before any live match.
+
 ## [2.52.0] - 2026-12-09
 
 ### Added

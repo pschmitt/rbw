@@ -743,13 +743,15 @@ select.save-account { max-width:110px; font-size:11px; }
 .confirm-dialog-choice select { flex:1; min-width:0; }
 .uri-icon-placeholder { color:var(--muted); }
 .uri-icon-placeholder svg { width:16px; height:16px; }
-/* Password history: a section header like "URIs", collapsible, entries as cards. */
-details.history-section > summary { display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none; }
-details.history-section > summary::-webkit-details-marker { display:none; }
-details.history-section > summary h3 { margin:18px 0 8px; }
-details.history-section > summary svg { width:16px; height:16px; color:var(--muted); transition:transform .15s; }
-details.history-section[open] > summary svg { transform:rotate(180deg); }
-@media (prefers-reduced-motion:reduce) { details.history-section > summary svg { transition:none; } }
+/* Password history and the search's archived and trash hits: a section header
+   like "URIs", collapsible, entries as cards. */
+details.history-section > summary, details.collapsible-section > summary { display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none; }
+details.history-section > summary::-webkit-details-marker, details.collapsible-section > summary::-webkit-details-marker { display:none; }
+details.history-section > summary h3, details.collapsible-section > summary h3 { margin:18px 0 8px; }
+details.history-section > summary svg, details.collapsible-section > summary svg { width:16px; height:16px; color:var(--muted); transition:transform .15s; }
+details.history-section[open] > summary svg, details.collapsible-section[open] > summary svg { transform:rotate(180deg); }
+@media (prefers-reduced-motion:reduce) { details.history-section > summary svg, details.collapsible-section > summary svg { transition:none; } }
+details.inactive-section > article { opacity:.75; }
 .detail-meta { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }
 .meta-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:3px 8px; border:1px solid var(--line); border-radius:999px; background:var(--panel); font-size:12px; }
 .meta-chip svg { width:14px; height:14px; flex:none; color:var(--muted); }

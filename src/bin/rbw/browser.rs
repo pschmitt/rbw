@@ -1458,8 +1458,13 @@ fn dispatch(
                         let icon_origin = login_icon_origin(entry);
                         items.push(json!({"id": entry.id, "name": name, "nameRanges": name_ranges, "userRanges": user_ranges, "hits": hits, "iconOrigin": icon_origin, "username": subtitle, "matched": matched, "type": ty, "passkeys": passkeys, "favorite": entry.favorite, "folder": folder_name, "archived": entry.archived, "deleted": entry.deleted, "protected": entry.master_password_reprompt()}));
                     }
+                    // Archived and trashed hits come last (the popup shows
+                    // them in their own section), so the limit drops them
+                    // before live ones.
                     items.sort_by_key(|v| {
                         (
+                            v["archived"].as_bool().unwrap_or(false)
+                                || v["deleted"].as_bool().unwrap_or(false),
                             !v["matched"].as_bool().unwrap_or(false),
                             !v["favorite"].as_bool().unwrap_or(false),
                             v["name"]
