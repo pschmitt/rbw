@@ -342,6 +342,7 @@
                 retentionDays = 15;
               };
               upgrade.autoRestart = false;
+              upgrade.lockOnChange = false;
               sshAgent.keys = [ "github" ];
               pinentry = {
                 command = "pinentry-gtk2";
@@ -511,9 +512,19 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         {
+          # Everything `cargo build --all-features` and `cargo test` need (the
+          # GTK unlock UI, FIDO2, Python for the strict TLS test), plus the
+          # repo's lint tools.
           default = pkgs.mkShell {
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.gtk4
+              pkgs.openssl
+              pkgs.udev
+            ];
             packages = [
               pkgs.just
+              pkgs.python3
               pkgs.cargo
               pkgs.rustc
               pkgs.clippy

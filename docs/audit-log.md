@@ -61,8 +61,9 @@ while an account is locked (`last_lock` in `rbw status --json`).
 | `agent.timeout_lock` | `agent` | The idle timeout (`agent.lockTimeout`) locked every account. |
 | `agent.server_logout` | `agent` | The server sent a logout notification. |
 | `agent.key_rotation_lock` | `agent` | A key rotation (`rbw security rotate-key`, `change-password --rotate-key`) dropped the old key. |
+| `agent.binary_change_lock` | `agent` | `upgrade.lockOnChange` locked every account: `reason` is `own_binary` (a file of the agent's installation changed) or `client_binary` (an rbw client from another build, or from a changed file, connected). |
 | `socket.lock` | `local-agent-socket` | `rbw lock`; `reason` is `one_account` or `all_accounts`, `client` the program that asked. |
-| `agent.start` | `agent` | The agent started, with no keys; `version` is its rbw version. After a re-exec, `reason` is `reexec` (it took over the old agent's keys) or `reexec_locked` (it couldn't read them and started locked). |
+| `agent.start` | `agent` | The agent started, with no keys; `version` is its rbw version. After a re-exec, `reason` is `reexec` (it took over the old agent's keys) or `reexec_locked` (it couldn't read them, or `upgrade.lockOnChange` is set, and it started locked). |
 | `agent.reexec` | `agent` | `rbw agent restart` (or `upgrade.autoRestart`) replaced the agent in place, keeping its keys; `version` is the old agent's, `client` the program that asked; `failure` when the exec failed and the old agent kept running. |
 | `agent.stop` | `agent` or `local-agent-socket` | The agent stopped; `reason` says why, `version` is its rbw version, `client` the program that asked. |
 

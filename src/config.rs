@@ -365,6 +365,12 @@ pub struct UpgradeConfig {
     /// restarted (or, from an older minor, until it is replaced locked).
     #[serde(default)]
     pub auto_restart: bool,
+    /// Paranoia: lock every account when rbw's binaries change under a
+    /// running agent (an upgrade, or someone replacing them), or a client
+    /// from another rbw build talks to it. A re-exec (`autoRestart`,
+    /// `rbw agent restart`) then never keeps the keys either. Off by default.
+    #[serde(default)]
+    pub lock_on_change: bool,
 }
 
 impl UpgradeConfig {

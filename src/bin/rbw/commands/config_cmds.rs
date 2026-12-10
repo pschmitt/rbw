@@ -50,6 +50,9 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
         "upgrade.autoRestart" => {
             Some(config.upgrade.auto_restart.to_string())
         }
+        "upgrade.lockOnChange" => {
+            Some(config.upgrade.lock_on_change.to_string())
+        }
         "unlockUi" => Some(config.unlock_ui.as_str().to_string()),
         "pinentry.command" => Some(config.pinentry.command),
         "pinentry.timeout" => Some(config.pinentry.timeout.to_string()),
@@ -255,6 +258,11 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
             config.upgrade.auto_restart = value
                 .parse()
                 .context("upgrade.autoRestart must be true or false")?;
+        }
+        "upgrade.lockOnChange" => {
+            config.upgrade.lock_on_change = value
+                .parse()
+                .context("upgrade.lockOnChange must be true or false")?;
         }
         "unlockUi" => {
             config.unlock_ui = match value {
@@ -462,6 +470,7 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
         }
         "passkeyCounter" => config.passkey_counter = false,
         "upgrade.autoRestart" => config.upgrade.auto_restart = false,
+        "upgrade.lockOnChange" => config.upgrade.lock_on_change = false,
         "unlockUi" => config.unlock_ui = rbw::config::UnlockUi::Auto,
         "pinentry.command" => {
             config.pinentry.command = rbw::config::default_pinentry();

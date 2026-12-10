@@ -16,7 +16,15 @@ The main sections are:
   new `rbw-agent`, keeping every account unlocked, on the first `rbw` command
   after an upgrade (`rbw agent restart --if-outdated`; the Home Manager module
   also runs that on activation). Off by default: an older agent keeps running
-  until `rbw agent restart`.
+  until `rbw agent restart`. `lockOnChange` (paranoia, off by default) locks
+  every account instead when rbw's binaries change under a running agent: one
+  of the `rbw*` files next to the agent's binary changes or disappears, or an
+  rbw client from another build (another directory, such as a new Nix store
+  path after an upgrade) or from a changed file talks to it. The new state is
+  then trusted, so each change locks once. A re-exec (`autoRestart`,
+  `rbw agent restart`) then never keeps the keys either. Every rbw program
+  that talks to the agent must come from the agent's installation, or each
+  other build locks it once. Linux only.
 * `audit`: local security event logging, enabled by default; `retentionDays`
   keeps 15 calendar days by default (valid range: 1–3650). See
   [Audit log](audit-log.md) for event coverage and privacy details.

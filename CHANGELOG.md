@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+* `upgrade.lockOnChange` (off by default; Home Manager
+  `settings.upgrade.lockOnChange`): paranoia mode. The agent locks every
+  account when rbw's binaries change under it (a file next to its own binary
+  changes or disappears) or an rbw client from another build, or from a changed
+  file, talks to it, as after an upgrade or a replaced binary. Each change
+  locks once; a re-exec (`autoRestart`, `rbw agent restart`) then never keeps
+  the keys. Audit event `agent.binary_change_lock`. Linux only. See
+  `docs/configuration.md`.
+
+### Changed
+
+* `nix develop` now builds and tests with `--all-features` (GTK 4, OpenSSL,
+  udev, pkg-config, and Python for the strict TLS test).
+
 ## [2.53.0] - 2026-12-10
 
 ### Added

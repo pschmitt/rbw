@@ -588,6 +588,17 @@ let
                 when Home Manager activates a new rbw.
               '';
             };
+            lockOnChange = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Paranoia: lock every account when rbw's binaries change under
+                a running rbw-agent (an upgrade, or someone replacing them),
+                or a client from another rbw build talks to it. A re-exec
+                (`autoRestart`, `rbw agent restart`) then never keeps the
+                keys either: unlock once after every upgrade.
+              '';
+            };
           };
         };
         default = { };

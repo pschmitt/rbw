@@ -45,6 +45,20 @@ fn peer_program(sock: &mut crate::sock::Sock) -> Option<String> {
     }
 }
 
+/// The binary on the other end of the agent socket (Linux only).
+fn peer_exe(sock: &mut crate::sock::Sock) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let pid = sock.inner().peer_cred().ok()?.pid()?;
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = sock;
+        None
+    }
+}
+
 fn program_label(exe: &std::path::Path) -> String {
     let exe = exe.to_string_lossy();
     // A replaced binary reads as "/path/rbw (deleted)".
@@ -334,6 +348,8 @@ async fn handle_request(
         }
     };
     let (action, environment, account_name) = req.into_parts();
+    // upgrade.lockOnChange: a client from another rbw build locks first.
+    crate::paranoia::check_client(peer_exe(sock).as_deref(), &state).await;
     let audit_operation = socket_audit_operation(&action);
     let audit_reason =
         matches!(action, rbw::protocol::Action::Lock).then(|| {

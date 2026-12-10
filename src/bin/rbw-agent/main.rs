@@ -7,6 +7,7 @@ mod clipboard;
 mod daemon;
 mod debugger;
 mod notifications;
+mod paranoia;
 mod reexec;
 mod sock;
 mod ssh_agent;
@@ -46,6 +47,16 @@ async fn tokio_main(
     }
 
     let config = rbw::config::Config::load()?;
+    // upgrade.lockOnChange: a new binary never takes over the old one's keys.
+    let handover = handover.filter(|handover| {
+        let keep = crate::paranoia::keep_handover(&config);
+        if !keep && !handover.accounts.is_empty() {
+            log::info!(
+                "not taking over the old agent's keys (upgrade.lockOnChange)"
+            );
+        }
+        keep
+    });
     let mut start = rbw::audit::Event::new("agent", "agent.start", "success")
         .with_version(env!("CARGO_PKG_VERSION"));
     if reexec {
@@ -112,6 +123,7 @@ async fn tokio_main(
     let ssh_agent = crate::ssh_agent::SshAgent::new(state.clone());
 
     tokio::spawn(crate::api::supervise(state.clone()));
+    crate::paranoia::watch(state.clone());
 
     tokio::try_join!(agent.run(listener), ssh_agent.run())?;
 

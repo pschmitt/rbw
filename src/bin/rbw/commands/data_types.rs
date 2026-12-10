@@ -396,6 +396,7 @@ pub const CONFIG_KEYS: &[&str] = &[
     "unlockHideFingerprintNotice",
     "passkeyCounter",
     "upgrade.autoRestart",
+    "upgrade.lockOnChange",
     "pinentry.command",
     "pinentry.timeout",
     "termux.keyAlias",
