@@ -892,7 +892,7 @@ pub fn create(
         .read_to_string(&mut text)
         .context("could not read the creation options from stdin")?;
     anyhow::ensure!(
-        text.len() as u64 <= MAX_CREATION_OPTIONS,
+        u64::try_from(text.len()).is_ok_and(|n| n <= MAX_CREATION_OPTIONS),
         "the creation options are too large"
     );
     let options: Value = serde_json::from_str(&text)
