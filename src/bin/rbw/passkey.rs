@@ -903,9 +903,8 @@ pub fn create(
     // Fail on a bad request before looking at the vault.
     let rp = crate::browser::passkeys::relying_party(origin, &options, true)?;
     if new {
-        let response = crate::browser::passkeys::register_new_for_cli(
-            origin, &options,
-        )?;
+        let response =
+            crate::browser::passkeys::register_new_for_cli(origin, &options)?;
         println!("{response}");
         return Ok(());
     }
