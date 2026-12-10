@@ -10,7 +10,11 @@
   that answer `navigator.credentials.create()` themselves (browser-daemon).
   Same credential record and checks as the browser extension's registration;
   an entry that already holds a passkey for the site is refused unless
-  `--replace`. See `docs/passkeys.md`.
+  `--replace`. `--new` saves it to a new login instead. See `docs/passkeys.md`.
+* browser-daemon live-view bundle: the passkey prompt also handles a page's
+  registration ("Create a passkey"): pick the login that receives it (the
+  site's logins or a vault search), save it to a new login, or replace an
+  existing passkey after a second click.
 
 ## [2.52.1] - 2026-12-10
 

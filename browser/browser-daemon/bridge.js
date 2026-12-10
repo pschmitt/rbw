@@ -65,7 +65,9 @@ const bd = (() => {
     toast: (text, ms) => post("toast", { text, ms }),
     // use: sign in with the vault (entry: the account picked, or null to let
     // rbw pick or unlock first); device: let the browser ask its own way.
-    answerPasskey: (id, use, entry = null, device = false) => post("passkey.answer", { id, use, entry, device }),
+    // A registration also says whether to replace the entry's passkey for the site
+    // (replace) or save it to a new login (newEntry).
+    answerPasskey: (id, use, entry = null, device = false, extra = {}) => post("passkey.answer", { id, use, entry, device, ...extra }),
   };
 })();
 

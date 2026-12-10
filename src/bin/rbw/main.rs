@@ -2676,6 +2676,12 @@ enum Passkey {
         origin: String,
         #[arg(
             long,
+            conflicts_with = "replace",
+            help = "Create a new login for the site (its user name and address) instead of using an entry"
+        )]
+        new: bool,
+        #[arg(
+            long,
             help = "Replace the entry's existing passkey for this site instead of refusing"
         )]
         replace: bool,
@@ -4917,7 +4923,7 @@ fn redact_guard(opt: &Opt) -> anyhow::Result<()> {
 fn route_to_entry_account(opt: &Opt) -> anyhow::Result<()> {
     let route = |find_args: &FindArgs| {
         // --fzf prompts while resolving; don't ask twice.
-        if find_args.fzf {
+        if find_args.fzf || find_args.needles.is_empty() {
             return Ok(());
         }
         commands::route_to_owning_account(
@@ -5557,8 +5563,9 @@ fn main() {
             Passkey::Create {
                 find_args,
                 origin,
+                new,
                 replace,
-            } => passkey::create(&find_args, &origin, replace),
+            } => passkey::create(&find_args, &origin, new, replace),
             Passkey::Counter {
                 find_args,
                 rp_id,

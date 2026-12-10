@@ -870,20 +870,23 @@ const MAX_CREATION_OPTIONS: u64 = 256 * 1024;
 /// JSON on stdin (binary fields base64url). The entry is named explicitly,
 /// never picked: the new credential is stored in it (a Bitwarden FIDO2
 /// credential, so every client and `passkey assert` can use it), and the vault
-/// is synchronized before the response is printed. An entry that already holds
+/// is synchronized before the response is printed. With `new`, no entry is
+/// named: a new login (the site, the request's user name and the origin as its
+/// address) receives the passkey. An entry that already holds
 /// a passkey for the site is refused unless `replace`. `origin` must be the
 /// page's real origin as the browser reports it, never one taken from page
 /// script. The private key never leaves rbw.
 pub fn create(
     args: &FindArgs,
     origin: &str,
+    new: bool,
     replace: bool,
 ) -> anyhow::Result<()> {
     use std::io::Read as _;
     log::set_max_level(log::LevelFilter::Off);
     anyhow::ensure!(
-        !args.needles.is_empty() && !args.fzf,
-        "name the entry that receives the passkey"
+        new != (!args.needles.is_empty() && !args.fzf),
+        "name the entry that receives the passkey, or --new for a new login (not both)"
     );
     commands::unlocked().context("the vault is locked")?;
     let mut text = String::new();
@@ -899,6 +902,13 @@ pub fn create(
         .map_err(|_| anyhow::anyhow!("the creation options are not JSON"))?;
     // Fail on a bad request before looking at the vault.
     let rp = crate::browser::passkeys::relying_party(origin, &options, true)?;
+    if new {
+        let response = crate::browser::passkeys::register_new_for_cli(
+            origin, &options,
+        )?;
+        println!("{response}");
+        return Ok(());
+    }
     actions::sync()?;
     let db = commands::load_db()?;
     let (entry, decrypted) = commands::find_entry(

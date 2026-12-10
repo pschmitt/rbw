@@ -440,6 +440,25 @@ pub fn register_for_cli(
     )
 }
 
+/// `rbw passkey create --new`: the registration into a new login (see
+/// `register_for_cli`).
+pub fn register_new_for_cli(
+    origin: &str,
+    options: &Value,
+) -> anyhow::Result<Value> {
+    register_with(
+        &mut LiveVault {
+            verified: true,
+            ..LiveVault::default()
+        },
+        None,
+        origin,
+        options,
+        None,
+        None,
+    )
+}
+
 pub fn register(
     item: Option<&str>,
     replace_credential: Option<&str>,

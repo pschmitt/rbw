@@ -45,7 +45,8 @@ registration response as JSON (`id`, `rawId`, `response.clientDataJSON`,
 `attestationObject`, `authenticatorData`, `publicKey`; attestation `none`). The
 private key is never printed. The entry must be named: rbw never picks one. An
 entry that already holds a passkey for the site is refused; `--replace`
-swaps it. Pass the page's origin as the browser reports it, never one from
+swaps it. `--new` (instead of an entry) saves it to a new login: the site's name,
+the request's user name and the origin as its address, no password. Pass the page's origin as the browser reports it, never one from
 page script: rbw refuses an origin outside the relying party. The unlocked
 vault counts as user verification. The site must accept ES256 and a platform
 authenticator.
