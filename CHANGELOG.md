@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+* `rbw passkey create ENTRY --origin ORIGIN` (the page's
+  `PublicKeyCredentialCreationOptions` as JSON on stdin) registers a passkey
+  in the named login and prints the WebAuthn registration response, for callers
+  that answer `navigator.credentials.create()` themselves (browser-daemon).
+  Same credential record and checks as the browser extension's registration;
+  an entry that already holds a passkey for the site is refused unless
+  `--replace`. See `docs/passkeys.md`.
+
 ## [2.52.1] - 2026-12-10
 
 ### Changed

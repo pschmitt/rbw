@@ -521,6 +521,7 @@ const NOTABLE_OPERATIONS: &[&str] = &[
     "run",
     "passkey",
     "passkey assert",
+    "passkey create",
     "passkey inject",
     "attachment get",
     "attachment download",

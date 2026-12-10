@@ -328,6 +328,9 @@ pub(super) trait Vault {
 struct LiveVault {
     db: Option<rbw::db::Db>,
     entry: Option<rbw::db::Entry>,
+    /// The caller vouches for the user (`rbw passkey create`: the vault was
+    /// unlocked by a person), whatever `browser.passkeyAssumeVerified` says.
+    verified: bool,
 }
 
 impl Vault for LiveVault {
@@ -409,8 +412,32 @@ impl Vault for LiveVault {
     }
 
     fn assume_verified(&mut self) -> anyhow::Result<bool> {
-        Ok(rbw::config::Config::load()?.browser.passkey_assume_verified)
+        Ok(self.verified
+            || rbw::config::Config::load()?.browser.passkey_assume_verified)
     }
+}
+
+/// `rbw passkey create`: the same registration as the browser extension's,
+/// for a caller that answers `navigator.credentials.create()` itself. An
+/// unlocked vault counts as user verification, as it does for `passkey
+/// assert`. `item` is the id of the login that receives the passkey.
+pub fn register_for_cli(
+    item: &str,
+    replace_credential: Option<&str>,
+    origin: &str,
+    options: &Value,
+) -> anyhow::Result<Value> {
+    register_with(
+        &mut LiveVault {
+            verified: true,
+            ..LiveVault::default()
+        },
+        Some(item),
+        origin,
+        options,
+        None,
+        replace_credential,
+    )
 }
 
 pub fn register(
@@ -765,6 +792,120 @@ mod tests {
             FailureContext::default(),
         );
         (failure.message, failure.detail)
+    }
+
+    #[test]
+    fn created_passkey_has_valid_attestation_and_bitwarden_storage() {
+        use p256::ecdsa::signature::Verifier as _;
+        use p256::pkcs8::{DecodePrivateKey as _, DecodePublicKey as _};
+        let mut vault = Fake {
+            persisted: true,
+            existing: Some(Ok(login(None))),
+            assume_verified: true,
+            ..Fake::default()
+        };
+        let response = register_with(
+            &mut vault,
+            Some("item-id"),
+            ORIGIN,
+            &stricknani(),
+            None,
+        )
+        .unwrap();
+        let field = |name: &str| {
+            B64.decode(response["response"][name].as_str().unwrap())
+                .unwrap()
+        };
+        let raw_id = B64.decode(response["rawId"].as_str().unwrap()).unwrap();
+        assert_eq!(response["id"], response["rawId"]);
+        assert_eq!(raw_id.len(), 16);
+        // authenticatorData: rpIdHash, UP|UV|BE|BS|AT, counter, AAGUID,
+        // credential ID, COSE key.
+        let auth = field("authenticatorData");
+        assert_eq!(
+            &auth[..32],
+            sha2::Sha256::digest(b"wolle.anika.blue").as_slice()
+        );
+        assert_eq!(auth[32], 0x5d);
+        assert_eq!(&auth[33..37], &0u32.to_be_bytes());
+        assert_eq!(&auth[37..53], &rbw::config::BITWARDEN_AAGUID);
+        assert_eq!(&auth[53..55], &16u16.to_be_bytes());
+        assert_eq!(&auth[55..71], raw_id.as_slice());
+        let cose: Cbor = serde_cbor::from_slice(&auth[71..]).unwrap();
+        let Cbor::Map(cose) = cose else {
+            panic!("COSE key is not a map")
+        };
+        assert_eq!(cose[&Cbor::Integer(1)], Cbor::Integer(2));
+        assert_eq!(cose[&Cbor::Integer(3)], Cbor::Integer(-7));
+        assert_eq!(cose[&Cbor::Integer(-1)], Cbor::Integer(1));
+        // The attestation object is `none` and repeats the authData.
+        let Cbor::Map(attestation) =
+            serde_cbor::from_slice(&field("attestationObject")).unwrap()
+        else {
+            panic!("attestation is not a map")
+        };
+        assert_eq!(
+            attestation[&Cbor::Text("fmt".into())],
+            Cbor::Text("none".into())
+        );
+        assert_eq!(
+            attestation[&Cbor::Text("authData".into())],
+            Cbor::Bytes(auth)
+        );
+        let client: Value =
+            serde_json::from_slice(&field("clientDataJSON")).unwrap();
+        assert_eq!(client["type"], "webauthn.create");
+        assert_eq!(client["origin"], ORIGIN);
+        assert_eq!(client["challenge"], B64.encode([9u8; 32]));
+        // The stored credential is the Bitwarden FIDO2 format and its key
+        // matches the public key the site received.
+        let (item, saved) = &vault.saved[0];
+        assert_eq!(item.as_deref(), Some("item-id"));
+        let stored = &saved["data"]["fido2_credentials"][0];
+        assert_eq!(stored["key_type"], "public-key");
+        assert_eq!(stored["key_algorithm"], "ECDSA");
+        assert_eq!(stored["key_curve"], "P-256");
+        assert_eq!(stored["counter"], "0");
+        assert_eq!(stored["discoverable"], "true");
+        assert_eq!(stored["rp_id"], "wolle.anika.blue");
+        assert_eq!(stored["user_name"], "anika");
+        assert_eq!(stored["user_handle"], B64.encode([7u8; 16]));
+        assert_eq!(
+            stored["credential_id"],
+            uuid::Uuid::from_slice(&raw_id).unwrap().to_string()
+        );
+        let key = p256::ecdsa::SigningKey::from_pkcs8_der(
+            &rbw::base64::decode(stored["key_value"].as_str().unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        let public = p256::ecdsa::VerifyingKey::from_public_key_der(&field(
+            "publicKey",
+        ))
+        .unwrap();
+        assert_eq!(&public, key.verifying_key());
+        // ... and `passkey assert` can sign with it.
+        let (client, auth, signature) =
+            rbw::passkey::sign_assertion_with_verification(
+                &key,
+                "wolle.anika.blue",
+                ORIGIN,
+                "Y2hhbGxlbmdl",
+                0,
+                true,
+            )
+            .unwrap();
+        let mut signed = auth;
+        signed.extend_from_slice(&sha2::Sha256::digest(&client));
+        public
+            .verify(
+                &signed,
+                &p256::ecdsa::Signature::from_der(&signature).unwrap(),
+            )
+            .unwrap();
+        // The response never carries the private key.
+        let printed = response.to_string();
+        assert!(!printed.contains(stored["key_value"].as_str().unwrap()));
     }
 
     #[test]

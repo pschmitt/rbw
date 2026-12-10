@@ -2663,6 +2663,23 @@ enum Passkey {
         )]
         allow: Vec<String>,
     },
+    #[command(
+        about = "Create a passkey for a page's registration request (JSON on stdin) in a vault login (JSON response); for callers answering navigator.credentials.create() themselves"
+    )]
+    Create {
+        #[command(flatten)]
+        find_args: FindArgs,
+        #[arg(
+            long,
+            help = "The page's origin as the browser reports it (never from page script)"
+        )]
+        origin: String,
+        #[arg(
+            long,
+            help = "Replace the entry's existing passkey for this site instead of refusing"
+        )]
+        replace: bool,
+    },
     #[command(about = "Read or advance a passkey counter in the vault")]
     Counter {
         #[command(flatten)]
@@ -2712,6 +2729,7 @@ impl Passkey {
         match self {
             Self::Find { .. } => "find",
             Self::Assert { .. } => "assert",
+            Self::Create { .. } => "create",
             Self::Counter { .. } => "counter",
             Self::Inject { .. } => "inject",
         }
@@ -4914,6 +4932,9 @@ fn route_to_entry_account(opt: &Opt) -> anyhow::Result<()> {
     };
     match opt {
         Opt::Edit { find_args, .. }
+        | Opt::Passkey {
+            passkey: Passkey::Create { find_args, .. },
+        }
         | Opt::Remove { find_args, .. }
         | Opt::History { find_args, .. }
         | Opt::Follows {
@@ -5533,6 +5554,11 @@ fn main() {
                 &challenge,
                 &allow,
             ),
+            Passkey::Create {
+                find_args,
+                origin,
+                replace,
+            } => passkey::create(&find_args, &origin, replace),
             Passkey::Counter {
                 find_args,
                 rp_id,

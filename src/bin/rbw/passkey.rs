@@ -835,6 +835,103 @@ fn assertion_value(
     }))
 }
 
+/// The credential ID (base64url) of the one passkey `entry` holds for `rp`,
+/// for `--replace`.
+fn existing_credential_id(
+    credentials: &[commands::DecryptedFido2Credential],
+    rp: &str,
+) -> anyhow::Result<String> {
+    use base64::Engine as _;
+    let mut matches = credentials
+        .iter()
+        .filter(|c| c.rp_id.as_deref() == Some(rp));
+    let credential = matches.next().with_context(|| {
+        format!("the entry has no passkey for {rp} to replace")
+    })?;
+    anyhow::ensure!(
+        matches.next().is_none(),
+        "the entry holds several passkeys for {rp}; remove the extra ones first"
+    );
+    let raw = rbw::passkey::credential_id_bytes(
+        credential
+            .credential_id
+            .as_deref()
+            .context("missing credential ID")?,
+    )?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw))
+}
+
+/// Largest registration request accepted on stdin.
+const MAX_CREATION_OPTIONS: u64 = 256 * 1024;
+
+/// Create a passkey for a page's `navigator.credentials.create()` request and
+/// print the registration response as JSON (base64url fields, public data
+/// only). The request is the page's `PublicKeyCredentialCreationOptions` as
+/// JSON on stdin (binary fields base64url). The entry is named explicitly,
+/// never picked: the new credential is stored in it (a Bitwarden FIDO2
+/// credential, so every client and `passkey assert` can use it), and the vault
+/// is synchronized before the response is printed. An entry that already holds
+/// a passkey for the site is refused unless `replace`. `origin` must be the
+/// page's real origin as the browser reports it, never one taken from page
+/// script. The private key never leaves rbw.
+pub fn create(
+    args: &FindArgs,
+    origin: &str,
+    replace: bool,
+) -> anyhow::Result<()> {
+    use std::io::Read as _;
+    log::set_max_level(log::LevelFilter::Off);
+    anyhow::ensure!(
+        !args.needles.is_empty() && !args.fzf,
+        "name the entry that receives the passkey"
+    );
+    commands::unlocked().context("the vault is locked")?;
+    let mut text = String::new();
+    std::io::stdin()
+        .take(MAX_CREATION_OPTIONS + 1)
+        .read_to_string(&mut text)
+        .context("could not read the creation options from stdin")?;
+    anyhow::ensure!(
+        text.len() as u64 <= MAX_CREATION_OPTIONS,
+        "the creation options are too large"
+    );
+    let options: Value = serde_json::from_str(&text)
+        .map_err(|_| anyhow::anyhow!("the creation options are not JSON"))?;
+    // Fail on a bad request before looking at the vault.
+    let rp = crate::browser::passkeys::relying_party(origin, &options, true)?;
+    actions::sync()?;
+    let db = commands::load_db()?;
+    let (entry, decrypted) = commands::find_entry(
+        &db,
+        args.needles.clone(),
+        args.user.as_deref(),
+        args.folder.as_deref(),
+        args.collection.as_deref(),
+        args.org.as_deref(),
+        args.ignorecase,
+        args.exact,
+    )?;
+    let replace_id = if replace {
+        let commands::DecryptedData::Login {
+            fido2_credentials, ..
+        } = &decrypted.data
+        else {
+            anyhow::bail!("passkeys require a login item");
+        };
+        Some(existing_credential_id(fido2_credentials, &rp)?)
+    } else {
+        None
+    };
+    let response = crate::browser::passkeys::register_for_cli(
+        &entry.id,
+        replace_id.as_deref(),
+        origin,
+        &options,
+    )?;
+    println!("{response}");
+    Ok(())
+}
+
 pub fn inject(
     args: &FindArgs,
     rp_id: Option<&str>,
@@ -1157,6 +1254,35 @@ mod tests {
 #[cfg(test)]
 mod assertion_tests {
     use super::*;
+
+    #[test]
+    fn replacement_targets_the_one_passkey_of_the_site() {
+        let credential =
+            |rp: &str, id: &str| commands::DecryptedFido2Credential {
+                rp_id: Some(rp.into()),
+                credential_id: Some(id.into()),
+                ..Default::default()
+            };
+        // A UUID credential ID, as rbw and Bitwarden clients write them.
+        let one =
+            credential("example.com", "00010203-0405-0607-0809-0a0b0c0d0e0f");
+        let other = credential("other.test", "b64.AQID");
+        assert_eq!(
+            existing_credential_id(
+                &[other.clone(), one.clone()],
+                "example.com"
+            )
+            .unwrap(),
+            "AAECAwQFBgcICQoLDA0ODw"
+        );
+        assert!(existing_credential_id(
+            std::slice::from_ref(&other),
+            "example.com"
+        )
+        .is_err());
+        assert!(existing_credential_id(&[one.clone(), one], "example.com")
+            .is_err());
+    }
 
     #[test]
     fn origin_must_belong_to_the_relying_party() {

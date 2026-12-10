@@ -33,6 +33,23 @@ enabling a counter on a credential previously stored with counter zero;
 rbw prints a warning when injection or `counter --set` enables tracking.
 Clients still holding zero can skip syncing before using the credential.
 
+`rbw passkey create ENTRY --origin https://example.com < options.json` registers
+a new passkey for a page that called `navigator.credentials.create()`, for a
+caller that answers the request itself (browser-daemon's `browser_passkey`
+does). `options.json` is the page's `PublicKeyCredentialCreationOptions` with
+binary fields as base64url. rbw generates an ES256 key, stores it in the named
+login as a Bitwarden FIDO2 credential (counter 0, discoverable, Bitwarden's
+AAGUID: the same record the browser extension writes, so every Bitwarden client
+and `passkey assert` can use it), synchronizes the vault, and prints the
+registration response as JSON (`id`, `rawId`, `response.clientDataJSON`,
+`attestationObject`, `authenticatorData`, `publicKey`; attestation `none`). The
+private key is never printed. The entry must be named: rbw never picks one. An
+entry that already holds a passkey for the site is refused; `--replace`
+swaps it. Pass the page's origin as the browser reports it, never one from
+page script: rbw refuses an origin outside the relying party. The unlocked
+vault counts as user verification. The site must accept ES256 and a platform
+authenticator.
+
 ## Signature counter and authenticator ID
 
 `passkeyCounter` (top level of the configuration, default `false`) decides

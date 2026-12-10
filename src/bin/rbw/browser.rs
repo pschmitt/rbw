@@ -8,7 +8,7 @@ use crate::{actions, commands};
 
 pub mod attachments;
 mod failure;
-mod passkeys;
+pub(crate) mod passkeys;
 use crate::sends;
 mod transfer;
 
