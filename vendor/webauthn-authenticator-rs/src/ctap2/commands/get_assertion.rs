@@ -39,7 +39,9 @@ pub struct GetAssertionResponse {
     pub credential: Option<PublicKeyCredentialDescriptor>,
     pub auth_data: Option<Vec<u8>>,
     pub signature: Option<Vec<u8>>,
-    // TODO: pub user: Option<User>,
+    /// The user handle (`user.id`, key 0x04). rbw: discoverable sign-in
+    /// needs it, the relying party identifies the account from it.
+    pub user_id: Option<Vec<u8>>,
     pub number_of_credentials: Option<u32>,
     pub user_selected: Option<bool>,
     pub large_blob_key: Option<Vec<u8>>,
@@ -174,6 +176,7 @@ impl From<GetAssertionResponse> for BTreeMap<u32, Value> {
             credential,
             auth_data,
             signature,
+            user_id,
             number_of_credentials,
             user_selected,
             large_blob_key,
@@ -205,6 +208,15 @@ impl From<GetAssertionResponse> for BTreeMap<u32, Value> {
         }
         if let Some(signature) = signature {
             keys.insert(0x03, Value::Bytes(signature));
+        }
+        if let Some(user_id) = user_id {
+            keys.insert(
+                0x04,
+                Value::Map(BTreeMap::from([(
+                    Value::Text("id".to_string()),
+                    Value::Bytes(user_id),
+                )])),
+            );
         }
         if let Some(number_of_credentials) = number_of_credentials {
             keys.insert(0x05, Value::Integer(number_of_credentials.into()));
@@ -254,7 +266,14 @@ impl TryFrom<BTreeMap<u32, Value>> for GetAssertionResponse {
             }),
             auth_data: raw.remove(&0x02).and_then(|v| value_to_vec_u8(v, "0x02")),
             signature: raw.remove(&0x03).and_then(|v| value_to_vec_u8(v, "0x03")),
-            // TODO: user: None, (0x04)
+            user_id: raw.remove(&0x04).and_then(|v| {
+                if let Value::Map(mut v) = v {
+                    v.remove(&Value::Text("id".to_string()))
+                        .and_then(|v| value_to_vec_u8(v, "0x04.id"))
+                } else {
+                    None
+                }
+            }),
             number_of_credentials: raw.remove(&0x05).and_then(|v| value_to_u32(&v, "0x05")),
             user_selected: raw.remove(&0x06).and_then(|v| value_to_bool(&v, "0x06")),
             large_blob_key: raw.remove(&0x07).and_then(|v| value_to_vec_u8(v, "0x07")),
@@ -267,5 +286,22 @@ crate::deserialize_cbor!(GetAssertionResponse);
 
 #[cfg(test)]
 mod tests {
-    // TODO
+    use super::*;
+
+    #[test]
+    fn response_carries_the_user_handle() {
+        let response = GetAssertionResponse {
+            credential: None,
+            auth_data: Some(vec![1]),
+            signature: Some(vec![2]),
+            user_id: Some(vec![3, 4]),
+            number_of_credentials: None,
+            user_selected: None,
+            large_blob_key: None,
+        };
+        let raw: BTreeMap<u32, Value> = response.into();
+        assert!(raw.contains_key(&0x04));
+        let parsed = GetAssertionResponse::try_from(raw).unwrap();
+        assert_eq!(parsed.user_id, Some(vec![3, 4]));
+    }
 }

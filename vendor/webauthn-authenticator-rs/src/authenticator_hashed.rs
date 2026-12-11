@@ -200,6 +200,7 @@ pub fn perform_auth_with_request(
         }),
         auth_data: Some(cred.response.authenticator_data),
         signature: Some(cred.response.signature),
+        user_id: cred.response.user_handle.map(Into::into),
         number_of_credentials: None,
         user_selected: None,
         large_blob_key: None,

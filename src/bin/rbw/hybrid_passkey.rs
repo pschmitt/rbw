@@ -64,7 +64,13 @@ impl Advertiser for Bluez {
     }
 }
 
-struct Vault(FindArgs);
+/// `handled`: the other device sent a sign-in request; `failed`: answering
+/// it did not work. The transport library reports either as success.
+struct Vault {
+    args: FindArgs,
+    handled: bool,
+    failed: bool,
+}
 
 impl AuthenticatorBackendHashedClientData for Vault {
     fn perform_register(
@@ -81,6 +87,19 @@ impl AuthenticatorBackendHashedClientData for Vault {
         hash: Vec<u8>,
         options: PublicKeyCredentialRequestOptions,
         _: u32,
+    ) -> Result<PublicKeyCredential, WebauthnCError> {
+        self.handled = true;
+        let result = self.assert(hash, &options);
+        self.failed = result.is_err();
+        result
+    }
+}
+
+impl Vault {
+    fn assert(
+        &self,
+        hash: Vec<u8>,
+        options: &PublicKeyCredentialRequestOptions,
     ) -> Result<PublicKeyCredential, WebauthnCError> {
         if !valid_relying_party(&options.rp_id) {
             return Err(WebauthnCError::InvalidAssertion);
@@ -101,7 +120,12 @@ impl AuthenticatorBackendHashedClientData for Vault {
             return Err(WebauthnCError::InvalidAssertion);
         }
         let value = tokio::task::block_in_place(|| {
-            passkey::hybrid_assert(&self.0, &options.rp_id, &hash, &allowed)
+            passkey::hybrid_assert(
+                &self.args,
+                &options.rp_id,
+                &hash,
+                &allowed,
+            )
         })
         .map_err(|error| {
             eprintln!("Passkey request failed: {error:#}");
@@ -191,7 +215,11 @@ pub fn run(find_args: FindArgs) -> anyhow::Result<()> {
             aaguid: Some(uuid::Uuid::nil()),
             ..Default::default()
         };
-        let mut vault = Vault(find_args);
+        let mut vault = Vault {
+            args: find_args,
+            handled: false,
+            failed: false,
+        };
         let result = tokio::time::timeout(
             Duration::from_secs(120),
             share_cable_authenticator(
@@ -205,7 +233,16 @@ pub fn run(find_args: FindArgs) -> anyhow::Result<()> {
         )
         .await
         .context("hybrid request timed out")?;
-        result.context("hybrid request failed")
+        result.context("hybrid request failed")?;
+        anyhow::ensure!(
+            vault.handled,
+            "the other device did not send a sign-in request"
+        );
+        anyhow::ensure!(
+            !vault.failed,
+            "the sign-in request could not be answered"
+        );
+        Ok(())
     })
 }
 
