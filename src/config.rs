@@ -1203,6 +1203,10 @@ pub struct Config {
     // counter keep advancing it either way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passkey_counter: bool,
+    // Camera `rbw passkey hybrid --camera` scans the QR code with when no
+    // device is given (a V4L2 device such as /dev/video0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid_camera: Option<String>,
     #[serde(default)]
     pub tui: TuiConfig,
     #[serde(default)]

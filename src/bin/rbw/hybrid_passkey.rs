@@ -155,6 +155,33 @@ pub fn verify_user(
     user: Option<&str>,
 ) -> anyhow::Result<()> {
     let config = rbw::config::Config::load()?;
+    let options = rbw::unlock_ui::Options {
+        mode: rbw::unlock_ui::resolve(config.unlock_ui)?,
+        no_echo: config.unlock_no_echo,
+        hide_fingerprint_notice: config.unlock_hide_fingerprint_notice,
+    };
+    if options.mode != rbw::config::UnlockUi::Pinentry {
+        // The same dialog as `rbw unlock`; it checks the password itself.
+        let title = format!(
+            "Approve passkey for {} ({})",
+            display_text(rp),
+            display_text(user.unwrap_or(name)),
+        );
+        let validate: rbw::unlock_ui::Validator =
+            std::sync::Arc::new(|password| {
+                let password = std::str::from_utf8(password.password())
+                    .context("password is not UTF-8")?;
+                actions::verify_master_password(password)
+            });
+        rbw::desktop::unlock_with_dialog(
+            None,
+            options,
+            &title,
+            config.pinentry.timeout,
+            validate,
+        )?;
+        return Ok(());
+    }
     let description = format!(
         "Approve passkey for {}\n{} ({})\nEnter your master password to verify.",
         display_text(rp), display_text(name), display_text(user.unwrap_or("no username"))
@@ -177,10 +204,36 @@ pub fn verify_user(
     actions::verify_master_password(&password)
 }
 
-pub fn run(find_args: FindArgs) -> anyhow::Result<()> {
-    // The upstream transport traces protocol frames and QR-derived state.
-    // Do not let RUST_LOG expose an active hybrid session.
-    log::set_max_level(log::LevelFilter::Off);
+/// Where the QR payload of the other device comes from.
+pub enum Source {
+    /// Standard input, or a hidden prompt when started from a terminal.
+    Prompt,
+    Image(std::path::PathBuf),
+    Camera(String),
+}
+
+/// The source the command line asks for. `camera`: `Some(None)` is the flag
+/// without a device, which means the `hybridCamera` setting.
+#[allow(clippy::option_option)]
+pub fn source(
+    qr_image: Option<std::path::PathBuf>,
+    camera: Option<Option<String>>,
+) -> anyhow::Result<Source> {
+    Ok(match (qr_image, camera) {
+        (Some(path), _) => Source::Image(path),
+        (None, Some(device)) => Source::Camera(match device {
+            Some(device) => device,
+            None => rbw::config::Config::load()?
+                .hybrid_camera
+                .unwrap_or_else(|| "/dev/video0".to_owned()),
+        }),
+        (None, None) => Source::Prompt,
+    })
+}
+
+const CAMERA_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn read_payload() -> anyhow::Result<zeroize::Zeroizing<String>> {
     let mut url = zeroize::Zeroizing::new(String::new());
     if std::io::stdin().is_terminal() {
         let config = rbw::config::Config::load()?;
@@ -200,9 +253,24 @@ pub fn run(find_args: FindArgs) -> anyhow::Result<()> {
     } else {
         std::io::stdin().take(4097).read_to_string(&mut url)?;
     }
+    Ok(url)
+}
+
+pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
+    // The upstream transport traces protocol frames and QR-derived state.
+    // Do not let RUST_LOG expose an active hybrid session.
+    log::set_max_level(log::LevelFilter::Off);
+    let url = match source {
+        Source::Image(path) => crate::hybrid_qr::from_image_file(&path)?,
+        Source::Camera(device) => {
+            eprintln!("Hold the QR code in front of {device}...");
+            crate::hybrid_qr::from_camera(&device, CAMERA_TIMEOUT)?
+        }
+        Source::Prompt => read_payload()?,
+    };
     anyhow::ensure!(
         url.len() <= 4096 && url.trim().starts_with("FIDO:/"),
-        "expected a FIDO URL on stdin"
+        "expected a FIDO URL"
     );
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {

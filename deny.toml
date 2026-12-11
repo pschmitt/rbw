@@ -82,6 +82,8 @@ skip = [
     # btleplug (macOS target of the hybrid library) uses the older objc2
     # generation than arboard.
     { name = "objc2", version = "0.5.3" },
+    # png (through image) still uses the previous miniz_oxide.
+    { name = "miniz_oxide", version = "0.8.9" },
     { name = "objc2-foundation", version = "0.2.2" },
     # zip 9 uses nix 0.31; rpassword/serialport still require nix 0.29.
     { name = "nix", version = "0.29.0" },
@@ -207,6 +209,7 @@ skip = [
 [licenses]
 version = 2
 allow = [
+    "0BSD",
     "MIT",
     "BSD-2-Clause",
     "BSD-3-Clause",

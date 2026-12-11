@@ -685,6 +685,12 @@ let
         '';
       };
 
+      hybridCamera = mkNullOrStr ''
+        The camera `rbw passkey hybrid --camera` scans the QR code of another
+        device with when no device is given (a V4L2 device such as
+        `/dev/video0`; without this setting, `/dev/video0`).
+      '';
+
       unlockUi = mkOption {
         type = types.enum [
           "auto"

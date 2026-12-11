@@ -91,7 +91,11 @@
             # WebAuthn/FIDO2 2FA login; links libudev on Linux.
             cargoExtraArgs = "--locked --features fido2";
             nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
-            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.udev ];
+            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.udev
+              # Bluetooth LE for the hybrid passkey transport (bluer).
+              pkgs.dbus
+            ];
           };
           depsToml = builtins.toFile "Cargo.toml" (
             builtins.replaceStrings
@@ -143,6 +147,10 @@
                   > "$out/share/fish/vendor_completions.d/rbw.fish"
                 "$out/bin/rbw" completions zsh \
                   > "$out/share/zsh/site-functions/_rbw"
+                # The hybrid passkey transport (rbw passkey hybrid) vendors an
+                # MPL-2.0 library.
+                install -Dm644 vendor/webauthn-authenticator-rs/LICENSE.md \
+                  "$out/share/licenses/rbw/webauthn-authenticator-rs-MPL-2.0.txt"
               '';
             }
           );
@@ -231,22 +239,6 @@
         }
         // (import ./nix/browser.nix { inherit pkgs rbw; })
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          # An explicit opt-in package for the experimental hybrid transport.
-          rbw-hybrid = craneLib.buildPackage (
-            craneArgs
-            // {
-              pname = "rbw-hybrid";
-              cargoExtraArgs = "--locked --features fido2,hybrid-passkey";
-              buildInputs = craneArgs.buildInputs ++ [ pkgs.dbus ];
-              doCheck = true;
-              nativeCheckInputs = [ pkgs.python3 ];
-              postInstall = rbw.postInstall + ''
-                install -Dm644 vendor/webauthn-authenticator-rs/LICENSE.md \
-                  "$out/share/licenses/rbw/webauthn-authenticator-rs-MPL-2.0.txt"
-              '';
-              meta.mainProgram = "rbw";
-            }
-          );
           rbw-gtk = craneLib.buildPackage (
             craneArgs
             // {

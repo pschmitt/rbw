@@ -47,6 +47,7 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
             Some(config.unlock_hide_fingerprint_notice.to_string())
         }
         "passkeyCounter" => Some(config.passkey_counter.to_string()),
+        "hybridCamera" => config.hybrid_camera,
         "upgrade.autoRestart" => {
             Some(config.upgrade.auto_restart.to_string())
         }
@@ -254,6 +255,7 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
                 .parse()
                 .context("passkeyCounter must be true or false")?;
         }
+        "hybridCamera" => config.hybrid_camera = Some(value.to_owned()),
         "upgrade.autoRestart" => {
             config.upgrade.auto_restart = value
                 .parse()
@@ -469,6 +471,7 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
             config.unlock_hide_fingerprint_notice = false;
         }
         "passkeyCounter" => config.passkey_counter = false,
+        "hybridCamera" => config.hybrid_camera = None,
         "upgrade.autoRestart" => config.upgrade.auto_restart = false,
         "upgrade.lockOnChange" => config.upgrade.lock_on_change = false,
         "unlockUi" => config.unlock_ui = rbw::config::UnlockUi::Auto,

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+* `rbw passkey hybrid` (Linux): sign in on another device with a vault passkey
+  through its "use a passkey on another device" QR code (CTAP hybrid transport
+  over Bluetooth LE). Give it the code as a picture (`--qr-image`), with a
+  camera (`--camera`, device from the new `hybridCamera` setting, also a Home
+  Manager option) or on standard input; the master password is asked in the
+  `rbw unlock` dialog.
+
 ## [2.53.1] - 2026-12-11
 
 ### Added

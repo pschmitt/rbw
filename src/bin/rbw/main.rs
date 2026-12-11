@@ -14,6 +14,8 @@ mod commands;
 mod export_info;
 #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
 mod hybrid_passkey;
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+mod hybrid_qr;
 mod import_bitwarden;
 mod mcp;
 mod osc52;
@@ -2637,11 +2639,27 @@ enum Opt {
 enum Passkey {
     #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
     #[command(
-        about = "Experimental: use a vault passkey on another nearby device (FIDO URL on stdin)"
+        about = "Experimental: use a vault passkey on another nearby device (QR payload on stdin, from a picture or from a camera)"
     )]
     Hybrid {
         #[command(flatten)]
         find_args: FindArgs,
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with = "camera",
+            help = "Read the QR code from a PNG or JPEG picture, such as a screenshot"
+        )]
+        qr_image: Option<std::path::PathBuf>,
+        #[arg(
+            long,
+            value_name = "DEVICE",
+            num_args = 0..=1,
+            help = "Scan the QR code with a camera (default: the hybridCamera setting, else /dev/video0)"
+        )]
+        // `--camera` alone and `--camera DEVICE` differ, hence the nesting.
+        #[allow(clippy::option_option)]
+        camera: Option<Option<String>>,
     },
     #[command(
         about = "Show which entry and passkey would be used (JSON, no secrets; fails when locked)"
@@ -5561,7 +5579,12 @@ fn main() {
         })(),
         Opt::Passkey { passkey } => match passkey {
             #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
-            Passkey::Hybrid { find_args } => hybrid_passkey::run(find_args),
+            Passkey::Hybrid {
+                find_args,
+                qr_image,
+                camera,
+            } => hybrid_passkey::source(qr_image, camera)
+                .and_then(|source| hybrid_passkey::run(find_args, source)),
             Passkey::Find { find_args, rp_id } => {
                 passkey::find(&find_args, rp_id.as_deref())
             }

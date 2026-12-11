@@ -1,26 +1,38 @@
 # Passkeys
 
-## Experimental cross-device sign-in
+## Cross-device sign-in (QR code)
 
-On Linux, the optional `hybrid-passkey` Cargo feature enables
-`rbw passkey hybrid [ENTRY]`. It is disabled in default builds. This is a lab
-feature: the upstream hybrid transport implementation is incomplete and has
-not had a cryptographic security review.
+On Linux, `rbw passkey hybrid [ENTRY]` answers a "use a passkey on another
+device" request, the QR code flow of phones and browsers (the CTAP hybrid
+transport), with a passkey from the vault. The transport library is vendored
+and upstream calls its hybrid support incomplete; it has not had a
+cryptographic security review. It is part of normal builds; containers built
+without default features leave it out.
 
-For a Nix installation, build `.#rbw-hybrid` to opt in; `.#rbw` remains the
-default build without the feature. Outside Nix, build with
-`cargo build --features hybrid-passkey` and the D-Bus development headers.
+On the other device choose to sign in with a passkey on another device; it
+shows a QR code. Give rbw the code in one of three ways, and rbw then handles
+the rest:
 
-On the other device choose to sign in with a passkey on another device. Feed
-the resulting QR code's `FIDO:/` payload to `rbw passkey hybrid` on standard
-input, then end input. When started from a terminal, rbw asks for the payload
-in a hidden pinentry prompt instead. Treat it as a session secret: avoid putting
-it in command arguments, shell history, or logs. The devices must be nearby;
-the rbw device needs a powered Bluetooth LE adapter available through BlueZ,
-permission to advertise, and internet access. rbw prompts for the master
-password, showing the relying party and chosen vault entry, before signing.
-Only one sign-in is handled per invocation; registration and remembering a
-device are not supported. An ambiguous match requires an entry argument.
+- `rbw passkey hybrid --qr-image screenshot.png [ENTRY]` reads the code from a
+  PNG or JPEG picture of the screen. The dotted style Chrome draws on Android
+  is recognized.
+- `rbw passkey hybrid --camera [/dev/video0] [ENTRY]` watches a V4L2 camera
+  until the code is in view; hold the other device's screen up to it. Without
+  a device, `--camera` uses the `hybridCamera` setting (Home Manager:
+  `programs.rbw.settings.hybridCamera`), else `/dev/video0`.
+- The `FIDO:/` payload on standard input, then end input. When started from a
+  terminal, rbw asks for it in a hidden pinentry prompt instead.
+
+The payload is a session secret: avoid putting it in command arguments, shell
+history, or logs (a picture file holds it too; delete it afterwards). The
+devices must be nearby; the rbw device needs a powered Bluetooth LE adapter
+available through BlueZ, permission to advertise, and internet access. Before
+signing, rbw asks for the master password in the same dialog as `rbw unlock`
+(`unlockUi`: GTK, terminal or pinentry), showing the relying party and the
+account. Only one sign-in is handled per invocation; registration and
+remembering a device are not supported. An ambiguous match requires an entry
+argument. A request rbw cannot answer ends with an error and a non-zero exit
+code.
 
 Passkeys (WebAuthn/FIDO2 credentials) synced onto a login item are fully
 supported: `rbw sync`/decrypt, `rbw show`/the TUI detail pane (a `Passkey`
