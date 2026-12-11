@@ -67,6 +67,18 @@ deny = [
     { name = "openssl-sys" },
 ]
 skip = [
+    # Hybrid passkey transport: bluer's derive and enum helpers use older
+    # versions than the UI and other dependencies.
+    { name = "darling", version = "0.20.11" },
+    { name = "darling_core", version = "0.20.11" },
+    { name = "darling_macro", version = "0.20.11" },
+    { name = "strum", version = "0.26.3" },
+    { name = "strum_macros", version = "0.26.4" },
+    # The hybrid library's CBOR and elliptic curve stacks use different
+    # major generations from existing rbw dependencies.
+    { name = "half", version = "1.8.3" },
+    { name = "p384", version = "0.13.1" },
+    { name = "p521", version = "0.13.3" },
     # zip 9 uses nix 0.31; rpassword/serialport still require nix 0.29.
     { name = "nix", version = "0.29.0" },
     { name = "nix", version = "0.31.4" },

@@ -35,6 +35,7 @@
           ./Cargo.toml
           ./Cargo.lock
           ./src
+          ./vendor
           ./bin
           # Agent protocol fixtures, read by test_protocol_fixtures.
           ./tests/protocol
@@ -104,6 +105,7 @@
             mkdir -p $out/src/bin/rbw $out/src/bin/rbw-agent $out/src/bin/rbw-browser $out/src/bin/rbw-unlockd
             cp ${depsToml} $out/Cargo.toml
             cp ${depsLock} $out/Cargo.lock
+            cp -r ${./vendor} $out/vendor
             for bin in rbw rbw-agent rbw-browser rbw-unlockd; do
               echo 'fn main() {}' > $out/src/bin/$bin/main.rs
             done
@@ -229,6 +231,22 @@
         }
         // (import ./nix/browser.nix { inherit pkgs rbw; })
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # An explicit opt-in package for the experimental hybrid transport.
+          rbw-hybrid = craneLib.buildPackage (
+            craneArgs
+            // {
+              pname = "rbw-hybrid";
+              cargoExtraArgs = "--locked --features fido2,hybrid-passkey";
+              buildInputs = craneArgs.buildInputs ++ [ pkgs.dbus ];
+              doCheck = true;
+              nativeCheckInputs = [ pkgs.python3 ];
+              postInstall = rbw.postInstall + ''
+                install -Dm644 vendor/webauthn-authenticator-rs/LICENSE.md \
+                  "$out/share/licenses/rbw/webauthn-authenticator-rs-MPL-2.0.txt"
+              '';
+              meta.mainProgram = "rbw";
+            }
+          );
           rbw-gtk = craneLib.buildPackage (
             craneArgs
             // {
@@ -519,6 +537,7 @@
             nativeBuildInputs = [ pkgs.pkg-config ];
             buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
               pkgs.gtk4
+              pkgs.dbus
               pkgs.openssl
               pkgs.udev
             ];

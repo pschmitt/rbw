@@ -658,8 +658,14 @@ pub fn assert(
     challenge: &str,
     allow: &[String],
 ) -> anyhow::Result<()> {
-    let assertion =
-        assertion_value(args, rp_id, origin, challenge, allow, true, false)?;
+    let assertion = assertion_value(
+        args,
+        rp_id,
+        AssertionInput::Web { origin, challenge },
+        allow,
+        true,
+        false,
+    )?;
     println!("{assertion}");
     Ok(())
 }
@@ -672,7 +678,43 @@ pub fn browser_assert(
     allow: &[String],
     verified: bool,
 ) -> anyhow::Result<Value> {
-    assertion_value(args, rp_id, origin, challenge, allow, verified, true)
+    assertion_value(
+        args,
+        rp_id,
+        AssertionInput::Web { origin, challenge },
+        allow,
+        verified,
+        true,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum AssertionInput<'a> {
+    Web {
+        origin: &'a str,
+        challenge: &'a str,
+    },
+    #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+    Hybrid {
+        client_data_hash: &'a [u8; 32],
+    },
+}
+
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+pub fn hybrid_assert(
+    args: &FindArgs,
+    rp: &str,
+    client_data_hash: &[u8; 32],
+    allow: &[String],
+) -> anyhow::Result<Value> {
+    assertion_value(
+        args,
+        Some(rp),
+        AssertionInput::Hybrid { client_data_hash },
+        allow,
+        true,
+        false,
+    )
 }
 
 pub fn browser_confirm_counter(
@@ -702,8 +744,7 @@ pub fn browser_confirm_counter(
 fn assertion_value(
     args: &FindArgs,
     rp_id: Option<&str>,
-    origin: &str,
-    challenge: &str,
+    input: AssertionInput<'_>,
     allow: &[String],
     verified: bool,
     preserve_zero: bool,
@@ -717,7 +758,11 @@ fn assertion_value(
     };
 
     log::set_max_level(log::LevelFilter::Off);
-    rbw::audit::note_origin(origin);
+    match &input {
+        AssertionInput::Web { origin, .. } => rbw::audit::note_origin(origin),
+        #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+        AssertionInput::Hybrid { .. } => {}
+    }
     rbw::audit::note_field("passkey");
     commands::unlocked().context("the vault is locked")?;
     rbw::dirs::make_all()?;
@@ -773,8 +818,13 @@ fn assertion_value(
         "unsupported passkey key type"
     );
     let rp = c.rp_id.as_deref().context("missing relying party")?;
-
-    let origin = checked_origin(origin, rp)?;
+    match &input {
+        AssertionInput::Web { origin, .. } => {
+            checked_origin(origin, rp)?;
+        }
+        #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+        AssertionInput::Hybrid { .. } => {}
+    }
 
     let raw_id = std_b64(&credential_id(
         c.credential_id
@@ -787,6 +837,26 @@ fn assertion_value(
             allow.iter().any(|a| a.trim_end_matches('=') == mine),
             "the site asks for another passkey than this entry's"
         );
+    }
+    let user_handle = c.user_handle.as_deref().map(std_b64).transpose()?;
+    #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+    if matches!(input, AssertionInput::Hybrid { .. }) {
+        anyhow::ensure!(
+            holds_passkeys(&selected.entry),
+            "the selected login is archived or deleted"
+        );
+        anyhow::ensure!(
+            !allow.is_empty()
+                || user_handle
+                    .as_ref()
+                    .is_some_and(|handle| !handle.is_empty()),
+            "a discoverable passkey requires a user handle"
+        );
+        crate::hybrid_passkey::verify_user(
+            rp,
+            &selected.name,
+            selected.user.as_deref(),
+        )?;
     }
     let key = p256::ecdsa::SigningKey::from_pkcs8_der(&std_b64(
         c.key_value.as_deref().context("missing passkey key")?,
@@ -811,15 +881,29 @@ fn assertion_value(
             confirm_synced(args, rp_id, &selected, reserved)?;
         }
     }
-    let (client_data, auth_data, signature) = if verified {
-        sign_assertion(&key, rp, &origin, challenge, reserved)?
-    } else {
-        sign_assertion_with_verification(
-            &key, rp, &origin, challenge, reserved, false,
-        )?
+    let (client_data, auth_data, signature) = match input {
+        AssertionInput::Web { origin, challenge } => {
+            let origin = checked_origin(origin, rp)?;
+            if verified {
+                sign_assertion(&key, rp, &origin, challenge, reserved)?
+            } else {
+                sign_assertion_with_verification(
+                    &key, rp, &origin, challenge, reserved, false,
+                )?
+            }
+        }
+        #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+        AssertionInput::Hybrid { client_data_hash } => {
+            let (auth_data, signature) = rbw::passkey::sign_client_data_hash(
+                &key,
+                rp,
+                client_data_hash,
+                reserved,
+                verified,
+            );
+            (Vec::new(), auth_data, signature)
+        }
     };
-    let user_handle = c.user_handle.as_deref().map(std_b64).transpose()?;
-
     Ok(json!({
         "id": b64url.encode(&raw_id),
         "rawId": b64url.encode(&raw_id),

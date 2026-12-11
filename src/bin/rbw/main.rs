@@ -12,6 +12,8 @@ mod audit;
 mod browser;
 mod commands;
 mod export_info;
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+mod hybrid_passkey;
 mod import_bitwarden;
 mod mcp;
 mod osc52;
@@ -2633,6 +2635,14 @@ enum Opt {
 
 #[derive(Debug, clap::Subcommand)]
 enum Passkey {
+    #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+    #[command(
+        about = "Experimental: use a vault passkey on another nearby device (FIDO URL on stdin)"
+    )]
+    Hybrid {
+        #[command(flatten)]
+        find_args: FindArgs,
+    },
     #[command(
         about = "Show which entry and passkey would be used (JSON, no secrets; fails when locked)"
     )]
@@ -2733,6 +2743,8 @@ enum Passkey {
 impl Passkey {
     const fn subcommand_name(&self) -> &'static str {
         match self {
+            #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+            Self::Hybrid { .. } => "assert",
             Self::Find { .. } => "find",
             Self::Assert { .. } => "assert",
             Self::Create { .. } => "create",
@@ -4901,6 +4913,10 @@ fn redact_guard(opt: &Opt) -> anyhow::Result<()> {
         Opt::Passkey {
             passkey: Passkey::Assert { .. } | Passkey::Inject { .. },
         } => Some("passkey sign-in"),
+        #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+        Opt::Passkey {
+            passkey: Passkey::Hybrid { .. },
+        } => Some("passkey sign-in"),
         Opt::Attachment {
             attachment: Attachment::Get { .. },
         } => Some("attachment get"),
@@ -5544,6 +5560,8 @@ fn main() {
             )
         })(),
         Opt::Passkey { passkey } => match passkey {
+            #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+            Passkey::Hybrid { find_args } => hybrid_passkey::run(find_args),
             Passkey::Find { find_args, rp_id } => {
                 passkey::find(&find_args, rp_id.as_deref())
             }

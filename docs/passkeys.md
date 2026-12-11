@@ -1,5 +1,27 @@
 # Passkeys
 
+## Experimental cross-device sign-in
+
+On Linux, the optional `hybrid-passkey` Cargo feature enables
+`rbw passkey hybrid [ENTRY]`. It is disabled in default builds. This is a lab
+feature: the upstream hybrid transport implementation is incomplete and has
+not had a cryptographic security review.
+
+For a Nix installation, build `.#rbw-hybrid` to opt in; `.#rbw` remains the
+default build without the feature. Outside Nix, build with
+`cargo build --features hybrid-passkey` and the D-Bus development headers.
+
+On the other device choose to sign in with a passkey on another device. Feed
+the resulting QR code's `FIDO:/` payload to `rbw passkey hybrid` on standard
+input, then end input. When started from a terminal, rbw asks for the payload
+in a hidden pinentry prompt instead. Treat it as a session secret: avoid putting
+it in command arguments, shell history, or logs. The devices must be nearby;
+the rbw device needs a powered Bluetooth LE adapter available through BlueZ,
+permission to advertise, and internet access. rbw prompts for the master
+password, showing the relying party and chosen vault entry, before signing.
+Only one sign-in is handled per invocation; registration and remembering a
+device are not supported. An ambiguous match requires an entry argument.
+
 Passkeys (WebAuthn/FIDO2 credentials) synced onto a login item are fully
 supported: `rbw sync`/decrypt, `rbw show`/the TUI detail pane (a `Passkey`
 row showing the relying party and account, never the raw key material),

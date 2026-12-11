@@ -63,7 +63,6 @@ pub fn sign_assertion_with_verification(
     counter: u32,
     verified: bool,
 ) -> anyhow::Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
-    use p256::ecdsa::signature::Signer as _;
     use sha2::Digest as _;
     let client_data = serde_json::to_vec(&json!({
         "type": "webauthn.get",
@@ -71,16 +70,55 @@ pub fn sign_assertion_with_verification(
         "origin": origin,
         "crossOrigin": false,
     }))?;
+    let client_data_hash: [u8; 32] =
+        sha2::Sha256::digest(&client_data).into();
+    let (auth_data, signature) =
+        sign_client_data_hash(key, rp, &client_data_hash, counter, verified);
+    Ok((client_data, auth_data, signature))
+}
+
+/// Sign a browser-provided client data hash for a CTAP assertion.
+pub fn sign_client_data_hash(
+    key: &p256::ecdsa::SigningKey,
+    rp: &str,
+    client_data_hash: &[u8; 32],
+    counter: u32,
+    verified: bool,
+) -> (Vec<u8>, Vec<u8>) {
+    use p256::ecdsa::signature::Signer as _;
+    use sha2::Digest as _;
     // Flags: user present, user verified, backup eligible, backed up (synced).
     let mut auth_data = sha2::Sha256::digest(rp.as_bytes()).to_vec();
     auth_data.push(0x01 | 0x08 | 0x10 | if verified { 0x04 } else { 0 });
     auth_data.extend_from_slice(&counter.to_be_bytes());
     let mut signed = auth_data.clone();
-    signed.extend_from_slice(&sha2::Sha256::digest(&client_data));
+    signed.extend_from_slice(client_data_hash);
     let signature: p256::ecdsa::Signature = key.sign(&signed);
-    Ok((
-        client_data,
-        auth_data,
-        signature.to_der().as_bytes().to_vec(),
-    ))
+    (auth_data, signature.to_der().as_bytes().to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use p256::ecdsa::signature::Verifier as _;
+    use sha2::Digest as _;
+
+    #[test]
+    fn client_data_hash_assertion_signs_the_supplied_hash() {
+        let key = p256::ecdsa::SigningKey::from_slice(&[1; 32]).unwrap();
+        let hash = [42; 32];
+        let (auth_data, signature) =
+            super::sign_client_data_hash(&key, "example.com", &hash, 7, true);
+        assert_eq!(
+            &auth_data[..32],
+            &sha2::Sha256::digest(b"example.com")[..]
+        );
+        assert_eq!(auth_data[32], 0x1d);
+        assert_eq!(&auth_data[33..], &7_u32.to_be_bytes());
+        let signature = p256::ecdsa::Signature::from_der(&signature).unwrap();
+        let mut signed = auth_data;
+        signed.extend_from_slice(&hash);
+        assert!(key.verifying_key().verify(&signed, &signature).is_ok());
+        *signed.last_mut().unwrap() ^= 1;
+        assert!(key.verifying_key().verify(&signed, &signature).is_err());
+    }
 }

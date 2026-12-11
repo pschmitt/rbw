@@ -25,7 +25,7 @@ jobs:
   lint:
     uses: pschmitt/ci-workflows/.github/workflows/rust-lint.yaml@main
     with:
-      apt-packages: libudev-dev libgtk-4-dev
+      apt-packages: libudev-dev libgtk-4-dev libdbus-1-dev
       deny: true
   nix:
     uses: pschmitt/ci-workflows/.github/workflows/nix-lint.yaml@main
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libgtk-4-dev
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libgtk-4-dev libdbus-1-dev
       - id: msrv
         run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       # @master + an explicit toolchain input (rather than the @stable tag)
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libgtk-4-dev
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libgtk-4-dev libdbus-1-dev
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable

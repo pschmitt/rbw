@@ -1,0 +1,235 @@
+//! Experimental CTAP hybrid authenticator. The QR URL is a session secret.
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{IsTerminal as _, Read as _},
+    time::Duration,
+};
+
+use anyhow::Context as _;
+use base64::Engine as _;
+use webauthn_authenticator_rs::{
+    cable::{
+        share_cable_authenticator, Advertiser, ShareCableAuthenticatorOptions,
+    },
+    ctap2::commands::GetInfoResponse,
+    error::WebauthnCError,
+    ui::Cli,
+    AuthenticatorBackendHashedClientData,
+};
+use webauthn_rs_proto::{
+    PublicKeyCredential, PublicKeyCredentialCreationOptions,
+    PublicKeyCredentialRequestOptions, RegisterPublicKeyCredential,
+};
+
+use crate::{actions, passkey, FindArgs};
+
+struct Bluez {
+    session: bluer::Session,
+    handle: Option<bluer::adv::AdvertisementHandle>,
+}
+
+#[async_trait::async_trait]
+impl Advertiser for Bluez {
+    async fn start_advertising(
+        &mut self,
+        service_uuid: u16,
+        payload: &[u8],
+    ) -> Result<(), WebauthnCError> {
+        let uuid = uuid::Uuid::from_u128(
+            (u128::from(service_uuid) << 96)
+                | 0x0000_0000_0000_1000_8000_0080_5f9b_34fb,
+        );
+        let advertisement = bluer::adv::Advertisement {
+            advertisement_type: bluer::adv::Type::Broadcast,
+            service_data: BTreeMap::from([(uuid, payload.to_vec())]),
+            min_interval: Some(Duration::from_millis(100)),
+            max_interval: Some(Duration::from_millis(500)),
+            ..Default::default()
+        };
+        let adapter = self
+            .session
+            .default_adapter()
+            .await
+            .map_err(|e| WebauthnCError::BluetoothError(e.to_string()))?;
+        self.handle =
+            Some(adapter.advertise(advertisement).await.map_err(|e| {
+                WebauthnCError::BluetoothError(e.to_string())
+            })?);
+        Ok(())
+    }
+
+    async fn stop_advertising(&mut self) -> Result<(), WebauthnCError> {
+        self.handle = None;
+        Ok(())
+    }
+}
+
+struct Vault(FindArgs);
+
+impl AuthenticatorBackendHashedClientData for Vault {
+    fn perform_register(
+        &mut self,
+        _: Vec<u8>,
+        _: PublicKeyCredentialCreationOptions,
+        _: u32,
+    ) -> Result<RegisterPublicKeyCredential, WebauthnCError> {
+        Err(WebauthnCError::NotSupported)
+    }
+
+    fn perform_auth(
+        &mut self,
+        hash: Vec<u8>,
+        options: PublicKeyCredentialRequestOptions,
+        _: u32,
+    ) -> Result<PublicKeyCredential, WebauthnCError> {
+        if !valid_relying_party(&options.rp_id) {
+            return Err(WebauthnCError::InvalidAssertion);
+        }
+        let hash: [u8; 32] = hash
+            .try_into()
+            .map_err(|_| WebauthnCError::InvalidMessageLength)?;
+        let allowed: Vec<String> = options
+            .allow_credentials
+            .iter()
+            .filter(|item| item.type_ == "public-key")
+            .map(|item| {
+                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .encode(&item.id)
+            })
+            .collect();
+        if !options.allow_credentials.is_empty() && allowed.is_empty() {
+            return Err(WebauthnCError::InvalidAssertion);
+        }
+        let value = tokio::task::block_in_place(|| {
+            passkey::hybrid_assert(&self.0, &options.rp_id, &hash, &allowed)
+        })
+        .map_err(|error| {
+            eprintln!("Passkey request failed: {error:#}");
+            WebauthnCError::InvalidAssertion
+        })?;
+        serde_json::from_value(value)
+            .map_err(|_| WebauthnCError::InvalidAssertion)
+    }
+}
+
+fn valid_relying_party(rp: &str) -> bool {
+    matches!(url::Host::parse(rp), Ok(url::Host::Domain(domain))
+        if domain == rp && (rp == "localhost" || psl::domain_str(rp).is_some()))
+}
+
+fn display_text(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(256)
+        .collect()
+}
+
+pub fn verify_user(
+    rp: &str,
+    name: &str,
+    user: Option<&str>,
+) -> anyhow::Result<()> {
+    let config = rbw::config::Config::load()?;
+    let description = format!(
+        "Approve passkey for {}\n{} ({})\nEnter your master password to verify.",
+        display_text(rp), display_text(name), display_text(user.unwrap_or("no username"))
+    );
+    let response =
+        tokio::runtime::Runtime::new()?.block_on(rbw::pinentry::getpin(
+            &config.pinentry.command,
+            "Cross-device passkey",
+            &description,
+            None,
+            &actions::get_environment(),
+            false,
+            None,
+            config.pinentry.timeout,
+        ))?;
+    let password = zeroize::Zeroizing::new(
+        String::from_utf8(response.password().to_vec())
+            .context("password is not UTF-8")?,
+    );
+    actions::verify_master_password(&password)
+}
+
+pub fn run(find_args: FindArgs) -> anyhow::Result<()> {
+    // The upstream transport traces protocol frames and QR-derived state.
+    // Do not let RUST_LOG expose an active hybrid session.
+    log::set_max_level(log::LevelFilter::Off);
+    let mut url = zeroize::Zeroizing::new(String::new());
+    if std::io::stdin().is_terminal() {
+        let config = rbw::config::Config::load()?;
+        let response = tokio::runtime::Runtime::new()?
+            .block_on(rbw::pinentry::getpin(
+            &config.pinentry.command,
+            "FIDO QR payload",
+            "Paste the QR payload from the device where you are signing in.",
+            None,
+            &actions::get_environment(),
+            false,
+            None,
+            config.pinentry.timeout,
+        ))?;
+        *url = String::from_utf8(response.password().to_vec())
+            .context("FIDO QR payload is not UTF-8")?;
+    } else {
+        std::io::stdin().take(4097).read_to_string(&mut url)?;
+    }
+    anyhow::ensure!(
+        url.len() <= 4096 && url.trim().starts_with("FIDO:/"),
+        "expected a FIDO URL on stdin"
+    );
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        let mut advertiser = Bluez {
+            session: bluer::Session::new().await?,
+            handle: None,
+        };
+        let info = GetInfoResponse {
+            versions: BTreeSet::from(["FIDO_2_0".to_owned()]),
+            aaguid: Some(uuid::Uuid::nil()),
+            ..Default::default()
+        };
+        let mut vault = Vault(find_args);
+        let result = tokio::time::timeout(
+            Duration::from_secs(120),
+            share_cable_authenticator(
+                &mut vault,
+                info,
+                url.trim(),
+                &mut advertiser,
+                &Cli {},
+                ShareCableAuthenticatorOptions::default(),
+            ),
+        )
+        .await
+        .context("hybrid request timed out")?;
+        result.context("hybrid request failed")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{display_text, valid_relying_party};
+
+    #[test]
+    fn relying_party_is_a_canonical_registrable_domain() {
+        assert!(valid_relying_party("example.com"));
+        assert!(valid_relying_party("localhost"));
+        for invalid in [
+            "com",
+            "127.0.0.1",
+            "EXAMPLE.COM",
+            "example.com\nOther site",
+            "https://example.com",
+        ] {
+            assert!(!valid_relying_party(invalid), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn approval_text_cannot_inject_lines_or_terminal_controls() {
+        assert_eq!(display_text("alice\n\x1b[31m"), "alice  [31m");
+    }
+}
