@@ -1767,10 +1767,8 @@ async function showApproval(id) {
   const pending = (await request("pending")).find(p => p.id === id);
   if (!pending) { approvalId = null; noticeWarn(t("passkeyExpired")); show(unlocked ? "vault" : "locked"); return; }
   const create = pending.method === "create";
-  const host = new URL(pending.origin).host;
   $("title").textContent = create ? t("passkeyRegistrationRequested") : t("passkeyLoginRequested");
   $("approval-title").textContent = create ? t("savePasskey") : t("signInWithPasskey");
-  $("approval-origin").textContent = host;
   $("approval-emblem").replaceChildren(icon("key"));
   request("favicon", { origin: pending.origin }).then(favicon => {
     if (!favicon || approvalId !== id) return;

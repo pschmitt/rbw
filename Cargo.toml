@@ -125,6 +125,7 @@ zbus = { version = "6.0.0", default-features = false, features = ["tokio", "prox
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"], optional = true }
 linuxvideo = { version = "0.3.5", optional = true }
 rxing = { version = "0.9.4", default-features = false, features = ["decoders", "qrcode", "encoding_rs"], optional = true }
+libdbus-sys = { version = "0.2.7", features = ["vendored"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 zbus = { version = "6.0.0", default-features = false, features = ["tokio", "proxy", "service"] }
@@ -134,7 +135,7 @@ default = ["clipboard", "hybrid-passkey"]
 fido2 = ["dep:authenticator"]
 clipboard = ["arboard"]
 gtk-ui = ["dep:gtk4"]
-hybrid-passkey = ["dep:async-trait", "dep:bluer", "dep:image", "dep:linuxvideo", "dep:rxing", "dep:webauthn-authenticator-rs", "dep:webauthn-rs-proto"]
+hybrid-passkey = ["dep:async-trait", "dep:bluer", "dep:image", "dep:libdbus-sys", "dep:linuxvideo", "dep:rxing", "dep:webauthn-authenticator-rs", "dep:webauthn-rs-proto"]
 
 [lints.clippy]
 cargo = { level = "warn", priority = -1 }

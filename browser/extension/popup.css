@@ -440,7 +440,6 @@ input:not([type=checkbox]):focus,select:focus,textarea:focus {
 .passkey-emblem { display:grid; place-items:center; flex-shrink:0; width:56px; height:56px; background:transparent; color:var(--accent); border:2px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius:50%; box-shadow:0 0 0 5px color-mix(in srgb, var(--accent) 12%, transparent); }
 .passkey-emblem .svg-icon { width:26px; height:26px; }
 .passkey-intro h2 { margin:0 0 4px; font-size:17px; }
-#approval-origin { display:inline-block; margin:0; padding:2px 10px; color:var(--muted); font-size:12.5px; border:1px solid var(--line); border-radius:999px; overflow-wrap:anywhere; }
 #approval-description { margin:16px 0 0; text-align:center; }
 .passkey-choices { display:grid; gap:8px; margin:10px 0 22px; }
 .passkey-choice { display:flex; align-items:center; gap:12px; width:100%; padding:12px; text-align:left; border-radius:10px; }

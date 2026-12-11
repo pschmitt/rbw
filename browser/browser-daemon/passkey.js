@@ -68,7 +68,6 @@ bd.on("passkey", async (m) => {
   const rpId = m.site;
   const info = $("approval-description"), items = $("approval-items"), cancel = $("cancel-passkey");
   const set = (text, cls = "") => { if (current?.id === m.id) { info.textContent = text; info.className = "hint " + cls; } };
-  $("approval-origin").textContent = rpId;
   siteIcon = bd.request("favicon", { url: `https://${rpId}` }).catch(() => null);
   const emblem = document.querySelector(".passkey-emblem");
   emblem.replaceChildren(icon("key"));
@@ -213,7 +212,6 @@ bd.on("passkey.create", async (m) => {
   created = { rpId, user: m.user || "", held: new Set() };
   const info = $("approval-description"), items = $("approval-items"), cancel = $("cancel-passkey");
   $("approval-title").textContent = "Create a passkey";
-  $("approval-origin").textContent = m.user ? `${rpId} · ${m.user}` : rpId;
   siteIcon = bd.request("favicon", { url: `https://${rpId}` }).catch(() => null);
   const emblem = document.querySelector(".passkey-emblem");
   emblem.replaceChildren(icon("key"));

@@ -282,7 +282,34 @@ fn read_payload() -> anyhow::Result<zeroize::Zeroizing<String>> {
     Ok(url)
 }
 
+/// Run the sign-in and tell the user how it went on stderr and, when a
+/// notification service is there, on the desktop: the command can be started
+/// from a launcher with no terminal in sight.
 pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
+    match run_request(find_args, source) {
+        Ok(()) => {
+            eprintln!(
+                "Passkey approved and sent to the other device. If it does \
+                 not continue, its QR code may have expired: start again \
+                 with a fresh one."
+            );
+            rbw::desktop::notify(
+                "Passkey approved",
+                "Sent to the other device. It should continue now.",
+            );
+            Ok(())
+        }
+        Err(err) => {
+            rbw::desktop::notify(
+                "Passkey sign-in failed",
+                &display_text(&format!("{err:#}")),
+            );
+            Err(err)
+        }
+    }
+}
+
+fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
     // The upstream transport traces protocol frames and QR-derived state.
     // Do not let RUST_LOG expose an active hybrid session.
     log::set_max_level(log::LevelFilter::Off);

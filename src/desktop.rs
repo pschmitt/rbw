@@ -4,7 +4,7 @@
 #[cfg(target_os = "linux")]
 pub use native::{
     broker_enrolled, credential_string, fingerprint, fingerprint_for_user,
-    remove, store, unlock, unlock_with_dialog, unlock_with_pinentry,
+    notify, remove, store, unlock, unlock_with_dialog, unlock_with_pinentry,
 };
 
 #[cfg(not(target_os = "linux"))]
@@ -646,6 +646,42 @@ mod native {
             ("verify-retry-scan" | "verify-swipe-too-short" | "verify-finger-not-centered" | "verify-remove-and-retry" | "verify-too-fast", false) => Ok(ScanOutcome::Retry),
             _ => anyhow::bail!("fingerprint verification returned an unsuccessful or invalid status"),
         }
+    }
+
+    /// Show a desktop notification. Best effort: a missing session bus or
+    /// notification service is not an error, the caller reports on stderr.
+    pub fn notify(summary: &str, body: &str) {
+        let _ = run(async {
+            timeout(Duration::from_secs(2), async {
+                let connection = Connection::session().await?;
+                let proxy = Proxy::new(
+                    &connection,
+                    "org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications",
+                )
+                .await?;
+                proxy
+                    .call::<_, _, u32>(
+                        "Notify",
+                        &(
+                            "rbw",
+                            0_u32,
+                            "",
+                            summary,
+                            body,
+                            Vec::<&str>::new(),
+                            HashMap::<&str, Variant<'_>>::new(),
+                            10000_i32,
+                        ),
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(anyhow::Error::from)
+            })
+            .await
+            .context("notification timed out")?
+        });
     }
 
     async fn notification(

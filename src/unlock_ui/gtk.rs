@@ -51,7 +51,6 @@ pub(super) struct GtkDialog {
 
 const PASSKEY_CSS: &str = "
 .rbw-key { border: 2px solid #8b6cf0; border-radius: 999px; padding: 16px; color: #8b6cf0; }
-.rbw-pill { border: 1px solid alpha(currentColor, 0.3); border-radius: 999px; padding: 2px 14px; }
 .rbw-card { background: alpha(currentColor, 0.07); border-radius: 12px; padding: 10px 14px; }
 ";
 
@@ -75,12 +74,6 @@ fn passkey_header(request: &super::PasskeyRequest) -> gtk::Box {
     let heading = gtk::Label::new(Some("Sign in with a passkey"));
     heading.add_css_class("title-3");
     header.append(&heading);
-    let site = gtk::Label::new(Some(&request.site));
-    site.add_css_class("rbw-pill");
-    site.add_css_class("caption");
-    site.set_halign(gtk::Align::Center);
-    site.set_selectable(false);
-    header.append(&site);
     let hint =
         gtk::Label::new(Some("Enter your master password to approve."));
     hint.add_css_class("dim-label");
