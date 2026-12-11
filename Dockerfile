@@ -12,11 +12,15 @@ WORKDIR /build
 # dependencies when only rbw's own sources change.
 FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
+COPY vendor ./vendor
 COPY src ./src
 RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS build
 COPY --from=planner /build/recipe.json recipe.json
+# The vendored hybrid-passkey library is a path dependency (an optional one,
+# but cargo still needs its manifest to resolve the workspace).
+COPY vendor ./vendor
 # --no-default-features: this drops the `clipboard` cargo feature (arboard),
 # which otherwise pulls in wayland-data-control system deps at build time.
 # A container has no clipboard/display to speak of, so there's nothing for
