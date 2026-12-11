@@ -1767,6 +1767,7 @@ async function showApproval(id) {
   const pending = (await request("pending")).find(p => p.id === id);
   if (!pending) { approvalId = null; noticeWarn(t("passkeyExpired")); show(unlocked ? "vault" : "locked"); return; }
   const create = pending.method === "create";
+  const host = new URL(pending.origin).host;
   $("title").textContent = create ? t("passkeyRegistrationRequested") : t("passkeyLoginRequested");
   $("approval-title").textContent = create ? t("savePasskey") : t("signInWithPasskey");
   $("approval-emblem").replaceChildren(icon("key"));
