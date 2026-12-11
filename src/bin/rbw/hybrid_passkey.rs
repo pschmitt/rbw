@@ -149,6 +149,31 @@ fn display_text(value: &str) -> String {
         .collect()
 }
 
+/// At most `max` characters, with an ellipsis when something was cut.
+fn shorten(value: &str, max: usize) -> String {
+    let value = display_text(value);
+    if value.chars().count() <= max {
+        return value;
+    }
+    let mut cut: String = value.chars().take(max.saturating_sub(1)).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// The dialog has one line of 100 characters: the site first, then the vault
+/// entry and the account the passkey belongs to.
+fn approval_title(rp: &str, name: &str, user: Option<&str>) -> String {
+    let user = user
+        .filter(|user| !user.is_empty())
+        .map(|user| format!(" ({})", shorten(user, 22)))
+        .unwrap_or_default();
+    format!(
+        "Approve passkey for {} \u{b7} {}{user}",
+        shorten(rp, 28),
+        shorten(name, 22),
+    )
+}
+
 pub fn verify_user(
     rp: &str,
     name: &str,
@@ -162,11 +187,12 @@ pub fn verify_user(
     };
     if options.mode != rbw::config::UnlockUi::Pinentry {
         // The same dialog as `rbw unlock`; it checks the password itself.
-        let title = format!(
-            "Approve passkey for {} ({})",
-            display_text(rp),
-            display_text(user.unwrap_or(name)),
-        );
+        let title = approval_title(rp, name, user);
+        rbw::unlock_ui::announce_passkey(rbw::unlock_ui::PasskeyRequest {
+            site: display_text(rp),
+            entry: display_text(name),
+            user: user.map(display_text).filter(|user| !user.is_empty()),
+        });
         let validate: rbw::unlock_ui::Validator =
             std::sync::Arc::new(|password| {
                 let password = std::str::from_utf8(password.password())
@@ -316,6 +342,31 @@ pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn approval_title_names_site_entry_and_account() {
+        let title = super::approval_title(
+            "www.passkeys.io",
+            "Passkeys.io demo",
+            Some("alice@example.org"),
+        );
+        assert_eq!(
+            title,
+            "Approve passkey for www.passkeys.io \u{b7} Passkeys.io demo (alice@example.org)"
+        );
+        assert!(title.chars().count() <= 100);
+    }
+
+    #[test]
+    fn approval_title_stays_within_the_dialog_and_keeps_the_site() {
+        let long = "x".repeat(300);
+        let title =
+            super::approval_title("login.example.org", &long, Some(&long));
+        assert!(title.chars().count() <= 100, "{title}");
+        assert!(title.contains("login.example.org"));
+        let bare = super::approval_title("example.org", "Entry", None);
+        assert_eq!(bare, "Approve passkey for example.org \u{b7} Entry");
+    }
+
     use super::{display_text, valid_relying_party};
 
     #[test]

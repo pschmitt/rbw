@@ -45,6 +45,70 @@ pub(super) struct GtkDialog {
     submit: Rc<Cell<bool>>,
     cancel: Rc<Cell<bool>>,
     issue: Option<&'static str>,
+    // A passkey approval keeps its own window title.
+    fixed_title: bool,
+}
+
+const PASSKEY_CSS: &str = "
+.rbw-key { border: 2px solid #8b6cf0; border-radius: 999px; padding: 16px; color: #8b6cf0; }
+.rbw-pill { border: 1px solid alpha(currentColor, 0.3); border-radius: 999px; padding: 2px 14px; }
+.rbw-card { background: alpha(currentColor, 0.07); border-radius: 12px; padding: 10px 14px; }
+";
+
+fn passkey_header(request: &super::PasskeyRequest) -> gtk::Box {
+    if let Some(display) = gtk::gdk::Display::default() {
+        let provider = gtk::CssProvider::new();
+        #[allow(deprecated, reason = "load_from_string needs GTK 4.12")]
+        provider.load_from_data(PASSKEY_CSS);
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+    let header = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let icon = gtk::Image::from_icon_name("dialog-password-symbolic");
+    icon.set_pixel_size(32);
+    icon.add_css_class("rbw-key");
+    icon.set_halign(gtk::Align::Center);
+    header.append(&icon);
+    let heading = gtk::Label::new(Some("Sign in with a passkey"));
+    heading.add_css_class("title-3");
+    header.append(&heading);
+    let site = gtk::Label::new(Some(&request.site));
+    site.add_css_class("rbw-pill");
+    site.add_css_class("caption");
+    site.set_halign(gtk::Align::Center);
+    site.set_selectable(false);
+    header.append(&site);
+    let hint =
+        gtk::Label::new(Some("Enter your master password to approve."));
+    hint.add_css_class("dim-label");
+    hint.add_css_class("caption");
+    header.append(&hint);
+    let card = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    card.add_css_class("rbw-card");
+    card.set_hexpand(true);
+    let key = gtk::Image::from_icon_name("dialog-password-symbolic");
+    key.set_pixel_size(20);
+    card.append(&key);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let entry = gtk::Label::new(Some(&request.entry));
+    entry.set_xalign(0.0);
+    entry.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    entry.add_css_class("heading");
+    text.append(&entry);
+    if let Some(user) = &request.user {
+        let user = gtk::Label::new(Some(user));
+        user.set_xalign(0.0);
+        user.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        user.add_css_class("dim-label");
+        user.add_css_class("caption");
+        text.append(&user);
+    }
+    card.append(&text);
+    header.append(&card);
+    header
 }
 
 impl GtkDialog {
@@ -186,12 +250,26 @@ impl GtkDialog {
         pages.add_named(&form, Some("form"));
         pages.add_named(&checking, Some("checking"));
         pages.add_named(&done, Some("done"));
-        let body = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        let passkey = if login { None } else { super::take_passkey() };
+        let body = gtk::Box::new(
+            if passkey.is_some() {
+                gtk::Orientation::Vertical
+            } else {
+                gtk::Orientation::Horizontal
+            },
+            if passkey.is_some() { 16 } else { 24 },
+        );
         body.set_margin_top(24);
         body.set_margin_bottom(24);
         body.set_margin_start(24);
         body.set_margin_end(24);
-        body.append(&logo);
+        if let Some(request) = &passkey {
+            title.set_label("Passkey login requested");
+            button.set_label("Approve");
+            body.append(&passkey_header(request));
+        } else {
+            body.append(&logo);
+        }
         body.append(&pages);
         window.set_child(Some(&body));
         // The red outline of a rejected password goes once the user types.
@@ -256,6 +334,7 @@ impl GtkDialog {
             submit,
             cancel,
             issue: None,
+            fixed_title: passkey.is_some(),
         })
     }
 }
@@ -442,7 +521,9 @@ impl Frontend for GtkDialog {
         Ok(None)
     }
     fn render(&mut self, view: &View<'_>) -> anyhow::Result<()> {
-        self.title.set_label(view.title);
+        if !self.fixed_title {
+            self.title.set_label(view.title);
+        }
         self.status.set_label(view.fingerprint.text());
         self.status.set_visible(
             !(view.fingerprint == super::FingerprintStatus::Disabled

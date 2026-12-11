@@ -9,6 +9,33 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
 
+/// What a passkey approval is about. The GTK dialog shows it like the browser
+/// extension's passkey prompt; the other interfaces use the title line.
+#[derive(Clone, Debug, Default)]
+pub struct PasskeyRequest {
+    pub site: String,
+    pub entry: String,
+    pub user: Option<String>,
+}
+
+static PASSKEY_REQUEST: std::sync::Mutex<Option<PasskeyRequest>> =
+    std::sync::Mutex::new(None);
+
+/// Announce the passkey the next dialog asks about (taken by that dialog).
+pub fn announce_passkey(request: PasskeyRequest) {
+    *PASSKEY_REQUEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(request);
+}
+
+#[cfg(all(target_os = "linux", feature = "gtk-ui"))]
+fn take_passkey() -> Option<PasskeyRequest> {
+    PASSKEY_REQUEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
 #[derive(Clone, Copy)]
 pub struct Options {
     pub mode: crate::config::UnlockUi,
