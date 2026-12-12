@@ -633,9 +633,18 @@ fn tls_config_at(
         .context("remote API CA certificate is missing")?;
     let mut roots = RootCertStore::empty();
     roots.add(ca).context("invalid remote API CA certificate")?;
-    let verifier = WebPkiClientVerifier::builder(std::sync::Arc::new(roots))
-        .build()
-        .context("failed to configure required mTLS client verification")?;
+    // `builder` is deprecated since rustls 0.23.49. The ring provider is
+    // deprecated since 0.23.48 (no post-quantum key exchange), but rbw builds
+    // rustls with ring only and the verifier needs only its signature
+    // algorithms.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let verifier = WebPkiClientVerifier::builder_with_provider(
+        std::sync::Arc::new(roots),
+        std::sync::Arc::new(provider),
+    )
+    .build()
+    .context("failed to configure required mTLS client verification")?;
 
     let cert_chain: Vec<CertificateDer<'static>> =
         CertificateDer::pem_file_iter(pki_dir.join("server.pem"))?
