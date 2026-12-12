@@ -90,6 +90,8 @@ impl Preview {
 pub struct KittyPreview {
     last: Option<Instant>,
     tmux: bool,
+    // The terminal settings from before echo was switched off.
+    settings: Option<rustix::termios::Termios>,
 }
 
 const KITTY_COLUMNS: u32 = 48;
@@ -135,16 +137,36 @@ impl KittyPreview {
         if !force && !tmux && !Self::looks_capable() {
             return None;
         }
-        // Reserve the rows, then come back to the top of them.
+        // Typed characters would be echoed and move the cursor, and with it
+        // the picture: switch echo off until the preview is closed.
+        let settings = rustix::termios::tcgetattr(std::io::stdin()).ok();
+        if let Some(settings) = &settings {
+            let mut quiet = settings.clone();
+            quiet.local_modes.remove(
+                rustix::termios::LocalModes::ECHO
+                    | rustix::termios::LocalModes::ECHONL,
+            );
+            let _ = rustix::termios::tcsetattr(
+                std::io::stdin(),
+                rustix::termios::OptionalActions::Now,
+                &quiet,
+            );
+        }
+        // Reserve the rows, come back to the top of them and remember that
+        // place: every picture is drawn from there.
         let mut err = std::io::stderr().lock();
         write!(
             err,
-            "{}\x1b[{KITTY_ROWS}A",
+            "{}\x1b[{KITTY_ROWS}A\x1b7",
             "\n".repeat(usize::from(KITTY_ROWS))
         )
         .ok()?;
         err.flush().ok()?;
-        Some(Self { last: None, tmux })
+        Some(Self {
+            last: None,
+            tmux,
+            settings,
+        })
     }
 
     /// One graphics command (an APC sequence), wrapped for tmux when needed.
@@ -201,6 +223,8 @@ impl KittyPreview {
             .collect();
         let data = base64::engine::general_purpose::STANDARD.encode(rgb);
         let mut err = std::io::stderr().lock();
+        // Back to the saved place, wherever the cursor wandered off to.
+        err.write_all(b"\x1b8")?;
         let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
         for (index, chunk) in chunks.iter().enumerate() {
             let more = u8::from(index + 1 < chunks.len());
@@ -225,9 +249,22 @@ impl Drop for KittyPreview {
     fn drop(&mut self) {
         use std::io::Write as _;
         let mut err = std::io::stderr().lock();
+        let _ = err.write_all(b"\x1b8");
         let _ = self.command(&mut err, "a=d,d=i,i=1,q=2", b"");
         let _ = write!(err, "\x1b[{KITTY_ROWS}B\r");
         let _ = err.flush();
+        if let Some(settings) = &self.settings {
+            // What was typed meanwhile is not for the shell.
+            let _ = rustix::termios::tcflush(
+                std::io::stdin(),
+                rustix::termios::QueueSelector::IFlush,
+            );
+            let _ = rustix::termios::tcsetattr(
+                std::io::stdin(),
+                rustix::termios::OptionalActions::Now,
+                settings,
+            );
+        }
     }
 }
 
