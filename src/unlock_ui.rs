@@ -36,6 +36,106 @@ fn take_passkey() -> Option<PasskeyRequest> {
         .take()
 }
 
+#[cfg(all(target_os = "linux", feature = "gtk-ui"))]
+pub use gtk::Preview;
+
+/// Without GTK there is no preview window; it can never be opened.
+#[cfg(not(all(target_os = "linux", feature = "gtk-ui")))]
+pub struct Preview(std::convert::Infallible);
+
+#[cfg(not(all(target_os = "linux", feature = "gtk-ui")))]
+impl Preview {
+    pub fn open(_hint: &str) -> anyhow::Result<Self> {
+        anyhow::bail!("a camera preview needs the gtk-ui feature")
+    }
+
+    pub fn show(
+        &mut self,
+        _width: u32,
+        _height: u32,
+        _luma: &[u8],
+    ) -> anyhow::Result<()> {
+        match self.0 {}
+    }
+}
+
+/// One line of a list the user picks from.
+#[derive(Clone, Debug)]
+pub struct Choice {
+    pub title: String,
+    pub detail: Option<String>,
+}
+
+/// Let the user pick one of `choices`: a list window with GTK, numbers on the
+/// terminal. Other modes cannot ask and fail.
+pub fn choose(
+    mode: crate::config::UnlockUi,
+    heading: &str,
+    choices: &[Choice],
+    timeout_seconds: u64,
+) -> anyhow::Result<usize> {
+    anyhow::ensure!(!choices.is_empty(), "nothing to choose from");
+    // Only the GTK window times out.
+    let _ = timeout_seconds;
+    match mode {
+        #[cfg(all(target_os = "linux", feature = "gtk-ui"))]
+        crate::config::UnlockUi::Gtk => {
+            let timeout = if timeout_seconds == 0 {
+                Duration::from_hours(24)
+            } else {
+                Duration::from_secs(timeout_seconds)
+            };
+            gtk::choose(heading, choices, timeout)
+        }
+        crate::config::UnlockUi::Terminal => {
+            choose_in_terminal(heading, choices)
+        }
+        _ => anyhow::bail!("this interface cannot ask for a choice"),
+    }
+}
+
+fn choose_in_terminal(
+    heading: &str,
+    choices: &[Choice],
+) -> anyhow::Result<usize> {
+    use std::io::{BufRead as _, Write as _};
+    let mut tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .context("there is no terminal to ask on")?;
+    writeln!(tty, "{heading}")?;
+    for (number, choice) in choices.iter().enumerate() {
+        match &choice.detail {
+            Some(detail) => {
+                writeln!(
+                    tty,
+                    "  {}) {} ({detail})",
+                    number + 1,
+                    choice.title
+                )?;
+            }
+            None => writeln!(tty, "  {}) {}", number + 1, choice.title)?,
+        }
+    }
+    let mut reader = std::io::BufReader::new(tty.try_clone()?);
+    loop {
+        write!(tty, "Number (1-{}, empty to cancel): ", choices.len())?;
+        tty.flush()?;
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        let line = line.trim();
+        anyhow::ensure!(!line.is_empty(), "passkey choice cancelled");
+        if let Some(index) = line
+            .parse::<usize>()
+            .ok()
+            .filter(|number| (1..=choices.len()).contains(number))
+        {
+            return Ok(index - 1);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Options {
     pub mode: crate::config::UnlockUi,

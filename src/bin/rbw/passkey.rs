@@ -214,12 +214,12 @@ fn find_by_rp_id(
         .with_context(|| format!("no passkey for {rp_id} in the vault"))
 }
 
-/// The one entry whose passkey for `rp_id` is on the site's allow list, when
+/// The entries whose passkey for `rp_id` is on the site's allow list, when
 /// several entries hold a passkey for the site and none was named.
-fn entry_for_allow(
+fn entries_for_allow(
     rp_id: &str,
     allow: &[String],
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Vec<String>> {
     use base64::Engine as _;
     let b64url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let db = commands::load_db()?;
@@ -246,7 +246,46 @@ fn entry_for_allow(
             ids.push(entry.id);
         }
     }
-    Ok((ids.len() == 1).then(|| ids.remove(0)))
+    Ok(ids)
+}
+
+/// Ask which entry to use when several hold a passkey for the site and
+/// neither the command line nor the site's allow list narrowed it down.
+/// `None` when there is nothing to choose between.
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+fn choose_entry(
+    rp_id: &str,
+    only: &[String],
+) -> anyhow::Result<Option<String>> {
+    let found: Vec<Value> = listing(&commands::load_db()?, rp_id)?
+        .into_iter()
+        .filter(|item| {
+            only.is_empty()
+                || item["id"].as_str().is_some_and(|id| {
+                    only.iter().any(|candidate| candidate == id)
+                })
+        })
+        .collect();
+    if found.len() < 2 {
+        return Ok(None);
+    }
+    let text = |item: &Value, key: &str| {
+        item[key]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let items: Vec<(String, Option<String>)> = found
+        .iter()
+        .map(|item| {
+            (
+                text(item, "name").unwrap_or_default(),
+                text(item, "passkey_user").or_else(|| text(item, "user")),
+            )
+        })
+        .collect();
+    let index = crate::hybrid_passkey::choose(rp_id, &items)?;
+    Ok(text(&found[index], "id"))
 }
 
 fn stored_counter(
@@ -768,19 +807,33 @@ fn assertion_value(
     rbw::dirs::make_all()?;
     let narrowed;
     let args = match rp_id {
-        Some(rp) if args.needles.is_empty() && !allow.is_empty() => {
-            match entry_for_allow(rp, allow)? {
-                Some(id) => {
-                    let uuid = uuid::Uuid::parse_str(&id)?;
+        Some(rp) if args.needles.is_empty() => {
+            let ids = if allow.is_empty() {
+                Vec::new()
+            } else {
+                entries_for_allow(rp, allow)?
+            };
+            #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+            let ids = if ids.len() != 1
+                && matches!(input, AssertionInput::Hybrid { .. })
+            {
+                choose_entry(rp, &ids)?.map_or(ids, |id| vec![id])
+            } else {
+                ids
+            };
+            match ids.as_slice() {
+                [id] => {
+                    let uuid = uuid::Uuid::parse_str(id)?;
                     narrowed = FindArgs {
                         needles: vec![crate::commands::Needle::Uuid(
-                            uuid, id,
+                            uuid,
+                            id.clone(),
                         )],
                         ..args.clone()
                     };
                     &narrowed
                 }
-                None => args,
+                _ => args,
             }
         }
         _ => args,

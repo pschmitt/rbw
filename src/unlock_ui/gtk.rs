@@ -462,6 +462,228 @@ pub(super) async fn setup(
     result
 }
 
+/// A window that lists `choices` and returns the index of the one picked.
+pub(super) fn choose(
+    heading: &str,
+    choices: &[super::Choice],
+    timeout: std::time::Duration,
+) -> anyhow::Result<usize> {
+    gtk::init().context("could not open GTK window")?;
+    let application = application()?;
+    let window = gtk::Window::builder()
+        .application(&application)
+        .modal(true)
+        .resizable(false)
+        .title("Passkey login requested")
+        .default_width(460)
+        .build();
+    window.set_icon_name(Some("rbw"));
+    let header = gtk::HeaderBar::new();
+    header.set_show_title_buttons(false);
+    let cancel_button = gtk::Button::with_label("Cancel");
+    header.pack_start(&cancel_button);
+    let select_button = gtk::Button::with_label("Continue");
+    select_button.add_css_class("suggested-action");
+    header.pack_end(&select_button);
+    window.set_titlebar(Some(&header));
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    body.set_margin_top(20);
+    body.set_margin_bottom(20);
+    body.set_margin_start(20);
+    body.set_margin_end(20);
+    let title = gtk::Label::new(Some("Choose a passkey"));
+    title.add_css_class("title-3");
+    body.append(&title);
+    let hint = gtk::Label::new(Some(heading));
+    hint.add_css_class("dim-label");
+    hint.set_wrap(true);
+    body.append(&hint);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::Browse);
+    for choice in choices {
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        row.set_margin_top(8);
+        row.set_margin_bottom(8);
+        row.set_margin_start(12);
+        row.set_margin_end(12);
+        let name = gtk::Label::new(Some(&choice.title));
+        name.set_xalign(0.0);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        name.add_css_class("heading");
+        row.append(&name);
+        if let Some(detail) = &choice.detail {
+            let detail = gtk::Label::new(Some(detail));
+            detail.set_xalign(0.0);
+            detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            detail.add_css_class("dim-label");
+            detail.add_css_class("caption");
+            row.append(&detail);
+        }
+        list.append(&row);
+    }
+    if let Some(first) = list.row_at_index(0) {
+        list.select_row(Some(&first));
+    }
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .build();
+    body.append(&scroll);
+    window.set_child(Some(&body));
+    let chosen = Rc::new(Cell::new(None::<usize>));
+    let cancel = Rc::new(Cell::new(false));
+    let signal = chosen.clone();
+    list.connect_row_activated(move |_, row| {
+        signal.set(usize::try_from(row.index()).ok());
+    });
+    let signal = chosen.clone();
+    let rows = list.clone();
+    select_button.connect_clicked(move |_| {
+        signal.set(
+            rows.selected_row()
+                .and_then(|row| usize::try_from(row.index()).ok()),
+        );
+    });
+    let signal = cancel.clone();
+    cancel_button.connect_clicked(move |_| signal.set(true));
+    let signal = cancel.clone();
+    window.connect_close_request(move |_| {
+        signal.set(true);
+        gtk::glib::Propagation::Stop
+    });
+    let keys = gtk::EventControllerKey::new();
+    let signal = cancel.clone();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            signal.set(true);
+            gtk::glib::Propagation::Stop
+        } else {
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    window.add_controller(keys);
+    window.present();
+    list.grab_focus();
+    let deadline = std::time::Instant::now() + timeout;
+    let result = loop {
+        pump();
+        if let Some(index) = chosen.get() {
+            break Ok(index);
+        }
+        if cancel.get() {
+            break Err(anyhow::anyhow!("passkey choice cancelled"));
+        }
+        if std::time::Instant::now() >= deadline {
+            break Err(anyhow::anyhow!("passkey choice timed out"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    };
+    window.destroy();
+    pump();
+    result
+}
+
+/// A small window with the live pictures of a camera, so the user can see
+/// whether the other device's screen is in view.
+pub struct Preview {
+    window: gtk::Window,
+    picture: gtk::Picture,
+    cancel: Rc<Cell<bool>>,
+}
+
+impl Preview {
+    pub fn open(hint: &str) -> anyhow::Result<Self> {
+        gtk::init().context("could not open GTK window")?;
+        let application = application()?;
+        let window = gtk::Window::builder()
+            .application(&application)
+            .resizable(false)
+            .title("Scan the QR code")
+            .build();
+        window.set_icon_name(Some("rbw"));
+        let header = gtk::HeaderBar::new();
+        header.set_show_title_buttons(false);
+        let cancel_button = gtk::Button::with_label("Cancel");
+        header.pack_start(&cancel_button);
+        window.set_titlebar(Some(&header));
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        body.set_margin_top(12);
+        body.set_margin_bottom(12);
+        body.set_margin_start(12);
+        body.set_margin_end(12);
+        let picture = gtk::Picture::new();
+        picture.set_size_request(640, 360);
+        body.append(&picture);
+        let label = gtk::Label::new(Some(hint));
+        label.add_css_class("dim-label");
+        label.set_wrap(true);
+        body.append(&label);
+        window.set_child(Some(&body));
+        let cancel = Rc::new(Cell::new(false));
+        let signal = cancel.clone();
+        cancel_button.connect_clicked(move |_| signal.set(true));
+        let signal = cancel.clone();
+        window.connect_close_request(move |_| {
+            signal.set(true);
+            gtk::glib::Propagation::Stop
+        });
+        let keys = gtk::EventControllerKey::new();
+        let signal = cancel.clone();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape {
+                signal.set(true);
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
+            }
+        });
+        window.add_controller(keys);
+        window.present();
+        pump();
+        Ok(Self {
+            window,
+            picture,
+            cancel,
+        })
+    }
+
+    /// Show one grey picture. Fails once the user closed the window.
+    pub fn show(
+        &mut self,
+        width: u32,
+        height: u32,
+        luma: &[u8],
+    ) -> anyhow::Result<()> {
+        let rgb: Vec<u8> = luma
+            .iter()
+            .flat_map(|value| [*value, *value, *value])
+            .collect();
+        let stride = usize::try_from(width)? * 3;
+        anyhow::ensure!(rgb.len() == stride * usize::try_from(height)?);
+        let texture = gtk::gdk::MemoryTexture::new(
+            i32::try_from(width)?,
+            i32::try_from(height)?,
+            gtk::gdk::MemoryFormat::R8g8b8,
+            &gtk::glib::Bytes::from_owned(rgb),
+            stride,
+        );
+        self.picture.set_paintable(Some(&texture));
+        pump();
+        anyhow::ensure!(!self.cancel.get(), "camera scan cancelled");
+        Ok(())
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        self.window.destroy();
+        pump();
+    }
+}
+
 fn result_page(icon: &gtk::Widget, text: &str, class: &str) -> gtk::Box {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
     page.set_valign(gtk::Align::Center);

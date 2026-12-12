@@ -174,6 +174,37 @@ fn approval_title(rp: &str, name: &str, user: Option<&str>) -> String {
     )
 }
 
+/// Ask which of several entries holding a passkey for `rp` to use. `items`
+/// are the entry name and the account of its passkey.
+pub fn choose(
+    rp: &str,
+    items: &[(String, Option<String>)],
+) -> anyhow::Result<usize> {
+    let config = rbw::config::Config::load()?;
+    let mode = rbw::unlock_ui::resolve(config.unlock_ui)?;
+    if mode == rbw::config::UnlockUi::Pinentry {
+        let names: Vec<_> =
+            items.iter().map(|(name, _)| shorten(name, 40)).collect();
+        anyhow::bail!(
+            "several entries hold a passkey for {}: {}; name one",
+            display_text(rp),
+            names.join(", ")
+        );
+    }
+    let choices: Vec<_> = items
+        .iter()
+        .map(|(name, user)| rbw::unlock_ui::Choice {
+            title: shorten(name, 60),
+            detail: user.as_deref().map(|user| shorten(user, 60)),
+        })
+        .collect();
+    let heading = format!(
+        "Several vault entries hold a passkey for {}. Which one should sign in?",
+        shorten(rp, 60)
+    );
+    rbw::unlock_ui::choose(mode, &heading, &choices, config.pinentry.timeout)
+}
+
 pub fn verify_user(
     rp: &str,
     name: &str,
@@ -259,6 +290,20 @@ pub fn source(
 
 const CAMERA_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The live camera window, when the unlock interface is GTK. Without it the
+/// scan works as well, only blind.
+fn open_preview() -> Option<rbw::unlock_ui::Preview> {
+    let config = rbw::config::Config::load().ok()?;
+    let mode = rbw::unlock_ui::resolve(config.unlock_ui).ok()?;
+    if mode != rbw::config::UnlockUi::Gtk {
+        return None;
+    }
+    rbw::unlock_ui::Preview::open(
+        "Hold the other device's screen with the QR code up to the camera.",
+    )
+    .ok()
+}
+
 fn read_payload() -> anyhow::Result<zeroize::Zeroizing<String>> {
     let mut url = zeroize::Zeroizing::new(String::new());
     if std::io::stdin().is_terminal() {
@@ -317,7 +362,14 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
         Source::Image(path) => crate::hybrid_qr::from_image_file(&path)?,
         Source::Camera(device) => {
             eprintln!("Hold the QR code in front of {device}...");
-            crate::hybrid_qr::from_camera(&device, CAMERA_TIMEOUT)?
+            {
+                let mut preview = open_preview();
+                crate::hybrid_qr::from_camera(
+                    &device,
+                    CAMERA_TIMEOUT,
+                    preview.as_mut(),
+                )?
+            }
         }
         Source::Prompt => read_payload()?,
     };

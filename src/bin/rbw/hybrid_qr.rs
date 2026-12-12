@@ -64,9 +64,12 @@ pub fn from_image_file(path: &Path) -> anyhow::Result<Zeroizing<String>> {
 }
 
 /// Watch a V4L2 camera until a QR code with a FIDO URL is in view.
+///
+/// With a `preview`, every picture is shown to the user as it is looked at.
 pub fn from_camera(
     device: &str,
     timeout: Duration,
+    mut preview: Option<&mut rbw::unlock_ui::Preview>,
 ) -> anyhow::Result<Zeroizing<String>> {
     use linuxvideo::format::{PixFormat, PixelFormat};
     let camera = linuxvideo::Device::open(Path::new(device))
@@ -83,6 +86,7 @@ pub fn from_camera(
     );
     let mut stream = capture.into_stream()?;
     let deadline = Instant::now() + timeout;
+    let mut closed = None;
     while Instant::now() < deadline {
         let found = stream.dequeue(|frame| {
             let image = if mjpeg {
@@ -97,8 +101,21 @@ pub fn from_camera(
                     frame.iter().step_by(2).copied().collect(),
                 )
             };
+            if let (Some(preview), Some(image)) = (preview.as_mut(), &image) {
+                if let Err(error) = preview.show(
+                    image.width(),
+                    image.height(),
+                    image.as_raw(),
+                ) {
+                    closed = Some(error);
+                    return Ok(None);
+                }
+            }
             Ok(image.and_then(|image| find(&image)))
         })?;
+        if let Some(error) = closed.take() {
+            return Err(error);
+        }
         if let Some(url) = found {
             return Ok(url);
         }

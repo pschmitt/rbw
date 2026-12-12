@@ -20,6 +20,8 @@ the rest:
   until the code is in view; hold the other device's screen up to it. Without
   a device, `--camera` uses the `hybridCamera` setting (Home Manager:
   `programs.rbw.settings.hybridCamera`), else `/dev/video0`.
+  With the GTK unlock interface a small window shows the camera picture
+  while rbw looks for the code.
 - The `FIDO:/` payload on standard input, then end input. When started from a
   terminal, rbw asks for it in a hidden pinentry prompt instead.
 
@@ -30,8 +32,9 @@ available through BlueZ, permission to advertise, and internet access. Before
 signing, rbw asks for the master password in the same dialog as `rbw unlock`
 (`unlockUi`: GTK, terminal or pinentry), showing the relying party and the
 account. Only one sign-in is handled per invocation; registration and
-remembering a device are not supported. An ambiguous match requires an entry
-argument. A request rbw cannot answer ends with an error and a non-zero exit
+remembering a device are not supported. When several entries hold a
+passkey for the site and the site does not name one, rbw asks which one to use
+(a list in GTK, numbers in a terminal; with pinentry, name an entry). A request rbw cannot answer ends with an error and a non-zero exit
 code.
 
 Passkeys (WebAuthn/FIDO2 credentials) synced onto a login item are fully

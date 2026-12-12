@@ -8,6 +8,19 @@
   `--image`; the old names still work. `--camera` and `--image` complete file
   paths in the shell.
 
+### Fixed
+
+* `rbw passkey remote` no longer fails when several vault entries hold a
+  passkey for the site and the site does not name one (a usernameless
+  sign-in): a list window (GTK) or numbered prompt (terminal) asks which one
+  to use. With pinentry, the error names the candidates.
+
+### Added
+
+* `rbw passkey remote --camera` shows the live camera picture in a window
+  (GTK) while it looks for the QR code, so you can see whether the screen is
+  in view.
+
 ## [2.54.0] - 2026-12-12
 
 ### Added
