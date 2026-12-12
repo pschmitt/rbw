@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.54.0] - 2026-12-12
+
 ### Added
 
 * `rbw passkey hybrid` (Linux): sign in on another device with a vault passkey

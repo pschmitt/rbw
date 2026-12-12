@@ -7,5 +7,5 @@
   "integration_type": "service",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/pschmitt/rbw/issues",
-  "version": "2.53.1"
+  "version": "2.54.0"
 }
