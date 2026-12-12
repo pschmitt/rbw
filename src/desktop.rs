@@ -667,7 +667,7 @@ mod native {
                         &(
                             "rbw",
                             0_u32,
-                            "",
+                            "rbw",
                             summary,
                             body,
                             Vec::<&str>::new(),
@@ -706,7 +706,7 @@ mod native {
                     &(
                         "rbw",
                         replace_id,
-                        "",
+                        "rbw",
                         "rbw fingerprint confirmation",
                         body,
                         Vec::<&str>::new(),

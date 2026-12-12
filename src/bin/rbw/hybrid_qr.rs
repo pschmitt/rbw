@@ -63,13 +63,134 @@ pub fn from_image_file(path: &Path) -> anyhow::Result<Zeroizing<String>> {
     })
 }
 
+/// Where the camera pictures are shown while looking for the code.
+pub enum Preview {
+    Window(rbw::unlock_ui::Preview),
+    Kitty(KittyPreview),
+}
+
+impl Preview {
+    fn show(
+        &mut self,
+        width: u32,
+        height: u32,
+        luma: &[u8],
+    ) -> anyhow::Result<()> {
+        match self {
+            Self::Window(window) => window.show(width, height, luma),
+            Self::Kitty(kitty) => kitty.show(width, height, luma),
+        }
+    }
+}
+
+/// Camera pictures drawn into the terminal with the kitty graphics protocol
+/// (`kitty`, `WezTerm`, `Ghostty`), in a box of rows reserved below the cursor and
+/// redrawn in place.
+pub struct KittyPreview {
+    last: Option<Instant>,
+}
+
+const KITTY_COLUMNS: u32 = 48;
+const KITTY_ROWS: u16 = 14;
+const KITTY_WIDTH: u32 = 480;
+const KITTY_HEIGHT: u32 = 270;
+const KITTY_INTERVAL: Duration = Duration::from_millis(100);
+
+impl KittyPreview {
+    fn supported() -> bool {
+        use std::io::IsTerminal as _;
+        let env = |name: &str| std::env::var(name).unwrap_or_default();
+        std::io::stderr().is_terminal()
+            && std::env::var_os("TMUX").is_none()
+            && (env("TERM") == "xterm-kitty"
+                || env("TERM") == "xterm-ghostty"
+                || std::env::var_os("KITTY_WINDOW_ID").is_some()
+                || matches!(
+                    env("TERM_PROGRAM").as_str(),
+                    "WezTerm" | "ghostty"
+                ))
+    }
+
+    pub fn open() -> Option<Self> {
+        use std::io::Write as _;
+        if !Self::supported() {
+            return None;
+        }
+        // Reserve the rows, then come back to the top of them.
+        let mut err = std::io::stderr().lock();
+        write!(
+            err,
+            "{}\x1b[{KITTY_ROWS}A",
+            "\n".repeat(usize::from(KITTY_ROWS))
+        )
+        .ok()?;
+        err.flush().ok()?;
+        Some(Self { last: None })
+    }
+
+    fn show(
+        &mut self,
+        width: u32,
+        height: u32,
+        luma: &[u8],
+    ) -> anyhow::Result<()> {
+        use base64::Engine as _;
+        use std::io::Write as _;
+        if self.last.is_some_and(|last| last.elapsed() < KITTY_INTERVAL) {
+            return Ok(());
+        }
+        self.last = Some(Instant::now());
+        let gray = GrayImage::from_raw(width, height, luma.to_vec())
+            .context("unexpected camera picture size")?;
+        let small = imageops::thumbnail(&gray, KITTY_WIDTH, KITTY_HEIGHT);
+        let rgb: Vec<u8> = small
+            .as_raw()
+            .iter()
+            .flat_map(|value| [*value, *value, *value])
+            .collect();
+        let data = base64::engine::general_purpose::STANDARD.encode(rgb);
+        let mut err = std::io::stderr().lock();
+        let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
+        for (index, chunk) in chunks.iter().enumerate() {
+            let more = u8::from(index + 1 < chunks.len());
+            if index == 0 {
+                write!(
+                    err,
+                    "\x1b_Ga=T,f=24,s={},v={},i=1,p=1,c={KITTY_COLUMNS},\
+                     r={KITTY_ROWS},C=1,q=2,m={more};",
+                    small.width(),
+                    small.height(),
+                )?;
+            } else {
+                write!(err, "\x1b_Gm={more};")?;
+            }
+            err.write_all(chunk)?;
+            err.write_all(b"\x1b\\")?;
+        }
+        err.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for KittyPreview {
+    fn drop(&mut self) {
+        use std::io::Write as _;
+        let mut err = std::io::stderr().lock();
+        let _ = write!(
+            err,
+            "\x1b_Ga=d,d=i,i=1,q=2\x1b\\\x1b[{KITTY_ROWS}B\r"
+        );
+        let _ = err.flush();
+    }
+}
+
 /// Watch a V4L2 camera until a QR code with a FIDO URL is in view.
 ///
 /// With a `preview`, every picture is shown to the user as it is looked at.
 pub fn from_camera(
     device: &str,
     timeout: Duration,
-    mut preview: Option<&mut rbw::unlock_ui::Preview>,
+    mut preview: Option<&mut Preview>,
 ) -> anyhow::Result<Zeroizing<String>> {
     use linuxvideo::format::{PixFormat, PixelFormat};
     let camera = linuxvideo::Device::open(Path::new(device))

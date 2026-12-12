@@ -151,6 +151,9 @@
                 # MPL-2.0 library.
                 install -Dm644 vendor/webauthn-authenticator-rs/LICENSE.md \
                   "$out/share/licenses/rbw/webauthn-authenticator-rs-MPL-2.0.txt"
+                # The icon of desktop notifications and the GTK windows.
+                install -Dm644 assets/rbw.png \
+                  "$out/share/icons/hicolor/128x128/apps/rbw.png"
               '';
             }
           );
@@ -249,7 +252,6 @@
               doCheck = true;
               nativeCheckInputs = [ pkgs.python3 ];
               postInstall = rbw.postInstall + ''
-                install -Dm644 assets/rbw.png "$out/share/icons/hicolor/128x128/apps/rbw.png"
                 install -Dm644 ${
                   pkgs.makeDesktopItem {
                     name = "org.rbw.Unlock";

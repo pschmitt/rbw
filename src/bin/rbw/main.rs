@@ -2656,6 +2656,12 @@ enum Passkey {
         image: Option<std::path::PathBuf>,
         #[arg(
             long,
+            value_enum,
+            help = "Choose the interface for the approval dialog, the entry list and the camera preview (default: the unlockUi setting)"
+        )]
+        ui: Option<rbw::config::UnlockUi>,
+        #[arg(
+            long,
             value_name = "DEVICE",
             value_hint = clap::ValueHint::FilePath,
             num_args = 0..=1,
@@ -5586,9 +5592,15 @@ fn main() {
             Passkey::Remote {
                 find_args,
                 image,
+                ui,
                 camera,
-            } => hybrid_passkey::source(image, camera)
-                .and_then(|source| hybrid_passkey::run(find_args, source)),
+            } => hybrid_passkey::source(image, camera).and_then(|source| {
+                // The same interface for the unlock, the approval and the
+                // preview.
+                commands::set_unlock_ui(ui, false);
+                hybrid_passkey::set_ui(ui);
+                hybrid_passkey::run(find_args, source)
+            }),
             Passkey::Find { find_args, rp_id } => {
                 passkey::find(&find_args, rp_id.as_deref())
             }

@@ -174,6 +174,20 @@ fn approval_title(rp: &str, name: &str, user: Option<&str>) -> String {
     )
 }
 
+static UI: std::sync::OnceLock<rbw::config::UnlockUi> =
+    std::sync::OnceLock::new();
+
+/// The interface `--ui` asked for, for the rest of this run.
+pub fn set_ui(ui: Option<rbw::config::UnlockUi>) {
+    if let Some(ui) = ui {
+        let _ = UI.set(ui);
+    }
+}
+
+fn ui_mode(config: &rbw::config::Config) -> rbw::config::UnlockUi {
+    UI.get().copied().unwrap_or(config.unlock_ui)
+}
+
 /// Ask which of several entries holding a passkey for `rp` to use. `items`
 /// are the entry name and the account of its passkey.
 pub fn choose(
@@ -181,7 +195,7 @@ pub fn choose(
     items: &[(String, Option<String>)],
 ) -> anyhow::Result<usize> {
     let config = rbw::config::Config::load()?;
-    let mode = rbw::unlock_ui::resolve(config.unlock_ui)?;
+    let mode = rbw::unlock_ui::resolve(ui_mode(&config))?;
     if mode == rbw::config::UnlockUi::Pinentry {
         let names: Vec<_> =
             items.iter().map(|(name, _)| shorten(name, 40)).collect();
@@ -205,14 +219,24 @@ pub fn choose(
     rbw::unlock_ui::choose(mode, &heading, &choices, config.pinentry.timeout)
 }
 
+/// Set when this run found the vault locked and unlocked it: the master
+/// password or fingerprint was just checked, so the approval does not ask
+/// again.
+static JUST_UNLOCKED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub fn verify_user(
     rp: &str,
     name: &str,
     user: Option<&str>,
 ) -> anyhow::Result<()> {
+    if JUST_UNLOCKED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        eprintln!("{}", approval_title(rp, name, user));
+        return Ok(());
+    }
     let config = rbw::config::Config::load()?;
     let options = rbw::unlock_ui::Options {
-        mode: rbw::unlock_ui::resolve(config.unlock_ui)?,
+        mode: rbw::unlock_ui::resolve(ui_mode(&config))?,
         no_echo: config.unlock_no_echo,
         hide_fingerprint_notice: config.unlock_hide_fingerprint_notice,
     };
@@ -290,18 +314,31 @@ pub fn source(
 
 const CAMERA_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The live camera window, when the unlock interface is GTK. Without it the
-/// scan works as well, only blind.
-fn open_preview() -> Option<rbw::unlock_ui::Preview> {
+/// The live camera picture: pictures in the terminal when it speaks the kitty
+/// graphics protocol, else a window when there is a display (`--ui gtk`
+/// insists on the window, `--ui pinentry` on none). Without a preview the scan
+/// works as well, only blind.
+fn open_preview() -> Option<crate::hybrid_qr::Preview> {
+    use rbw::config::UnlockUi;
     let config = rbw::config::Config::load().ok()?;
-    let mode = rbw::unlock_ui::resolve(config.unlock_ui).ok()?;
-    if mode != rbw::config::UnlockUi::Gtk {
-        return None;
+    let display = std::env::var_os("WAYLAND_DISPLAY").is_some()
+        || std::env::var_os("DISPLAY").is_some();
+    let mode = ui_mode(&config);
+    if matches!(mode, UnlockUi::Auto | UnlockUi::Terminal) {
+        if let Some(kitty) = crate::hybrid_qr::KittyPreview::open() {
+            return Some(crate::hybrid_qr::Preview::Kitty(kitty));
+        }
+    }
+    match mode {
+        UnlockUi::Auto if display => {}
+        UnlockUi::Gtk => {}
+        _ => return None,
     }
     rbw::unlock_ui::Preview::open(
         "Hold the other device's screen with the QR code up to the camera.",
     )
     .ok()
+    .map(crate::hybrid_qr::Preview::Window)
 }
 
 fn read_payload() -> anyhow::Result<zeroize::Zeroizing<String>> {
@@ -355,6 +392,12 @@ pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
 }
 
 fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
+    // Unlock first, before the QR code is read: the other device only waits a
+    // short while for the answer, and a locked vault fails the request.
+    let was_locked = crate::commands::unlocked().is_err();
+    crate::commands::unlock(None, None)?;
+    // Having just unlocked is the proof the approval would ask for again.
+    JUST_UNLOCKED.store(was_locked, std::sync::atomic::Ordering::SeqCst);
     // The upstream transport traces protocol frames and QR-derived state.
     // Do not let RUST_LOG expose an active hybrid session.
     log::set_max_level(log::LevelFilter::Off);

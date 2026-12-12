@@ -7,6 +7,14 @@
 * `rbw passkey hybrid` is now `rbw passkey remote` and `--qr-image` is
   `--image`; the old names still work. `--camera` and `--image` complete file
   paths in the shell.
+* `rbw passkey remote` unlocks the vault first, before the QR code is read
+  (it used to fail with "the vault is locked" after the scan), and then does
+  not ask for the master password a second time. `--ui` chooses the interface
+  for the unlock, the approval, the entry list and the camera preview. Desktop
+  notifications carry the rbw icon.
+* The camera preview also works in a terminal that speaks the kitty graphics
+  protocol (kitty, WezTerm, Ghostty), and in a window whenever there is a
+  display, not only when the unlock interface auto-detects as GTK.
 
 ### Fixed
 
