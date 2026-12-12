@@ -265,6 +265,26 @@
                     terminal = false;
                   }
                 }/share/applications/org.rbw.Unlock.desktop "$out/share/applications/org.rbw.Unlock.desktop"
+                install -Dm644 ${
+                  pkgs.makeDesktopItem {
+                    name = "org.rbw.PasskeyRemote";
+                    desktopName = "Passkey sign-in from another device";
+                    comment = "Hold the QR code of another device up to the camera and approve the passkey with rbw";
+                    exec = "rbw passkey remote --camera --ui gtk";
+                    icon = "rbw";
+                    categories = [
+                      "Utility"
+                      "Security"
+                    ];
+                    keywords = [
+                      "passkey"
+                      "webauthn"
+                      "qr"
+                      "hybrid"
+                    ];
+                    terminal = false;
+                  }
+                }/share/applications/org.rbw.PasskeyRemote.desktop "$out/share/applications/org.rbw.PasskeyRemote.desktop"
               '';
             }
           );

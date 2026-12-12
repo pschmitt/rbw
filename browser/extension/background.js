@@ -1273,9 +1273,9 @@ async function handle(message) {
         await checkDocument(p);
         // The agent side does the rest: it syncs when its copy is stale, and
         // confirms the new counter after answering (see `passkeySyncFailure`).
-        result = await native({ action: "passkey_get", account, item: message.item || null, password: typeof message.password === "string" ? message.password : null, origin: p.origin, options: p.options });
+        result = await native({ action: "passkey_get", account, item: message.item || null, password: typeof message.password === "string" ? message.password : null, fingerprint: message.fingerprint === true, origin: p.origin, options: p.options });
       } else {
-        result = await native({ action: "passkey_create", account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, origin: p.origin, options: p.options });
+        result = await native({ action: "passkey_create", account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, fingerprint: message.fingerprint === true, origin: p.origin, options: p.options });
       }
       await checkDocument(p);
       if (!pending.has(p.id)) throw new Error("The request was cancelled.");

@@ -35,7 +35,14 @@ account. When the vault was locked and rbw unlocked it for this run, that
 prompt is skipped: the password was just entered. `passkeyRemoteSkipPassword`
 (`rbw config set passkeyRemoteSkipPassword true`; Home Manager:
 `programs.rbw.settings.passkeyRemoteSkipPassword`) skips it always; it is off
-by default. Only one sign-in is handled per invocation; registration and
+by default. The `rbw-gtk` package installs a launcher entry, "Passkey sign-in
+from another device", that runs `rbw passkey remote --camera --ui gtk` (the
+camera comes from `hybridCamera`). Desktop notifications follow the sign-in
+and update in place. On an account with an enrolled fingerprint unlock (`unlock.secretService.fingerprint`), a scan of
+the finger counts as the master password in that dialog, as when unlocking
+(not in SSH sessions or with `--no-fingerprint`, as for unlocking). The browser
+extension's popup offers the same Fingerprint button when a site requires user
+verification. Only one sign-in is handled per invocation; registration and
 remembering a device are not supported. When several entries hold a
 passkey for the site and the site does not name one, rbw asks which one to use
 (a list in GTK, numbers in a terminal; with pinentry, name an entry). A request rbw cannot answer ends with an error and a non-zero exit

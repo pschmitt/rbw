@@ -157,6 +157,9 @@ enum Operation {
     },
     PasskeyGet {
         password: Option<String>,
+        // Verify with a scan of the enrolled finger instead of a password.
+        #[serde(default)]
+        fingerprint: bool,
         item: String,
         origin: String,
         options: Value,
@@ -170,6 +173,8 @@ enum Operation {
     PasskeyCreate {
         replace_credential: Option<String>,
         password: Option<String>,
+        #[serde(default)]
+        fingerprint: bool,
         item: Option<String>,
         origin: String,
         options: Value,
@@ -726,6 +731,26 @@ fn request_item(operation: &Operation) -> Option<&str> {
         | Operation::PasskeyCreate { item, .. } => item.as_deref(),
         _ => None,
     }
+}
+
+// The master password that verifies a passkey: the one the extension sent,
+// or, for `fingerprint`, the one a scan of the enrolled finger releases (the
+// same credential as the fingerprint unlock; the vault checks it as usual).
+fn passkey_password(
+    password: Option<String>,
+    fingerprint: bool,
+) -> anyhow::Result<Option<zeroize::Zeroizing<String>>> {
+    if !fingerprint {
+        return Ok(password.map(zeroize::Zeroizing::new));
+    }
+    ensure!(password.is_none(), "fingerprint takes no password");
+    let config = rbw::config::Config::load()?;
+    let desktop =
+        fingerprint_unlock(&config, actions::current_account().as_deref())
+            .context("fingerprint unlock is not enrolled")?;
+    Ok(Some(zeroize::Zeroizing::new(rbw::desktop::unlock(
+        &desktop,
+    )?)))
 }
 
 // The configured account whose local vault holds `item`, if any. Reads only
@@ -1652,15 +1677,19 @@ fn dispatch(
                 }
                 Operation::PasskeyGet {
                     password,
+                    fingerprint,
                     item,
                     origin,
                     options,
-                } => passkeys::authenticate_synced(
-                    &item,
-                    &origin,
-                    &options,
-                    password.as_deref(),
-                ),
+                } => {
+                    let password = passkey_password(password, fingerprint)?;
+                    passkeys::authenticate_synced(
+                        &item,
+                        &origin,
+                        &options,
+                        password.as_deref().map(String::as_str),
+                    )
+                }
                 Operation::PasskeyVerify {
                     item,
                     origin,
@@ -1672,16 +1701,20 @@ fn dispatch(
                 Operation::PasskeyCreate {
                     replace_credential,
                     password,
+                    fingerprint,
                     item,
                     origin,
                     options,
-                } => passkeys::register(
-                    item.as_deref(),
-                    replace_credential.as_deref(),
-                    &origin,
-                    &options,
-                    password.as_deref(),
-                ),
+                } => {
+                    let password = passkey_password(password, fingerprint)?;
+                    passkeys::register(
+                        item.as_deref(),
+                        replace_credential.as_deref(),
+                        &origin,
+                        &options,
+                        password.as_deref().map(String::as_str),
+                    )
+                }
                 Operation::Detail { item, trashed } => {
                     let entry = if trashed {
                         db.entries

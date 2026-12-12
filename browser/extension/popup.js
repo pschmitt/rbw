@@ -615,11 +615,13 @@ let vaultListed = false;
 // `browser.passkeyAssumeVerified` in rbw's config: an unlocked vault counts as
 // WebAuthn user verification, so required verification asks for nothing.
 let passkeyAssumeVerified = false;
+// The account has an enrolled fingerprint: a scan can verify a passkey too.
+let passkeyFingerprint = false;
 async function refresh(knownStatus = null, skipList = false) {
   loading(true);
   try {
   clearVault();
-  const status = knownStatus || await request("status"); unlocked = status.unlocked; passkeyAssumeVerified = status.passkeyAssumeVerified === true;
+  const status = knownStatus || await request("status"); unlocked = status.unlocked; passkeyAssumeVerified = status.passkeyAssumeVerified === true; passkeyFingerprint = status.fingerprint === true;
   renderAccounts(status.accounts || [], status.primary, preference.popupAccount, status.accountStates || [], status.accountColors);
   $("state").textContent = unlocked ? (status.merged ? t("accountsUnlockedShared", status.accountStates.filter(a => a.unlocked).length, status.accountStates.length) : t("unlockedShared")) : t("locked");
   if (remoteMode !== (status.remote === true)) {
@@ -1789,11 +1791,11 @@ async function showApproval(id) {
     $("approval-items").classList.remove("is-verifying"); $("approval-verification").hidden = true;
     setApprovalBusy(false, intro);
   };
-  const complete = async (row, item, replacement, password = null) => {
+  const complete = async (row, item, replacement, password = null, fingerprint = false) => {
     $("approval-verification").hidden = true; $("approval-items").classList.remove("is-verifying");
     row.classList.add("is-selected"); state(row, element("span", null, "spinner"));
     setApprovalBusy(true, create ? t("savingPasskey") : row.dataset.username ? t("signingInAs", row.dataset.username) : t("signingIn"));
-    try { await request("passkey_approve", { request: id, item, password, replaceCredential: replacement?.credential_id }); }
+    try { await request("passkey_approve", { request: id, item, password, fingerprint, replaceCredential: replacement?.credential_id }); }
     catch (err) { reset(row); throw err; }
     row.classList.add("is-done"); state(row, icon("check"));
     $("approval-description").textContent = create ? t("passkeySaved") : t("signedIn"); $("approval-description").classList.add("is-done");
@@ -1815,6 +1817,8 @@ async function showApproval(id) {
     $("approval-items").classList.add("is-verifying"); $("approval-verification").hidden = false;
     $("approval-description").textContent = t("verifyItIsYou", row.dataset.name);
     $("approval-password").focus();
+    $("approval-fingerprint").hidden = !passkeyFingerprint;
+    $("approval-fingerprint").onclick = () => { $("approval-password").value = ""; attempt(() => complete(row, item, replacement, null, true)); };
     $("approval-verify-back").onclick = () => { $("approval-password").value = ""; reset(row); };
     $("approval-verification").onsubmit = event => {
       event.preventDefault(); const password = $("approval-password").value; $("approval-password").value = "";

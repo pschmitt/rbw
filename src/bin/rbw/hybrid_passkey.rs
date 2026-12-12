@@ -229,6 +229,26 @@ pub fn choose(
 /// Set when this run found the vault locked and unlocked it: the master
 /// password or fingerprint was just checked, so the approval does not ask
 /// again.
+// The one desktop notification of this sign-in, updated in place as it goes.
+static NOTICE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+
+/// Show the sign-in's state on the desktop, replacing the previous state.
+/// `last` lets it fade out sooner than the ones that still have a step to go.
+fn notice(summary: &str, body: &str, last: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let expire = if last { 10_000 } else { 60_000 };
+    NOTICE.store(
+        rbw::desktop::notify_replace(
+            NOTICE.load(SeqCst),
+            summary,
+            body,
+            expire,
+        ),
+        SeqCst,
+    );
+}
+
 static JUST_UNLOCKED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -244,6 +264,22 @@ pub fn verify_user(
         eprintln!("{}", approval_title(rp, name, user));
         return Ok(());
     }
+    // A scan of the enrolled finger counts as the master password, as when
+    // unlocking.
+    let fingerprint = crate::commands::fingerprint_approval();
+    notice(
+        "Passkey sign-in: approval needed",
+        &format!(
+            "{}\nEnter your master password{} to approve.",
+            approval_title(rp, name, user),
+            if fingerprint.is_some() {
+                " or scan a finger"
+            } else {
+                ""
+            }
+        ),
+        false,
+    );
     let options = rbw::unlock_ui::Options {
         mode: rbw::unlock_ui::resolve(ui_mode(&config))?,
         no_echo: config.unlock_no_echo,
@@ -264,7 +300,7 @@ pub fn verify_user(
                 actions::verify_master_password(password)
             });
         rbw::desktop::unlock_with_dialog(
-            None,
+            fingerprint.as_ref(),
             options,
             &title,
             config.pinentry.timeout,
@@ -273,9 +309,26 @@ pub fn verify_user(
         return Ok(());
     }
     let description = format!(
-        "Approve passkey for {}\n{} ({})\nEnter your master password to verify.",
-        display_text(rp), display_text(name), display_text(user.unwrap_or("no username"))
+        "Approve passkey for {}\n{} ({})\nEnter your master password{} to verify.",
+        display_text(rp),
+        display_text(name),
+        display_text(user.unwrap_or("no username")),
+        if fingerprint.is_some() { " or scan a finger" } else { "" }
     );
+    if let Some(desktop) = &fingerprint {
+        rbw::desktop::unlock_with_pinentry(
+            desktop,
+            &config.pinentry,
+            &actions::get_environment(),
+            &description,
+            |password| {
+                let password = std::str::from_utf8(password.password())
+                    .context("password is not UTF-8")?;
+                actions::verify_master_password(password)
+            },
+        )?;
+        return Ok(());
+    }
     let response =
         tokio::runtime::Runtime::new()?.block_on(rbw::pinentry::getpin(
             &config.pinentry.command,
@@ -426,6 +479,7 @@ impl UiCallback for Progress {
             style::dim("caBLE", color),
             style::uri(text, color)
         );
+        notice("Passkey sign-in", &format!("{text}\u{2026}"), false);
     }
 }
 
@@ -448,16 +502,18 @@ pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
                     color
                 )
             );
-            rbw::desktop::notify(
+            notice(
                 "Passkey approved",
                 "Sent to the other device. It should continue now.",
+                true,
             );
             Ok(())
         }
         Err(err) => {
-            rbw::desktop::notify(
+            notice(
                 "Passkey sign-in failed",
                 &display_text(&format!("{err:#}")),
+                true,
             );
             Err(err)
         }
@@ -474,6 +530,14 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
     // The upstream transport traces protocol frames and QR-derived state.
     // Do not let RUST_LOG expose an active hybrid session.
     log::set_max_level(log::LevelFilter::Off);
+    notice(
+        "Passkey sign-in",
+        match source {
+            Source::Camera(_) => "Looking for the QR code\u{2026}",
+            _ => "Reading the QR code\u{2026}",
+        },
+        false,
+    );
     let url = match source {
         Source::Image(path) => crate::hybrid_qr::from_image_file(&path)?,
         Source::Camera(device) => {

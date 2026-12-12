@@ -4,7 +4,8 @@
 #[cfg(target_os = "linux")]
 pub use native::{
     broker_enrolled, credential_string, fingerprint, fingerprint_for_user,
-    notify, remove, store, unlock, unlock_with_dialog, unlock_with_pinentry,
+    notify, notify_replace, remove, store, unlock, unlock_with_dialog,
+    unlock_with_pinentry,
 };
 
 #[cfg(not(target_os = "linux"))]
@@ -651,37 +652,58 @@ mod native {
     /// Show a desktop notification. Best effort: a missing session bus or
     /// notification service is not an error, the caller reports on stderr.
     pub fn notify(summary: &str, body: &str) {
-        let _ = run(async {
-            timeout(Duration::from_secs(2), async {
-                let connection = Connection::session().await?;
-                let proxy = Proxy::new(
-                    &connection,
-                    "org.freedesktop.Notifications",
-                    "/org/freedesktop/Notifications",
-                    "org.freedesktop.Notifications",
-                )
-                .await?;
-                proxy
-                    .call::<_, _, u32>(
-                        "Notify",
-                        &(
-                            "rbw",
-                            0_u32,
-                            "rbw",
-                            summary,
-                            body,
-                            Vec::<&str>::new(),
-                            HashMap::<&str, Variant<'_>>::new(),
-                            10000_i32,
-                        ),
+        notify_replace(0, summary, body, 10_000);
+    }
+
+    /// Show a notification, or update the one `replace_id` names in place
+    /// (0: a new one), and return its id for the next update.
+    ///
+    /// `expire_ms` is how long it stays. Best effort: without a notification
+    /// service the id stays as it was. Safe to call from inside a Tokio
+    /// runtime: the D-Bus call runs on a thread of its own.
+    pub fn notify_replace(
+        replace_id: u32,
+        summary: &str,
+        body: &str,
+        expire_ms: i32,
+    ) -> u32 {
+        let (summary, body) = (summary.to_owned(), body.to_owned());
+        std::thread::spawn(move || {
+            run(async {
+                timeout(Duration::from_secs(2), async {
+                    let connection = Connection::session().await?;
+                    let proxy = Proxy::new(
+                        &connection,
+                        "org.freedesktop.Notifications",
+                        "/org/freedesktop/Notifications",
+                        "org.freedesktop.Notifications",
                     )
-                    .await
-                    .map(|_| ())
-                    .map_err(anyhow::Error::from)
+                    .await?;
+                    proxy
+                        .call::<_, _, u32>(
+                            "Notify",
+                            &(
+                                "rbw",
+                                replace_id,
+                                "rbw",
+                                summary.as_str(),
+                                body.as_str(),
+                                Vec::<&str>::new(),
+                                HashMap::<&str, Variant<'_>>::new(),
+                                expire_ms,
+                            ),
+                        )
+                        .await
+                        .map_err(anyhow::Error::from)
+                })
+                .await
+                .context("notification timed out")?
             })
-            .await
-            .context("notification timed out")?
-        });
+        })
+        .join()
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(replace_id)
     }
 
     async fn notification(

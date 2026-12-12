@@ -85,7 +85,7 @@
 <form id="approval-verification" class="field" hidden>
 <p class="hint" data-i18n="thisSiteAsksYouTo">This site asks you to verify it is you. Enter your master password to continue.</p>
 <label data-i18n-text="masterPassword">Master password<div class="editor-secret"><input id="approval-password" type="password" autocomplete="off" maxlength="4096" spellcheck="false" required><button type="button" id="approval-reveal" class="icon" aria-label="Show" title="Show" data-i18n-title="show" data-i18n-aria-label="show"><span data-icon="eye"></span></button></div></label>
-<div class="actions"><button type="submit" class="primary" data-i18n-text="verifyAndContinue"><span data-icon="check"></span>Verify and continue</button><button type="button" id="approval-verify-back" data-i18n-text="back"><span data-icon="back"></span>Back</button></div>
+<div class="actions"><button type="submit" class="primary" data-i18n-text="verifyAndContinue"><span data-icon="check"></span>Verify and continue</button><button type="button" id="approval-fingerprint" hidden data-i18n-text="fingerprint"><span data-icon="fingerprint"></span>Fingerprint</button><button type="button" id="approval-verify-back" data-i18n-text="back"><span data-icon="back"></span>Back</button></div>
 </form>
 <div id="approval-alternatives" class="passkey-alternatives">
   <button id="use-device" data-i18n-text="anotherAuthenticator"><span data-icon="key"></span>Another authenticator</button>

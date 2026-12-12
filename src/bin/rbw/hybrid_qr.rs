@@ -99,13 +99,14 @@ pub struct KittyPreview {
     settings: Option<rustix::termios::Termios>,
 }
 
+const SEARCH_INTERVAL: Duration = Duration::from_millis(200);
 const KITTY_COLUMNS: u32 = 48;
 const KITTY_ROWS: u16 = 14;
 const KITTY_WIDTH: u32 = 480;
 const KITTY_HEIGHT: u32 = 270;
-const KITTY_INTERVAL: Duration = Duration::from_millis(100);
+const KITTY_INTERVAL: Duration = Duration::from_millis(33);
 // Through tmux every picture crosses one more layer: fewer of them.
-const KITTY_INTERVAL_TMUX: Duration = Duration::from_millis(250);
+const KITTY_INTERVAL_TMUX: Duration = Duration::from_millis(100);
 
 /// `Some(wrap)` when graphics commands can reach the terminal: `wrap` inside
 /// tmux (which has to be told to pass them on), else plain. `None` when tmux
@@ -259,7 +260,15 @@ impl KittyPreview {
             .iter()
             .flat_map(|value| [*value, *value, *value])
             .collect();
-        let data = base64::engine::general_purpose::STANDARD.encode(rgb);
+        // Grey pictures shrink a lot: less to push through the terminal (and
+        // tmux), which is what limits the frame rate.
+        let mut packed = flate2::write::ZlibEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        );
+        packed.write_all(&rgb)?;
+        let data = base64::engine::general_purpose::STANDARD
+            .encode(packed.finish()?);
         let mut err = std::io::stderr().lock();
         // Back to the saved place, wherever the cursor wandered off to.
         err.write_all(b"\x1b8")?;
@@ -271,7 +280,7 @@ impl KittyPreview {
             let more = u8::from(index + 1 < chunks.len());
             let control = if index == 0 {
                 format!(
-                    "a=T,f=24,s={},v={},i={id},p=1,z={layer},\
+                    "a=T,f=24,s={},v={},i={id},p=1,z={layer},o=z,\
                      c={KITTY_COLUMNS},r={KITTY_ROWS},C=1,q=2,m={more}",
                     small.width(),
                     small.height(),
@@ -345,6 +354,9 @@ pub fn from_camera(
     let mut stream = capture.into_stream()?;
     let deadline = Instant::now() + timeout;
     let mut closed = None;
+    // Looking for the QR code costs far more than showing the picture: do it
+    // a few times a second, so the preview keeps its pace.
+    let mut last_search: Option<Instant> = None;
     while Instant::now() < deadline {
         let found = stream.dequeue(|frame| {
             let image = if mjpeg {
@@ -369,6 +381,13 @@ pub fn from_camera(
                     return Ok(None);
                 }
             }
+            if preview.is_some()
+                && last_search
+                    .is_some_and(|at| at.elapsed() < SEARCH_INTERVAL)
+            {
+                return Ok(None);
+            }
+            last_search = Some(Instant::now());
             Ok(image.and_then(|image| find(&image)))
         })?;
         if let Some(error) = closed.take() {

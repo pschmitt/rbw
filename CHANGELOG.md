@@ -18,6 +18,16 @@
 * In the terminal, `q`, Escape or Ctrl-C cancels the camera scan, and typed
   characters no longer echo into the kitty preview. Under tmux the preview no
   longer flashes: each picture is drawn over the old one before that is removed.
+* A fingerprint scan approves a passkey like the master password does: in the
+  `rbw passkey remote` dialog and in the extension popup when a site requires
+  user verification (accounts with an enrolled fingerprint unlock).
+* The kitty camera preview is smoother: zlib-compressed pictures, a shorter
+  interval, and the QR search no longer runs on every frame.
+* The desktop notifications of `rbw passkey remote` update in place as the
+  sign-in goes (looking for the QR code, connecting, waiting for approval,
+  approved or failed) instead of piling up.
+* A launcher entry, "Passkey sign-in from another device" (`rbw-gtk`
+  package): it runs `rbw passkey remote --camera --ui gtk`.
 * The progress and result lines of `rbw passkey remote` are coloured.
 * The camera preview also works in a terminal that speaks the kitty graphics
   protocol (kitty, WezTerm, Ghostty), and in a window whenever there is a

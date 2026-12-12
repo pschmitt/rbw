@@ -346,6 +346,20 @@ thread_local! {
     pub(super) static UNLOCK_UI_OVERRIDE: std::cell::Cell<Option<rbw::config::UnlockUi>> = const { std::cell::Cell::new(None) };
 }
 
+/// The enrolled fingerprint unlock of the active account, when a scan may
+/// stand in for the master password now: it is enrolled, and neither
+/// `--no-fingerprint`, `RBW_NO_FINGERPRINT` nor an SSH session skips it.
+/// Approving a passkey asks the same question as unlocking.
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+pub fn fingerprint_approval() -> Option<rbw::config::SecretServiceUnlock> {
+    let account = active_account().ok()?;
+    let desktop = account
+        .unlock
+        .secret_service
+        .filter(|desktop| desktop.fingerprint)?;
+    (!skip_fingerprint(true)).then_some(desktop)
+}
+
 pub fn set_unlock_no_fingerprint(no_fingerprint: bool) {
     UNLOCK_NO_FINGERPRINT.with(|value| value.set(no_fingerprint));
 }
