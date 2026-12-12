@@ -2,14 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+* `rbw passkey hybrid` is now `rbw passkey remote` and `--qr-image` is
+  `--image`; the old names still work. `--camera` and `--image` complete file
+  paths in the shell.
+
 ## [2.54.0] - 2026-12-12
 
 ### Added
 
-* `rbw passkey remote` (Linux; `hybrid` and `--qr-image` still work as
-  aliases): sign in on another device with a vault passkey through its "use a
-  passkey on another device" QR code (the CTAP hybrid transport, over
-  Bluetooth LE). Give it the code as a picture (`--image`),
+* `rbw passkey hybrid` (Linux): sign in on another device with a vault passkey
+  through its "use a passkey on another device" QR code (the CTAP hybrid
+  transport, over Bluetooth LE). Give it the code as a picture (`--qr-image`),
   with a camera (`--camera`; the device comes from the new `hybridCamera`
   setting, also a Home Manager option, else `/dev/video0`) or on standard
   input. The master password is asked in the unlock dialog, which names the
