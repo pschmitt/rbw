@@ -136,7 +136,10 @@ impl KittyPreview {
     ) -> anyhow::Result<()> {
         use base64::Engine as _;
         use std::io::Write as _;
-        if self.last.is_some_and(|last| last.elapsed() < KITTY_INTERVAL) {
+        if self
+            .last
+            .is_some_and(|last| last.elapsed() < KITTY_INTERVAL)
+        {
             return Ok(());
         }
         self.last = Some(Instant::now());
@@ -176,10 +179,8 @@ impl Drop for KittyPreview {
     fn drop(&mut self) {
         use std::io::Write as _;
         let mut err = std::io::stderr().lock();
-        let _ = write!(
-            err,
-            "\x1b_Ga=d,d=i,i=1,q=2\x1b\\\x1b[{KITTY_ROWS}B\r"
-        );
+        let _ =
+            write!(err, "\x1b_Ga=d,d=i,i=1,q=2\x1b\\\x1b[{KITTY_ROWS}B\r");
         let _ = err.flush();
     }
 }
