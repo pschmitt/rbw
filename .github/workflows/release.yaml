@@ -83,7 +83,8 @@ jobs:
           tool: cargo-ndk@4.1.2
       - name: Build (musl)
         if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: TARGET_CC=clang-18 TARGET_AR=llvm-ar-18 cargo build --locked --release --target x86_64-unknown-linux-musl
+        # No hybrid passkey support (it needs Bluetooth through D-Bus), as in the build workflow.
+        run: TARGET_CC=clang-18 TARGET_AR=llvm-ar-18 cargo build --locked --release --no-default-features --features clipboard --target x86_64-unknown-linux-musl
       - name: Build (android)
         if: matrix.target == 'aarch64-linux-android'
         run: cargo ndk --target aarch64-linux-android --platform 24 -- build --locked --release --no-default-features
