@@ -5,11 +5,22 @@
 ### Added
 
 * `rbw passkey hybrid` (Linux): sign in on another device with a vault passkey
-  through its "use a passkey on another device" QR code (CTAP hybrid transport
-  over Bluetooth LE). Give it the code as a picture (`--qr-image`), with a
-  camera (`--camera`, device from the new `hybridCamera` setting, also a Home
-  Manager option) or on standard input; the master password is asked in the
-  `rbw unlock` dialog.
+  through its "use a passkey on another device" QR code (the CTAP hybrid
+  transport, over Bluetooth LE). Give it the code as a picture (`--qr-image`),
+  with a camera (`--camera`; the device comes from the new `hybridCamera`
+  setting, also a Home Manager option, else `/dev/video0`) or on standard
+  input. The master password is asked in the unlock dialog, which names the
+  vault entry and its account like the browser extension's passkey prompt. The
+  command ends with a message on stderr and a desktop notification. The
+  transport library is vendored and has had no security review; builds with
+  `--no-default-features` leave the command out. See `docs/passkeys.md`.
+
+### Changed
+
+* The extension's passkey prompt and browser-daemon's live view no longer show
+  a rounded badge with the site: the account row below already names it.
+* Updated tokio and rustls; the agent's mTLS server uses rustls'
+  `builder_with_provider`, as rustls 0.23.49 deprecates `builder`.
 
 ## [2.53.1] - 2026-12-11
 
