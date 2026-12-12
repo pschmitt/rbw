@@ -28,6 +28,9 @@
   approved or failed) instead of piling up.
 * A launcher entry, "Passkey sign-in from another device" (`rbw-gtk`
   package): it runs `rbw passkey remote --camera --ui gtk`.
+* In the GTK interface, the camera window stays open after the QR code is
+  read and shows how the sign-in goes (connecting, waiting for approval,
+  approved or failed); Cancel or closing it stops the sign-in.
 * The progress and result lines of `rbw passkey remote` are coloured.
 * The camera preview also works in a terminal that speaks the kitty graphics
   protocol (kitty, WezTerm, Ghostty), and in a window whenever there is a

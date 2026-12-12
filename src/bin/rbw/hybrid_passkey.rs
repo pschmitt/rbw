@@ -233,10 +233,74 @@ pub fn choose(
 static NOTICE: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
+thread_local! {
+    // The window that showed the camera's pictures, kept for the whole
+    // sign-in: it lives on the thread that runs the sign-in.
+    static WINDOW: std::cell::RefCell<Option<rbw::unlock_ui::Preview>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+// The state to show next, from any thread; the window's thread picks it up.
+static STATUS: std::sync::Mutex<Option<(String, String, Option<bool>)>> =
+    std::sync::Mutex::new(None);
+
+fn status(title: &str, detail: &str, outcome: Option<bool>) {
+    if let Ok(mut next) = STATUS.lock() {
+        *next = Some((title.to_owned(), detail.to_owned(), outcome));
+    }
+    apply_status();
+}
+
+/// Show the pending state, when this thread owns the window.
+fn apply_status() {
+    WINDOW.with(|window| {
+        if let Some(window) = window.borrow_mut().as_mut() {
+            let next = STATUS.lock().ok().and_then(|mut next| next.take());
+            if let Some((title, detail, outcome)) = next {
+                window.state(&title, &detail, outcome);
+            }
+        }
+    });
+}
+
+/// Keep the window alive while the sign-in waits on the network, and end the
+/// wait when the user closes it. Never ends without a window.
+async fn keep_window_alive() {
+    if WINDOW.with(|window| window.borrow().is_none()) {
+        std::future::pending::<()>().await;
+    }
+    let mut interval = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        interval.tick().await;
+        apply_status();
+        let open = WINDOW.with(|window| {
+            window
+                .borrow()
+                .as_ref()
+                .is_none_or(|window| window.tick().is_ok())
+        });
+        if !open {
+            return;
+        }
+    }
+}
+
+/// Show the end of the sign-in in the window, keep it there for a moment and
+/// close it.
+fn finish_window(ok: bool) {
+    apply_status();
+    if let Some(window) = WINDOW.with(|window| window.borrow_mut().take()) {
+        window.linger(Duration::from_secs(if ok { 2 } else { 8 }));
+    }
+}
+
 /// Show the sign-in's state on the desktop, replacing the previous state.
 /// `last` lets it fade out sooner than the ones that still have a step to go.
 fn notice(summary: &str, body: &str, last: bool) {
     use std::sync::atomic::Ordering::SeqCst;
+    if !last {
+        status(summary, body, None);
+    }
     let expire = if last { 10_000 } else { 60_000 };
     NOTICE.store(
         rbw::desktop::notify_replace(
@@ -507,14 +571,19 @@ pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
                 "Sent to the other device. It should continue now.",
                 true,
             );
+            status(
+                "Passkey approved",
+                "Sent to the other device. It should continue now.",
+                Some(true),
+            );
+            finish_window(true);
             Ok(())
         }
         Err(err) => {
-            notice(
-                "Passkey sign-in failed",
-                &display_text(&format!("{err:#}")),
-                true,
-            );
+            let detail = display_text(&format!("{err:#}"));
+            notice("Passkey sign-in failed", &detail, true);
+            status("Passkey sign-in failed", &detail, Some(false));
+            finish_window(false);
             Err(err)
         }
     }
@@ -542,14 +611,25 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
         Source::Image(path) => crate::hybrid_qr::from_image_file(&path)?,
         Source::Camera(device) => {
             eprintln!("Hold the QR code in front of {device}...");
+            let mut preview = open_preview();
+            let url = crate::hybrid_qr::from_camera(
+                &device,
+                CAMERA_TIMEOUT,
+                preview.as_mut(),
+            )?;
+            // A window stays for the rest of the sign-in and shows how it
+            // goes; a terminal preview ends here.
+            if let Some(window) =
+                preview.and_then(crate::hybrid_qr::Preview::into_window)
             {
-                let mut preview = open_preview();
-                crate::hybrid_qr::from_camera(
-                    &device,
-                    CAMERA_TIMEOUT,
-                    preview.as_mut(),
-                )?
+                WINDOW.with(|slot| *slot.borrow_mut() = Some(window));
+                status(
+                    "Passkey sign-in",
+                    "QR code found. Connecting to the other device\u{2026}",
+                    None,
+                );
             }
+            url
         }
         Source::Prompt => read_payload()?,
     };
@@ -573,19 +653,22 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
             handled: false,
             failed: false,
         };
-        let result = tokio::time::timeout(
-            Duration::from_secs(120),
-            share_cable_authenticator(
-                &mut vault,
-                info,
-                url.trim(),
-                &mut advertiser,
-                &Progress,
-                ShareCableAuthenticatorOptions::default(),
-            ),
-        )
-        .await
-        .context("hybrid request timed out")?;
+        let result = tokio::select! {
+            result = tokio::time::timeout(
+                Duration::from_secs(120),
+                share_cable_authenticator(
+                    &mut vault,
+                    info,
+                    url.trim(),
+                    &mut advertiser,
+                    &Progress,
+                    ShareCableAuthenticatorOptions::default(),
+                ),
+            ) => result.context("hybrid request timed out")?,
+            () = keep_window_alive() => {
+                anyhow::bail!("sign-in cancelled")
+            }
+        };
         result.context("hybrid request failed")?;
         anyhow::ensure!(
             vault.handled,

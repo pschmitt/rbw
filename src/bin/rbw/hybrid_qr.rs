@@ -70,6 +70,15 @@ pub enum Preview {
 }
 
 impl Preview {
+    /// The window, to keep it for the rest of the sign-in; a terminal preview
+    /// ends here instead.
+    pub fn into_window(self) -> Option<rbw::unlock_ui::Preview> {
+        match self {
+            Self::Window(window) => Some(window),
+            Self::Kitty(_) => None,
+        }
+    }
+
     fn show(
         &mut self,
         width: u32,

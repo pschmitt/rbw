@@ -57,6 +57,23 @@ impl Preview {
     ) -> anyhow::Result<()> {
         match self.0 {}
     }
+
+    pub fn state(
+        &mut self,
+        _title: &str,
+        _detail: &str,
+        _outcome: Option<bool>,
+    ) {
+        match self.0 {}
+    }
+
+    pub fn tick(&self) -> anyhow::Result<()> {
+        match self.0 {}
+    }
+
+    pub fn linger(&self, _duration: std::time::Duration) {
+        match self.0 {}
+    }
 }
 
 /// One line of a list the user picks from.

@@ -591,6 +591,11 @@ pub(super) fn choose(
 pub struct Preview {
     window: gtk::Window,
     picture: gtk::Picture,
+    stack: gtk::Stack,
+    spinner: gtk::Spinner,
+    heading: gtk::Label,
+    hint: gtk::Label,
+    cancel_button: gtk::Button,
     cancel: Rc<Cell<bool>>,
 }
 
@@ -615,8 +620,24 @@ impl Preview {
         body.set_margin_start(12);
         body.set_margin_end(12);
         let picture = gtk::Picture::new();
-        picture.set_size_request(640, 360);
-        body.append(&picture);
+        // The camera's pictures first; once the QR code is read, the same
+        // window shows how the sign-in goes.
+        let stack = gtk::Stack::new();
+        stack.set_size_request(640, 360);
+        stack.add_named(&picture, Some("camera"));
+        let status = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        status.set_valign(gtk::Align::Center);
+        status.set_halign(gtk::Align::Center);
+        let spinner = gtk::Spinner::new();
+        spinner.set_size_request(48, 48);
+        status.append(&spinner);
+        let heading = gtk::Label::new(None);
+        heading.add_css_class("title-2");
+        heading.set_wrap(true);
+        heading.set_justify(gtk::Justification::Center);
+        status.append(&heading);
+        stack.add_named(&status, Some("status"));
+        body.append(&stack);
         let label = gtk::Label::new(Some(hint));
         label.add_css_class("dim-label");
         label.set_wrap(true);
@@ -646,8 +667,60 @@ impl Preview {
         Ok(Self {
             window,
             picture,
+            stack,
+            spinner,
+            heading,
+            hint: label,
+            cancel_button,
             cancel,
         })
+    }
+
+    /// Replace the camera's pictures with a state: a `title` with the
+    /// `detail` below it. `outcome` is `None` while the sign-in is going on
+    /// (a spinner), then `Some(true)` for done and `Some(false)` for failed.
+    pub fn state(
+        &mut self,
+        title: &str,
+        detail: &str,
+        outcome: Option<bool>,
+    ) {
+        self.window.set_title(Some(title));
+        self.heading.set_text(title);
+        self.hint.set_text(detail);
+        for class in ["success", "error"] {
+            self.heading.remove_css_class(class);
+        }
+        match outcome {
+            Some(true) => self.heading.add_css_class("success"),
+            Some(false) => self.heading.add_css_class("error"),
+            None => {}
+        }
+        self.spinner.set_visible(outcome.is_none());
+        self.spinner.set_spinning(outcome.is_none());
+        self.cancel_button.set_label(if outcome.is_none() {
+            "Cancel"
+        } else {
+            "Close"
+        });
+        self.stack.set_visible_child_name("status");
+        pump();
+    }
+
+    /// Keep the window responsive. Fails once the user closed it.
+    pub fn tick(&self) -> anyhow::Result<()> {
+        pump();
+        anyhow::ensure!(!self.cancel.get(), "cancelled");
+        Ok(())
+    }
+
+    /// Show the window for `duration` at most, or until the user closes it.
+    pub fn linger(&self, duration: std::time::Duration) {
+        let deadline = std::time::Instant::now() + duration;
+        while std::time::Instant::now() < deadline && !self.cancel.get() {
+            pump();
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
     }
 
     /// Show one grey picture. Fails once the user closed the window.
