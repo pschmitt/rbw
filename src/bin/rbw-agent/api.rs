@@ -638,10 +638,11 @@ fn tls_config_at(
     // rustls with ring only and the verifier needs only its signature
     // algorithms.
     #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
+    let provider =
+        std::sync::Arc::new(rustls::crypto::ring::default_provider());
     let verifier = WebPkiClientVerifier::builder_with_provider(
         std::sync::Arc::new(roots),
-        std::sync::Arc::new(provider),
+        provider.clone(),
     )
     .build()
     .context("failed to configure required mTLS client verification")?;
@@ -652,7 +653,9 @@ fn tls_config_at(
     let key: PrivateKeyDer<'static> =
         PrivateKeyDer::from_pem_file(pki_dir.join("server-key.pem"))
             .context("remote API server key is missing")?;
-    let mut server = rustls::ServerConfig::builder()
+    let mut server = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("failed to configure remote API TLS versions")?
         .with_client_cert_verifier(verifier)
         .with_single_cert(cert_chain, key)
         .context("failed to configure remote API TLS identity")?;
