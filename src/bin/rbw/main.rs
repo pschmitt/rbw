@@ -2639,21 +2639,25 @@ enum Opt {
 enum Passkey {
     #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
     #[command(
+        alias = "hybrid",
         about = "Experimental: use a vault passkey on another nearby device (QR payload on stdin, from a picture or from a camera)"
     )]
-    Hybrid {
+    Remote {
         #[command(flatten)]
         find_args: FindArgs,
         #[arg(
             long,
+            alias = "qr-image",
             value_name = "FILE",
+            value_hint = clap::ValueHint::FilePath,
             conflicts_with = "camera",
             help = "Read the QR code from a PNG or JPEG picture, such as a screenshot"
         )]
-        qr_image: Option<std::path::PathBuf>,
+        image: Option<std::path::PathBuf>,
         #[arg(
             long,
             value_name = "DEVICE",
+            value_hint = clap::ValueHint::FilePath,
             num_args = 0..=1,
             help = "Scan the QR code with a camera (default: the hybridCamera setting, else /dev/video0)"
         )]
@@ -2762,7 +2766,7 @@ impl Passkey {
     const fn subcommand_name(&self) -> &'static str {
         match self {
             #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
-            Self::Hybrid { .. } => "assert",
+            Self::Remote { .. } => "assert",
             Self::Find { .. } => "find",
             Self::Assert { .. } => "assert",
             Self::Create { .. } => "create",
@@ -4933,7 +4937,7 @@ fn redact_guard(opt: &Opt) -> anyhow::Result<()> {
         } => Some("passkey sign-in"),
         #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
         Opt::Passkey {
-            passkey: Passkey::Hybrid { .. },
+            passkey: Passkey::Remote { .. },
         } => Some("passkey sign-in"),
         Opt::Attachment {
             attachment: Attachment::Get { .. },
@@ -5579,11 +5583,11 @@ fn main() {
         })(),
         Opt::Passkey { passkey } => match passkey {
             #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
-            Passkey::Hybrid {
+            Passkey::Remote {
                 find_args,
-                qr_image,
+                image,
                 camera,
-            } => hybrid_passkey::source(qr_image, camera)
+            } => hybrid_passkey::source(image, camera)
                 .and_then(|source| hybrid_passkey::run(find_args, source)),
             Passkey::Find { find_args, rp_id } => {
                 passkey::find(&find_args, rp_id.as_deref())

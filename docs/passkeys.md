@@ -2,7 +2,7 @@
 
 ## Cross-device sign-in (QR code)
 
-On Linux, `rbw passkey hybrid [ENTRY]` answers a "use a passkey on another
+On Linux, `rbw passkey remote [ENTRY]` answers a "use a passkey on another
 device" request, the QR code flow of phones and browsers (the CTAP hybrid
 transport), with a passkey from the vault. The transport library is vendored
 and upstream calls its hybrid support incomplete; it has not had a
@@ -13,10 +13,10 @@ On the other device choose to sign in with a passkey on another device; it
 shows a QR code. Give rbw the code in one of three ways, and rbw then handles
 the rest:
 
-- `rbw passkey hybrid --qr-image screenshot.png [ENTRY]` reads the code from a
+- `rbw passkey remote --image screenshot.png [ENTRY]` reads the code from a
   PNG or JPEG picture of the screen. The dotted style Chrome draws on Android
   is recognized.
-- `rbw passkey hybrid --camera [/dev/video0] [ENTRY]` watches a V4L2 camera
+- `rbw passkey remote --camera [/dev/video0] [ENTRY]` watches a V4L2 camera
   until the code is in view; hold the other device's screen up to it. Without
   a device, `--camera` uses the `hybridCamera` setting (Home Manager:
   `programs.rbw.settings.hybridCamera`), else `/dev/video0`.
