@@ -128,7 +128,14 @@ pub(super) fn confirm(prompt: &str) -> anyhow::Result<bool> {
 // Central style palette.  Every coloured output in rbw goes through
 // these functions so that each semantic type always looks the same
 // regardless of which command produced it.
-pub(super) mod style {
+pub mod style {
+    /// Colour on stderr: a terminal, and `NO_COLOR` unset.
+    pub fn stderr_color() -> bool {
+        use std::io::IsTerminal as _;
+        std::io::stderr().is_terminal()
+            && std::env::var_os("NO_COLOR").is_none()
+    }
+
     fn paint(text: &str, code: &str, color: bool) -> String {
         if color {
             format!("\x1b[{code}m{text}\x1b[0m")

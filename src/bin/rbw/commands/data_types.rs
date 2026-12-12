@@ -395,6 +395,7 @@ pub const CONFIG_KEYS: &[&str] = &[
     "unlockFingerprint",
     "unlockHideFingerprintNotice",
     "passkeyCounter",
+    "passkeyRemoteSkipPassword",
     "hybridCamera",
     "upgrade.autoRestart",
     "upgrade.lockOnChange",

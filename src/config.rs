@@ -1203,6 +1203,10 @@ pub struct Config {
     // counter keep advancing it either way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passkey_counter: bool,
+    // Skip the master password `rbw passkey remote` asks for before it
+    // approves a sign-in. Off: always ask (unless it just unlocked the vault).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passkey_remote_skip_password: bool,
     // Camera `rbw passkey remote --camera` scans the QR code with when no
     // device is given (a V4L2 device such as /dev/video0).
     #[serde(default, skip_serializing_if = "Option::is_none")]

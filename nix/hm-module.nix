@@ -685,6 +685,18 @@ let
         '';
       };
 
+      passkeyRemoteSkipPassword = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Do not ask for the master password before `rbw passkey remote`
+          approves a sign-in on another device. Off: it asks every time,
+          unless it had to unlock the vault for that run. Turn it on only when
+          the vault staying unlocked is proof enough that you are the one
+          starting the request.
+        '';
+      };
+
       hybridCamera = mkNullOrStr ''
         The camera `rbw passkey remote --camera` scans the QR code of another
         device with when no device is given (a V4L2 device such as

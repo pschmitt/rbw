@@ -47,6 +47,9 @@ pub fn config_get(key: &str) -> anyhow::Result<()> {
             Some(config.unlock_hide_fingerprint_notice.to_string())
         }
         "passkeyCounter" => Some(config.passkey_counter.to_string()),
+        "passkeyRemoteSkipPassword" => {
+            Some(config.passkey_remote_skip_password.to_string())
+        }
         "hybridCamera" => config.hybrid_camera,
         "upgrade.autoRestart" => {
             Some(config.upgrade.auto_restart.to_string())
@@ -254,6 +257,11 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
             config.passkey_counter = value
                 .parse()
                 .context("passkeyCounter must be true or false")?;
+        }
+        "passkeyRemoteSkipPassword" => {
+            config.passkey_remote_skip_password = value
+                .parse()
+                .context("passkeyRemoteSkipPassword must be true or false")?;
         }
         "hybridCamera" => config.hybrid_camera = Some(value.to_owned()),
         "upgrade.autoRestart" => {
@@ -471,6 +479,9 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
             config.unlock_hide_fingerprint_notice = false;
         }
         "passkeyCounter" => config.passkey_counter = false,
+        "passkeyRemoteSkipPassword" => {
+            config.passkey_remote_skip_password = false;
+        }
         "hybridCamera" => config.hybrid_camera = None,
         "upgrade.autoRestart" => config.upgrade.auto_restart = false,
         "upgrade.lockOnChange" => config.upgrade.lock_on_change = false,

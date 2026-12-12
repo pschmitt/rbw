@@ -13,7 +13,8 @@ use webauthn_authenticator_rs::{
     },
     ctap2::commands::GetInfoResponse,
     error::WebauthnCError,
-    ui::Cli,
+    types::{CableRequestType, CableState, EnrollSampleStatus},
+    ui::UiCallback,
     AuthenticatorBackendHashedClientData,
 };
 use webauthn_rs_proto::{
@@ -21,7 +22,7 @@ use webauthn_rs_proto::{
     PublicKeyCredentialRequestOptions, RegisterPublicKeyCredential,
 };
 
-use crate::{actions, passkey, FindArgs};
+use crate::{actions, commands::style, passkey, FindArgs};
 
 struct Bluez {
     session: bluer::Session,
@@ -128,7 +129,13 @@ impl Vault {
             )
         })
         .map_err(|error| {
-            eprintln!("Passkey request failed: {error:#}");
+            eprintln!(
+                "{} {error:#}",
+                style::danger(
+                    "Passkey request failed:",
+                    style::stderr_color()
+                )
+            );
             WebauthnCError::InvalidAssertion
         })?;
         serde_json::from_value(value)
@@ -230,11 +237,13 @@ pub fn verify_user(
     name: &str,
     user: Option<&str>,
 ) -> anyhow::Result<()> {
-    if JUST_UNLOCKED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+    let config = rbw::config::Config::load()?;
+    if JUST_UNLOCKED.swap(false, std::sync::atomic::Ordering::SeqCst)
+        || config.passkey_remote_skip_password
+    {
         eprintln!("{}", approval_title(rp, name, user));
         return Ok(());
     }
-    let config = rbw::config::Config::load()?;
     let options = rbw::unlock_ui::Options {
         mode: rbw::unlock_ui::resolve(ui_mode(&config))?,
         no_echo: config.unlock_no_echo,
@@ -368,16 +377,76 @@ fn read_payload() -> anyhow::Result<zeroize::Zeroizing<String>> {
     Ok(url)
 }
 
+/// What the transport library reports while the other device connects, one
+/// coloured line per step on stderr. There is nothing to ask on this side.
+#[derive(Debug)]
+struct Progress;
+
+impl UiCallback for Progress {
+    fn request_pin(&self) -> Option<String> {
+        None
+    }
+
+    fn request_touch(&self) {}
+
+    fn processing(&self) {}
+
+    fn fingerprint_enrollment_feedback(
+        &self,
+        _remaining_samples: u32,
+        _feedback: Option<EnrollSampleStatus>,
+    ) {
+    }
+
+    fn cable_qr_code(&self, _request_type: CableRequestType, _url: String) {}
+
+    fn dismiss_qr_code(&self) {}
+
+    fn cable_status_update(&self, state: CableState) {
+        let text = match state {
+            CableState::ConnectingToTunnelServer => {
+                "Connecting to the tunnel server"
+            }
+            CableState::WaitingForInitiatorConnection => {
+                "Waiting for the other device"
+            }
+            CableState::Handshaking => "Setting up the encrypted channel",
+            CableState::WaitingForInitiatorResponse
+            | CableState::WaitingForAuthenticatorResponse => {
+                "Waiting for the other device to answer"
+            }
+            CableState::WaitingForInitiatorCommand => {
+                "Waiting for the sign-in request"
+            }
+            CableState::Processing => "Processing the sign-in request",
+        };
+        let color = style::stderr_color();
+        eprintln!(
+            "{} {}\u{2026}",
+            style::dim("caBLE", color),
+            style::uri(text, color)
+        );
+    }
+}
+
 /// Run the sign-in and tell the user how it went on stderr and, when a
 /// notification service is there, on the desktop: the command can be started
 /// from a launcher with no terminal in sight.
 pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
     match run_request(find_args, source) {
         Ok(()) => {
+            let color = style::stderr_color();
             eprintln!(
-                "Passkey approved and sent to the other device. If it does \
-                 not continue, its QR code may have expired: start again \
-                 with a fresh one."
+                "{} {}",
+                style::success(
+                    "Passkey approved and sent to the other device.",
+                    color
+                ),
+                style::dim(
+                    "If it does not continue, its QR code may have expired: \
+                     start again with a fresh one.",
+                    color
+                )
             );
             rbw::desktop::notify(
                 "Passkey approved",
@@ -447,7 +516,7 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
                 info,
                 url.trim(),
                 &mut advertiser,
-                &Cli {},
+                &Progress,
                 ShareCableAuthenticatorOptions::default(),
             ),
         )

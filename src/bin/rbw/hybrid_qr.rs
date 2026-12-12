@@ -90,6 +90,11 @@ impl Preview {
 pub struct KittyPreview {
     last: Option<Instant>,
     tmux: bool,
+    // The picture on screen (image id 1 or 2, 0 before the first) and the
+    // stacking order of the next one. A new picture goes on top of the old
+    // one, which is removed only then: no blank moment between the two.
+    shown: u32,
+    layer: i32,
     // The terminal settings from before echo was switched off.
     settings: Option<rustix::termios::Termios>,
 }
@@ -99,6 +104,8 @@ const KITTY_ROWS: u16 = 14;
 const KITTY_WIDTH: u32 = 480;
 const KITTY_HEIGHT: u32 = 270;
 const KITTY_INTERVAL: Duration = Duration::from_millis(100);
+// Through tmux every picture crosses one more layer: fewer of them.
+const KITTY_INTERVAL_TMUX: Duration = Duration::from_millis(250);
 
 /// `Some(wrap)` when graphics commands can reach the terminal: `wrap` inside
 /// tmux (which has to be told to pass them on), else plain. `None` when tmux
@@ -142,10 +149,16 @@ impl KittyPreview {
         let settings = rustix::termios::tcgetattr(std::io::stdin()).ok();
         if let Some(settings) = &settings {
             let mut quiet = settings.clone();
+            // No echo, and keys arrive at once instead of at Enter, Ctrl-C
+            // included: `q` and Ctrl-C then end the scan cleanly.
             quiet.local_modes.remove(
                 rustix::termios::LocalModes::ECHO
-                    | rustix::termios::LocalModes::ECHONL,
+                    | rustix::termios::LocalModes::ECHONL
+                    | rustix::termios::LocalModes::ICANON
+                    | rustix::termios::LocalModes::ISIG,
             );
+            quiet.special_codes[rustix::termios::SpecialCodeIndex::VMIN] = 0;
+            quiet.special_codes[rustix::termios::SpecialCodeIndex::VTIME] = 0;
             let _ = rustix::termios::tcsetattr(
                 std::io::stdin(),
                 rustix::termios::OptionalActions::Now,
@@ -155,6 +168,9 @@ impl KittyPreview {
         // Reserve the rows, come back to the top of them and remember that
         // place: every picture is drawn from there.
         let mut err = std::io::stderr().lock();
+        if settings.is_some() {
+            writeln!(err, "Press q or Ctrl-C to cancel.").ok()?;
+        }
         write!(
             err,
             "{}\x1b[{KITTY_ROWS}A\x1b7",
@@ -165,6 +181,8 @@ impl KittyPreview {
         Some(Self {
             last: None,
             tmux,
+            shown: 0,
+            layer: 0,
             settings,
         })
     }
@@ -198,6 +216,23 @@ impl KittyPreview {
         }
     }
 
+    /// Whether the user pressed `q`, Escape or Ctrl-C meanwhile.
+    fn cancelled(&self) -> bool {
+        if self.settings.is_none() {
+            return false;
+        }
+        let mut keys = [0_u8; 32];
+        let mut stop = false;
+        while let Ok(count @ 1..) =
+            rustix::io::read(std::io::stdin(), &mut keys)
+        {
+            stop |= keys[..count]
+                .iter()
+                .any(|key| matches!(key, b'q' | b'Q' | 0x03 | 0x1b));
+        }
+        stop
+    }
+
     fn show(
         &mut self,
         width: u32,
@@ -206,10 +241,13 @@ impl KittyPreview {
     ) -> anyhow::Result<()> {
         use base64::Engine as _;
         use std::io::Write as _;
-        if self
-            .last
-            .is_some_and(|last| last.elapsed() < KITTY_INTERVAL)
-        {
+        anyhow::ensure!(!self.cancelled(), "camera scan cancelled");
+        let interval = if self.tmux {
+            KITTY_INTERVAL_TMUX
+        } else {
+            KITTY_INTERVAL
+        };
+        if self.last.is_some_and(|last| last.elapsed() < interval) {
             return Ok(());
         }
         self.last = Some(Instant::now());
@@ -225,13 +263,16 @@ impl KittyPreview {
         let mut err = std::io::stderr().lock();
         // Back to the saved place, wherever the cursor wandered off to.
         err.write_all(b"\x1b8")?;
+        let id = if self.shown == 1 { 2 } else { 1 };
+        self.layer += 1;
+        let layer = self.layer;
         let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
         for (index, chunk) in chunks.iter().enumerate() {
             let more = u8::from(index + 1 < chunks.len());
             let control = if index == 0 {
                 format!(
-                    "a=T,f=24,s={},v={},i=1,p=1,c={KITTY_COLUMNS},\
-                     r={KITTY_ROWS},C=1,q=2,m={more}",
+                    "a=T,f=24,s={},v={},i={id},p=1,z={layer},\
+                     c={KITTY_COLUMNS},r={KITTY_ROWS},C=1,q=2,m={more}",
                     small.width(),
                     small.height(),
                 )
@@ -240,6 +281,15 @@ impl KittyPreview {
             };
             self.command(&mut err, &control, chunk)?;
         }
+        if self.shown != 0 {
+            // `I`: also free the old picture's data.
+            self.command(
+                &mut err,
+                &format!("a=d,d=I,i={},q=2", self.shown),
+                b"",
+            )?;
+        }
+        self.shown = id;
         err.flush()?;
         Ok(())
     }
@@ -250,7 +300,10 @@ impl Drop for KittyPreview {
         use std::io::Write as _;
         let mut err = std::io::stderr().lock();
         let _ = err.write_all(b"\x1b8");
-        let _ = self.command(&mut err, "a=d,d=i,i=1,q=2", b"");
+        for id in [1, 2] {
+            let _ =
+                self.command(&mut err, &format!("a=d,d=I,i={id},q=2"), b"");
+        }
         let _ = write!(err, "\x1b[{KITTY_ROWS}B\r");
         let _ = err.flush();
         if let Some(settings) = &self.settings {

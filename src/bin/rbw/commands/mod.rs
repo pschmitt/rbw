@@ -172,6 +172,7 @@ pub use redact::*;
     reason = "the command modules share one namespace, as they did in a single file"
 )]
 mod output;
+pub use output::style;
 pub use output::MASKED_SECRET;
 #[allow(
     clippy::wildcard_imports,

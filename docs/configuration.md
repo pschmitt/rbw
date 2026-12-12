@@ -83,6 +83,10 @@ The main sections are:
   counter 0 stays 0, as in Bitwarden's own clients, so every client can still
   sign in; passkeys that already carry a counter keep advancing it either way.
   See [Passkeys](passkeys.md#signature-counter-and-authenticator-id).
+* `passkeyRemoteSkipPassword`: `false` by default. When `true`,
+  `rbw passkey remote` does not ask for the master password before it approves
+  a sign-in on another device. Off, it asks every time, unless it had to
+  unlock the vault for that run. See [Passkeys](passkeys.md).
 * `browser`: native messaging access and passkey behavior of the browser
   extension. `clients` is the allowlist of browsers (see
   [Browser extension](browser.md)); `passkeyAaguid` is the authenticator ID

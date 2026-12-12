@@ -12,6 +12,13 @@
   not ask for the master password a second time. `--ui` chooses the interface
   for the unlock, the approval, the entry list and the camera preview. Desktop
   notifications carry the rbw icon.
+* `passkeyRemoteSkipPassword` (off by default; Home Manager
+  `settings.passkeyRemoteSkipPassword`): `rbw passkey remote` approves without
+  asking for the master password again.
+* In the terminal, `q`, Escape or Ctrl-C cancels the camera scan, and typed
+  characters no longer echo into the kitty preview. Under tmux the preview no
+  longer flashes: each picture is drawn over the old one before that is removed.
+* The progress and result lines of `rbw passkey remote` are coloured.
 * The camera preview also works in a terminal that speaks the kitty graphics
   protocol (kitty, WezTerm, Ghostty), and in a window whenever there is a
   display, not only when the unlock interface auto-detects as GTK.

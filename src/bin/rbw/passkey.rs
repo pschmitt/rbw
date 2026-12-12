@@ -400,9 +400,15 @@ fn confirm_synced(
         stored >= expected,
         "the server holds passkey counter {stored} after the update, expected at least {expected}; reconcile the vault before another login"
     );
+    let color = commands::style::stderr_color();
     eprintln!(
-        "Vault synchronized: passkey counter {stored} for {}. Sync every other Bitwarden client (extension, desktop, mobile) before using this passkey there; a client still on an older counter is rejected as a clone.",
-        fresh.name
+        "{} passkey counter {stored} for {}. {}",
+        commands::style::success("Vault synchronized:", color),
+        commands::style::name(&fresh.name, color),
+        commands::style::warning(
+            "Sync every other Bitwarden client (extension, desktop, mobile) before using this passkey there; a client still on an older counter is rejected as a clone.",
+            color
+        )
     );
     Ok(())
 }
