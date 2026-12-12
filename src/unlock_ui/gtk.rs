@@ -6,7 +6,19 @@ use std::cell::{Cell, OnceCell};
 use std::ffi::CStr;
 use std::rc::Rc;
 
+/// The window of a running preview. A passkey approval takes it over
+/// instead of opening a second window, and hands it back afterwards.
+#[derive(Clone)]
+struct Host {
+    window: gtk::Window,
+    header: gtk::HeaderBar,
+    body: gtk::Box,
+    cancel: Rc<Cell<bool>>,
+}
+
 thread_local! {
+    static HOST: std::cell::RefCell<Option<Host>> =
+        const { std::cell::RefCell::new(None) };
     // A sign-in opens several dialogs on this thread. Keep the registered
     // application alive and reuse it across those windows.
     static APPLICATION: OnceCell<gtk::Application> = const { OnceCell::new() };
@@ -44,6 +56,8 @@ pub(super) struct GtkDialog {
     busy: bool,
     submit: Rc<Cell<bool>>,
     cancel: Rc<Cell<bool>>,
+    // The preview window this dialog borrowed, put back on drop.
+    host: Option<Host>,
     issue: Option<&'static str>,
     // A passkey approval keeps its own window title.
     fixed_title: bool,
@@ -113,17 +127,27 @@ impl GtkDialog {
         let login = server_auth || setup;
         gtk::init().context("could not open GTK unlock window")?;
         let application = application()?;
-        let window = gtk::Window::builder()
-            .application(&application)
-            .modal(true)
-            .resizable(false)
-            .title(if login {
-                "Sign in to rbw"
-            } else {
-                concat!("Unlock rbw ", env!("CARGO_PKG_VERSION"))
-            })
-            .default_width(if login { 420 } else { 540 })
-            .build();
+        let passkey = if login { None } else { super::take_passkey() };
+        // One window for the whole passkey sign-in: borrow the preview's.
+        let host = passkey
+            .as_ref()
+            .and_then(|_| HOST.with(|host| host.borrow().clone()));
+        let window = host.as_ref().map_or_else(
+            || {
+                gtk::Window::builder()
+                    .application(&application)
+                    .modal(true)
+                    .resizable(false)
+                    .title(if login {
+                        "Sign in to rbw"
+                    } else {
+                        concat!("Unlock rbw ", env!("CARGO_PKG_VERSION"))
+                    })
+                    .default_width(if login { 420 } else { 540 })
+                    .build()
+            },
+            |host| host.window.clone(),
+        );
         window.set_icon_name(Some("rbw"));
         // Cancel lives in the header bar, Unlock next to the password field;
         // the body follows the system light/dark theme.
@@ -233,7 +257,15 @@ impl GtkDialog {
         );
         let done = gtk::Image::from_icon_name("object-select-symbolic");
         done.set_pixel_size(40);
-        let done = result_page(done.upcast_ref(), "Unlocked", "success");
+        let done = result_page(
+            done.upcast_ref(),
+            if passkey.is_some() {
+                "Approved"
+            } else {
+                "Unlocked"
+            },
+            "success",
+        );
         let pages = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .transition_duration(150)
@@ -243,7 +275,6 @@ impl GtkDialog {
         pages.add_named(&form, Some("form"));
         pages.add_named(&checking, Some("checking"));
         pages.add_named(&done, Some("done"));
-        let passkey = if login { None } else { super::take_passkey() };
         let body = gtk::Box::new(
             if passkey.is_some() {
                 gtk::Orientation::Vertical
@@ -264,20 +295,31 @@ impl GtkDialog {
             body.append(&logo);
         }
         body.append(&pages);
+        if host.is_some() {
+            // The size of the preview it replaces: the window keeps still.
+            body.set_size_request(640, 420);
+        }
         window.set_child(Some(&body));
         // The red outline of a rejected password goes once the user types.
         entry.connect_changed(|entry| entry.remove_css_class("error"));
-        let cancel = Rc::new(Cell::new(false));
+        let cancel = host.as_ref().map_or_else(
+            || Rc::new(Cell::new(false)),
+            |host| host.cancel.clone(),
+        );
         let signal = submit.clone();
         button.connect_clicked(move |_| signal.set(true));
         let signal = cancel.clone();
         cancel_button.connect_clicked(move |_| signal.set(true));
-        let signal = cancel.clone();
-        window.connect_close_request(move |_| {
-            signal.set(true);
-            gtk::glib::Propagation::Stop
-        });
+        if host.is_none() {
+            let signal = cancel.clone();
+            window.connect_close_request(move |_| {
+                signal.set(true);
+                gtk::glib::Propagation::Stop
+            });
+        }
         let keys = gtk::EventControllerKey::new();
+        // Capture phase: Escape and Ctrl+C cancel wherever the focus is.
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let signal = cancel.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             if key == gtk::gdk::Key::Escape
@@ -291,7 +333,10 @@ impl GtkDialog {
                 gtk::glib::Propagation::Proceed
             }
         });
-        window.add_controller(keys);
+        // A borrowed window already has its own (the preview's).
+        if host.is_none() {
+            window.add_controller(keys);
+        }
         // Capture phase: the entry would otherwise take Ctrl+Delete for
         // "delete next word".
         let clear = gtk::EventControllerKey::new();
@@ -326,6 +371,7 @@ impl GtkDialog {
             busy: false,
             submit,
             cancel,
+            host,
             issue: None,
             fixed_title: passkey.is_some(),
         })
@@ -652,9 +698,16 @@ impl Preview {
             gtk::glib::Propagation::Stop
         });
         let keys = gtk::EventControllerKey::new();
+        // Capture phase: Escape and Ctrl+C cancel wherever the focus is,
+        // also in the password field of the approval that takes this window.
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let signal = cancel.clone();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if key == gtk::gdk::Key::Escape {
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if key == gtk::gdk::Key::Escape
+                || (key == gtk::gdk::Key::c
+                    && modifiers
+                        .contains(gtk::gdk::ModifierType::CONTROL_MASK))
+            {
                 signal.set(true);
                 gtk::glib::Propagation::Stop
             } else {
@@ -662,6 +715,14 @@ impl Preview {
             }
         });
         window.add_controller(keys);
+        HOST.with(|host| {
+            *host.borrow_mut() = Some(Host {
+                window: window.clone(),
+                header: header.clone(),
+                body: body.clone(),
+                cancel: cancel.clone(),
+            });
+        });
         window.present();
         pump();
         Ok(Self {
@@ -752,6 +813,7 @@ impl Preview {
 
 impl Drop for Preview {
     fn drop(&mut self) {
+        HOST.with(|host| host.borrow_mut().take());
         self.window.destroy();
         pump();
     }
@@ -858,6 +920,13 @@ impl Frontend for GtkDialog {
 impl Drop for GtkDialog {
     fn drop(&mut self) {
         self.entry.set_text("");
+        if let Some(host) = self.host.take() {
+            // Give the preview its window back; it goes on from here.
+            host.window.set_titlebar(Some(&host.header));
+            host.window.set_child(Some(&host.body));
+            pump();
+            return;
+        }
         self.window.destroy();
         // Hand the removal to the compositor now: the caller goes on to
         // unlock and sync without running GTK, and a window left mapped

@@ -31,6 +31,10 @@
 * In the GTK interface, the camera window stays open after the QR code is
   read and shows how the sign-in goes (connecting, waiting for approval,
   approved or failed); Cancel or closing it stops the sign-in.
+* The passkey approval takes over the camera window instead of opening a
+  second one, so the GTK sign-in is a single window; Escape and Ctrl+C cancel
+  wherever the focus is. Cancelling is reported as cancelled (exit status 130,
+  a "cancelled" notification), not as a failure.
 * The progress and result lines of `rbw passkey remote` are coloured.
 * The camera preview also works in a terminal that speaks the kitty graphics
   protocol (kitty, WezTerm, Ghostty), and in a window whenever there is a

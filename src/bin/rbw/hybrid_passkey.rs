@@ -129,13 +129,19 @@ impl Vault {
             )
         })
         .map_err(|error| {
-            eprintln!(
-                "{} {error:#}",
-                style::danger(
-                    "Passkey request failed:",
-                    style::stderr_color()
-                )
-            );
+            if was_cancelled(&error) {
+                // The user said no: not a failure.
+                USER_CANCELLED
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                eprintln!(
+                    "{} {error:#}",
+                    style::danger(
+                        "Passkey request failed:",
+                        style::stderr_color()
+                    )
+                );
+            }
             WebauthnCError::InvalidAssertion
         })?;
         serde_json::from_value(value)
@@ -232,6 +238,18 @@ pub fn choose(
 // The one desktop notification of this sign-in, updated in place as it goes.
 static NOTICE: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
+
+// Set when the user ended the sign-in (Cancel, Escape, Ctrl+C, closing the
+// window): that is not a failure and is not reported as one.
+static USER_CANCELLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether `error` is the user ending a prompt, a preview or the sign-in.
+fn was_cancelled(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.to_string().to_lowercase().contains("cancel"))
+}
 
 thread_local! {
     // The window that showed the camera's pictures, kept for the whole
@@ -580,6 +598,27 @@ pub fn run(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
             Ok(())
         }
         Err(err) => {
+            if USER_CANCELLED.load(std::sync::atomic::Ordering::SeqCst)
+                || was_cancelled(&err)
+            {
+                eprintln!(
+                    "{}",
+                    style::warning(
+                        "Passkey sign-in cancelled.",
+                        style::stderr_color()
+                    )
+                );
+                notice(
+                    "Passkey sign-in cancelled",
+                    "You cancelled it.",
+                    true,
+                );
+                // The window just goes.
+                WINDOW.with(|window| window.borrow_mut().take());
+                // Already said; the exit status is the usual one for an
+                // interrupt, and main prints nothing more.
+                return Err(crate::commands::ChildExit(130).into());
+            }
             let detail = display_text(&format!("{err:#}"));
             notice("Passkey sign-in failed", &detail, true);
             status("Passkey sign-in failed", &detail, Some(false));
