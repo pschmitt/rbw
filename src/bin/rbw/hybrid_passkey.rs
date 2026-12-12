@@ -325,7 +325,11 @@ fn open_preview() -> Option<crate::hybrid_qr::Preview> {
         || std::env::var_os("DISPLAY").is_some();
     let mode = ui_mode(&config);
     if matches!(mode, UnlockUi::Auto | UnlockUi::Terminal) {
-        if let Some(kitty) = crate::hybrid_qr::KittyPreview::open() {
+        // An explicit `terminal` means: draw here, even if the terminal is
+        // not recognized.
+        if let Some(kitty) =
+            crate::hybrid_qr::KittyPreview::open(mode == UnlockUi::Terminal)
+        {
             return Some(crate::hybrid_qr::Preview::Kitty(kitty));
         }
     }

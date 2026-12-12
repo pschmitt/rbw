@@ -84,10 +84,12 @@ impl Preview {
 }
 
 /// Camera pictures drawn into the terminal with the kitty graphics protocol
-/// (`kitty`, `WezTerm`, `Ghostty`), in a box of rows reserved below the cursor and
-/// redrawn in place.
+/// (`kitty`, `WezTerm`, `Ghostty`), in a box of rows reserved below the cursor
+/// and redrawn in place. Inside tmux the commands go through its passthrough
+/// (`set -g allow-passthrough on`).
 pub struct KittyPreview {
     last: Option<Instant>,
+    tmux: bool,
 }
 
 const KITTY_COLUMNS: u32 = 48;
@@ -96,24 +98,41 @@ const KITTY_WIDTH: u32 = 480;
 const KITTY_HEIGHT: u32 = 270;
 const KITTY_INTERVAL: Duration = Duration::from_millis(100);
 
+/// `Some(wrap)` when graphics commands can reach the terminal: `wrap` inside
+/// tmux (which has to be told to pass them on), else plain. `None` when tmux
+/// would swallow them.
+fn graphics_path() -> Option<bool> {
+    if std::env::var_os("TMUX").is_none() {
+        return Some(false);
+    }
+    let output = std::process::Command::new("tmux")
+        .args(["show-options", "-gv", "allow-passthrough"])
+        .output()
+        .ok()?;
+    matches!(String::from_utf8_lossy(&output.stdout).trim(), "on" | "all")
+        .then_some(true)
+}
+
 impl KittyPreview {
-    fn supported() -> bool {
-        use std::io::IsTerminal as _;
+    /// Whether the terminal looks like one that draws kitty graphics.
+    fn looks_capable() -> bool {
         let env = |name: &str| std::env::var(name).unwrap_or_default();
-        std::io::stderr().is_terminal()
-            && std::env::var_os("TMUX").is_none()
-            && (env("TERM") == "xterm-kitty"
-                || env("TERM") == "xterm-ghostty"
-                || std::env::var_os("KITTY_WINDOW_ID").is_some()
-                || matches!(
-                    env("TERM_PROGRAM").as_str(),
-                    "WezTerm" | "ghostty"
-                ))
+        env("TERM").contains("kitty")
+            || env("TERM") == "xterm-ghostty"
+            || std::env::var_os("KITTY_WINDOW_ID").is_some()
+            || matches!(env("TERM_PROGRAM").as_str(), "WezTerm" | "ghostty")
     }
 
-    pub fn open() -> Option<Self> {
-        use std::io::Write as _;
-        if !Self::supported() {
+    /// `force`: the user asked for the terminal interface, so try it even when
+    /// the terminal is not recognized (inside tmux, `TERM` says nothing about
+    /// the real terminal).
+    pub fn open(force: bool) -> Option<Self> {
+        use std::io::{IsTerminal as _, Write as _};
+        if !std::io::stderr().is_terminal() {
+            return None;
+        }
+        let tmux = graphics_path()?;
+        if !force && !tmux && !Self::looks_capable() {
             return None;
         }
         // Reserve the rows, then come back to the top of them.
@@ -125,7 +144,36 @@ impl KittyPreview {
         )
         .ok()?;
         err.flush().ok()?;
-        Some(Self { last: None })
+        Some(Self { last: None, tmux })
+    }
+
+    /// One graphics command (an APC sequence), wrapped for tmux when needed.
+    fn command(
+        &self,
+        err: &mut impl std::io::Write,
+        control: &str,
+        payload: &[u8],
+    ) -> std::io::Result<()> {
+        let mut sequence = Vec::with_capacity(payload.len() + 64);
+        sequence.extend_from_slice(b"\x1b_G");
+        sequence.extend_from_slice(control.as_bytes());
+        if !payload.is_empty() {
+            sequence.push(b';');
+            sequence.extend_from_slice(payload);
+        }
+        sequence.extend_from_slice(b"\x1b\\");
+        if self.tmux {
+            err.write_all(b"\x1bPtmux;")?;
+            for byte in sequence {
+                if byte == 0x1b {
+                    err.write_all(&[0x1b])?;
+                }
+                err.write_all(&[byte])?;
+            }
+            err.write_all(b"\x1b\\")
+        } else {
+            err.write_all(&sequence)
+        }
     }
 
     fn show(
@@ -156,19 +204,17 @@ impl KittyPreview {
         let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
         for (index, chunk) in chunks.iter().enumerate() {
             let more = u8::from(index + 1 < chunks.len());
-            if index == 0 {
-                write!(
-                    err,
-                    "\x1b_Ga=T,f=24,s={},v={},i=1,p=1,c={KITTY_COLUMNS},\
-                     r={KITTY_ROWS},C=1,q=2,m={more};",
+            let control = if index == 0 {
+                format!(
+                    "a=T,f=24,s={},v={},i=1,p=1,c={KITTY_COLUMNS},\
+                     r={KITTY_ROWS},C=1,q=2,m={more}",
                     small.width(),
                     small.height(),
-                )?;
+                )
             } else {
-                write!(err, "\x1b_Gm={more};")?;
-            }
-            err.write_all(chunk)?;
-            err.write_all(b"\x1b\\")?;
+                format!("m={more}")
+            };
+            self.command(&mut err, &control, chunk)?;
         }
         err.flush()?;
         Ok(())
@@ -179,8 +225,8 @@ impl Drop for KittyPreview {
     fn drop(&mut self) {
         use std::io::Write as _;
         let mut err = std::io::stderr().lock();
-        let _ =
-            write!(err, "\x1b_Ga=d,d=i,i=1,q=2\x1b\\\x1b[{KITTY_ROWS}B\r");
+        let _ = self.command(&mut err, "a=d,d=i,i=1,q=2", b"");
+        let _ = write!(err, "\x1b[{KITTY_ROWS}B\r");
         let _ = err.flush();
     }
 }
