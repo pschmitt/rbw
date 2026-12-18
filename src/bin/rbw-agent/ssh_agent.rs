@@ -1,5 +1,5 @@
 use rsa::signature::{RandomizedSigner as _, SignatureEncoding as _};
-use signature_2::Signer as _;
+use signature::Signer as _;
 
 async fn record_ssh_agent_event(
     operation: &'static str,
@@ -81,8 +81,10 @@ fn rsa_signature(
 
         ("rsa-sha2-256", signature.to_bytes())
     } else {
+        // ssh-rsa is EMSA-PKCS1-v1_5 over SHA-1 with its DigestInfo, like
+        // the SHA-2 variants (RFC 4253 6.6, RFC 8332).
         let signing_key =
-            rsa::pkcs1v15::SigningKey::<sha1::Sha1>::new_unprefixed(rsa_key);
+            rsa::pkcs1v15::SigningKey::<sha1::Sha1>::new(rsa_key);
         let signature = signing_key
             .try_sign_with_rng(&mut rng, data)
             .map_err(ssh_agent_lib::error::AgentError::other)?;
@@ -144,6 +146,29 @@ fn ssh_identities(
         });
     }
     identities
+}
+
+/// Signs `data` with a vault key: RSA honors the client's choice of hash
+/// (`flags`); every other type ssh-key supports signs as ssh-key does
+/// (Ed25519, ECDSA, and the ML-DSA composites `ssh-mldsa44-ed25519` and
+/// `ssh-mldsa87-p384`). A type it cannot sign with is an error.
+fn sign_with(
+    key_data: &ssh_agent_lib::ssh_key::private::KeypairData,
+    data: &[u8],
+    flags: u32,
+) -> Result<ssh_agent_lib::ssh_key::Signature, ssh_agent_lib::error::AgentError>
+{
+    if let ssh_agent_lib::ssh_key::private::KeypairData::Rsa(key) = key_data {
+        let rsa_key = rsa_private_key(
+            key.private().p().as_bytes(),
+            key.private().q().as_bytes(),
+            key.public().e().as_bytes(),
+        )?;
+        return rsa_signature(rsa_key, data, flags);
+    }
+    key_data
+        .try_sign(data)
+        .map_err(ssh_agent_lib::error::AgentError::other)
 }
 
 #[derive(Clone)]
@@ -209,28 +234,7 @@ impl ssh_agent_lib::agent::Session for SshAgent {
             .map_err(|e| ssh_agent_lib::error::AgentError::Other(e.into()))?;
             audit_meta = Some(meta);
 
-            match private_key.key_data() {
-                ssh_agent_lib::ssh_key::private::KeypairData::Ed25519(
-                    key,
-                ) => key
-                    .try_sign(&request.data)
-                    .map_err(ssh_agent_lib::error::AgentError::other),
-
-                ssh_agent_lib::ssh_key::private::KeypairData::Rsa(key) => {
-                    let rsa_key = rsa_private_key(
-                        key.private.p.as_bytes(),
-                        key.private.q.as_bytes(),
-                        key.public.e.as_bytes(),
-                    )?;
-
-                    rsa_signature(rsa_key, &request.data, request.flags)
-                }
-
-                // TODO: Check which other key types are supported by bitwarden
-                other => Err(ssh_agent_lib::error::AgentError::Other(
-                    format!("Unsupported key type: {other:?}").into(),
-                )),
-            }
+            sign_with(private_key.key_data(), &request.data, request.flags)
         }
         .await;
         record_ssh_agent_event("ssh_agent.sign", result.is_ok(), audit_meta)
@@ -242,7 +246,7 @@ impl ssh_agent_lib::agent::Session for SshAgent {
 #[test]
 fn rsa_components_preserve_the_ssh_public_key() {
     use rsa::traits::{PrivateKeyParts as _, PublicKeyParts as _};
-    use signature_2::Verifier as _;
+    use signature::Verifier as _;
 
     let original = rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let primes = original.primes();
@@ -255,16 +259,10 @@ fn rsa_components_preserve_the_ssh_public_key() {
     assert_eq!(original.n_bytes(), restored.n_bytes());
     assert_eq!(original.e_bytes(), restored.e_bytes());
 
-    let public = ssh_agent_lib::ssh_key::public::RsaPublicKey {
-        e: ssh_agent_lib::ssh_key::Mpint::from_positive_bytes(
-            &original.e_bytes(),
-        )
-        .unwrap(),
-        n: ssh_agent_lib::ssh_key::Mpint::from_positive_bytes(
-            &original.n_bytes(),
-        )
-        .unwrap(),
-    };
+    let public = ssh_agent_lib::ssh_key::public::RsaPublicKey::try_from(
+        original.to_public_key(),
+    )
+    .unwrap();
     let message = b"SSH signature compatibility";
     for flags in [SSH_AGENT_RSA_SHA2_256, SSH_AGENT_RSA_SHA2_512] {
         let signature =
@@ -273,9 +271,23 @@ fn rsa_components_preserve_the_ssh_public_key() {
         assert!(public.verify(b"different message", &signature).is_err());
     }
 
-    // ssh-key 0.6 does not accept legacy ssh-rsa signatures. Keep the
-    // existing failure explicit until the upstream type supports them.
-    assert!(rsa_signature(restored, message, 0).is_err());
+    // No flag asks for a legacy ssh-rsa (SHA-1) signature, which ssh-key
+    // makes but does not verify: check it as PKCS#1 v1.5 with SHA-1.
+    let signature = rsa_signature(restored, message, 0).unwrap();
+    assert_eq!(signature.algorithm().as_str(), "ssh-rsa");
+    let verifying_key = rsa::pkcs1v15::VerifyingKey::<sha1::Sha1>::new(
+        original.to_public_key(),
+    );
+    let rsa_signature =
+        rsa::pkcs1v15::Signature::try_from(signature.as_bytes()).unwrap();
+    signature::Verifier::verify(&verifying_key, message, &rsa_signature)
+        .unwrap();
+    assert!(signature::Verifier::verify(
+        &verifying_key,
+        b"different message",
+        &rsa_signature
+    )
+    .is_err());
 }
 
 #[test]
@@ -296,4 +308,122 @@ fn identities_skip_keys_that_do_not_parse() {
     ]);
     assert_eq!(identities.len(), 1);
     assert_eq!(identities[0].comment, "ed25519");
+}
+
+#[cfg(test)]
+fn mldsa44_ed25519_key(seed: u8) -> ssh_agent_lib::ssh_key::PrivateKey {
+    ssh_agent_lib::ssh_key::PrivateKey::new(
+        ssh_agent_lib::ssh_key::private::KeypairData::MlDsa44Ed25519(
+            ssh_agent_lib::ssh_key::private::MlDsa44Ed25519Keypair::from_seed(
+                &[seed; 64],
+            )
+            .unwrap(),
+        ),
+        "mldsa",
+    )
+    .unwrap()
+}
+
+#[test]
+fn mldsa_keys_are_offered_and_sign() {
+    use signature::Verifier as _;
+
+    let private = mldsa44_ed25519_key(7);
+    let public = private.public_key().to_openssh().unwrap();
+    assert!(public.starts_with("ssh-mldsa44-ed25519 "));
+    let identities = ssh_identities(vec![crate::actions::SshPublicKey {
+        public_key: public,
+        name: "mldsa".to_string(),
+        certificate: None,
+    }]);
+    assert_eq!(identities.len(), 1);
+
+    let data = b"SSH user authentication request";
+    let signature = sign_with(private.key_data(), data, 0).unwrap();
+    assert_eq!(signature.algorithm().as_str(), "ssh-mldsa44-ed25519");
+    let public = private.public_key().key_data();
+    public.verify(data, &signature).unwrap();
+    assert!(public.verify(b"other data", &signature).is_err());
+}
+
+// The vault holds keys as OpenSSH writes them: read one that ssh-keygen
+// made and have ssh-keygen check a signature made with it. Skipped where
+// ssh-keygen cannot make that type (ML-DSA needs OpenSSH 10.6).
+#[cfg(test)]
+fn check_openssh_interop(key_type: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("id_test");
+    let Ok(status) = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", key_type, "-N", "", "-C", "test", "-f"])
+        .arg(&key_path)
+        .stderr(std::process::Stdio::null())
+        .status()
+    else {
+        eprintln!("skipped: no ssh-keygen");
+        return;
+    };
+    if !status.success() {
+        eprintln!("skipped: ssh-keygen makes no {key_type} keys");
+        return;
+    }
+    let private = ssh_agent_lib::ssh_key::PrivateKey::from_openssh(
+        std::fs::read_to_string(&key_path).unwrap(),
+    )
+    .unwrap();
+    let public = ssh_agent_lib::ssh_key::PublicKey::from_openssh(
+        std::fs::read_to_string(key_path.with_extension("pub"))
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
+    assert_eq!(private.public_key().key_data(), public.key_data());
+
+    let message = b"signed by rbw-agent";
+    let signature = private
+        .sign("file", ssh_agent_lib::ssh_key::HashAlg::Sha512, message)
+        .unwrap();
+    let signature_path = dir.path().join("message.sig");
+    std::fs::write(
+        &signature_path,
+        signature
+            .to_pem(ssh_agent_lib::ssh_key::LineEnding::LF)
+            .unwrap(),
+    )
+    .unwrap();
+    let signers = dir.path().join("allowed_signers");
+    std::fs::write(
+        &signers,
+        format!("test {}\n", public.to_openssh().unwrap()),
+    )
+    .unwrap();
+    let mut verify = std::process::Command::new("ssh-keygen")
+        .args(["-Y", "verify", "-I", "test", "-n", "file", "-f"])
+        .arg(&signers)
+        .arg("-s")
+        .arg(&signature_path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(verify.stdin.as_mut().unwrap(), message)
+        .unwrap();
+    drop(verify.stdin.take());
+    assert!(verify.wait().unwrap().success());
+
+    let identities = ssh_identities(vec![crate::actions::SshPublicKey {
+        public_key: public.to_openssh().unwrap(),
+        name: key_type.to_string(),
+        certificate: None,
+    }]);
+    assert_eq!(identities.len(), 1);
+}
+
+#[test]
+fn mldsa_keys_interoperate_with_openssh() {
+    check_openssh_interop("mldsa44-ed25519");
+}
+
+#[test]
+fn ecdsa_and_ed25519_keys_interoperate_with_openssh() {
+    check_openssh_interop("ecdsa");
+    check_openssh_interop("ed25519");
 }

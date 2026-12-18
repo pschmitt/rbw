@@ -19,6 +19,14 @@ If you're using a profile, the socket will be located at
 `ssh-add -l` lists the keys the agent offers, each with its vault item's
 name as the comment.
 
+It signs with Ed25519, RSA and ECDSA keys, and with the post-quantum ML-DSA
+composites `ssh-mldsa44-ed25519` (`ssh-keygen -t mldsa44-ed25519`, OpenSSH
+10.6 and later) and `ssh-mldsa87-p384`. Store such a key like any other SSH
+key item, with the private and public key as OpenSSH wrote them (`rbw
+template item.sshkey` shows the fields for `rbw add --json`). A key of a type
+the agent cannot read is left out, with a warning in its log, and does not
+keep the other keys from being offered.
+
 A key whose item holds an SSH certificate (`rbw edit KEY --ssh-certificate
 FILE`, or one [Keyguard](https://keyguard.dev) added) is offered twice, the
 certificate first, as `ssh-add` does for a key with a `-cert.pub` file. A

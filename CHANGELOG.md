@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+* rbw-agent's SSH agent offers and signs with post-quantum ML-DSA SSH
+  keys (`ssh-mldsa44-ed25519`, which OpenSSH 10.6 makes with `ssh-keygen
+  -t mldsa44-ed25519`, and `ssh-mldsa87-p384`) and with ECDSA keys. Store
+  one like any other SSH key item; rbw keeps the key as OpenSSH wrote it.
+* The SSH agent answers clients that ask for a legacy `ssh-rsa` (SHA-1)
+  signature instead of failing.
+
 ### Fixed
 
 * rbw-agent's SSH agent offered no key at all, and could sign with none,

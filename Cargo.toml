@@ -84,9 +84,11 @@ serde = { version = "1.0.228", features = ["derive"] }
 sha1 = "0.11.0"
 sha2 = "0.11.0"
 signature = "3"
-# ssh-key 0.6 implements the signer trait from signature 2.
-signature_2 = { package = "signature", version = "2.2" }
-ssh-agent-lib = "0.6.0"
+# Unreleased: the first ssh-agent-lib on ssh-key 0.7, which reads ML-DSA
+# (post-quantum) SSH keys. Go back to a crates.io version once one has it.
+ssh-agent-lib = { version = "0.6.0", git = "https://github.com/wiktor-k/ssh-agent-lib", rev = "5553eaa37e4a801fddd5ad629a833326407066fd" }
+# Only to turn on ssh-key's ML-DSA key types for ssh-agent-lib's copy.
+ssh-key = { version = "0.7.0", features = ["mldsa44-ed25519", "mldsa87-p384"] }
 tar = "0.4.46"
 tempfile = "3.24.0"
 terminal_size = "0.4.3"
