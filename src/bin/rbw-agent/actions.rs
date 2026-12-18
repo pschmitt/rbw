@@ -3583,12 +3583,22 @@ pub async fn find_ssh_private_key(
                 &account,
             )
             .await?;
+            // A key that does not parse cannot be the one asked for; it
+            // must not keep the agent from finding the vault's other keys.
             let public_key_bytes =
-                ssh_agent_lib::ssh_key::PublicKey::from_openssh(
-                    &public_key_plaintext,
-                )
-                .map_err(anyhow::Error::new)?
-                .to_bytes();
+                match ssh_agent_lib::ssh_key::PublicKey::from_openssh(
+                    public_key_plaintext.trim(),
+                ) {
+                    Ok(key) => key.to_bytes(),
+                    Err(e) => {
+                        log::warn!(
+                            "ssh agent: skipping SSH key item {}: its public \
+                             key does not parse: {e}",
+                            entry.id
+                        );
+                        continue;
+                    }
+                };
 
             if public_key_bytes == request_bytes {
                 // A key the agent doesn't offer can't sign either. Another

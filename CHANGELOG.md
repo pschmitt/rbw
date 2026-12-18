@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+* rbw-agent's SSH agent offered no key at all, and could sign with none,
+  as soon as the vault held one SSH key whose public key it could not read
+  (a key type it does not know yet, such as `ssh-mldsa44-ed25519`, or a
+  damaged item). It now leaves that key out, logs a warning, and goes on
+  with the others.
+
 ## [2.56.2] - 2026-12-14
 
 ### Changed

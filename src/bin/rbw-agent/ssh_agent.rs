@@ -98,6 +98,54 @@ fn rsa_signature(
     .map_err(ssh_agent_lib::error::AgentError::other)
 }
 
+/// The identities the agent offers for these vault keys. A key this agent
+/// cannot read (a key type it does not know, a damaged item) is left out,
+/// so that it does not take the vault's other keys down with it.
+fn ssh_identities(
+    keys: Vec<crate::actions::SshPublicKey>,
+) -> Vec<ssh_agent_lib::proto::Identity> {
+    let mut identities = Vec::new();
+    for key in keys {
+        let pk = match key
+            .public_key
+            .trim()
+            .parse::<ssh_agent_lib::ssh_key::PublicKey>()
+        {
+            Ok(pk) => pk,
+            Err(e) => {
+                log::warn!(
+                    "ssh agent: skipping SSH key {:?}: its public \
+                         key does not parse: {e}",
+                    key.name
+                );
+                continue;
+            }
+        };
+        // A key with a certificate is offered twice, the
+        // certificate first, as ssh-add does; a certificate that
+        // does not parse, or is for another key, is skipped.
+        if let Some(certificate) = key
+            .certificate
+            .as_deref()
+            .and_then(|c| {
+                ssh_agent_lib::ssh_key::Certificate::from_openssh(c.trim())
+                    .ok()
+            })
+            .filter(|c| c.public_key() == pk.key_data())
+        {
+            identities.push(ssh_agent_lib::proto::Identity {
+                credential: certificate.into(),
+                comment: key.name.clone(),
+            });
+        }
+        identities.push(ssh_agent_lib::proto::Identity {
+            credential: pk.key_data().clone().into(),
+            comment: key.name,
+        });
+    }
+    identities
+}
+
 #[derive(Clone)]
 pub struct SshAgent {
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
@@ -133,39 +181,7 @@ impl ssh_agent_lib::agent::Session for SshAgent {
         let result = crate::actions::get_ssh_public_keys(self.state.clone())
             .await
             .map_err(|e| ssh_agent_lib::error::AgentError::Other(e.into()))
-            .and_then(|keys| {
-                let mut identities = Vec::new();
-                for key in keys {
-                    let pk = key
-                        .public_key
-                        .parse::<ssh_agent_lib::ssh_key::PublicKey>()
-                        .map_err(ssh_agent_lib::error::AgentError::other)?;
-                    // A key with a certificate is offered twice, the
-                    // certificate first, as ssh-add does; a certificate that
-                    // does not parse, or is for another key, is skipped.
-                    if let Some(certificate) = key
-                        .certificate
-                        .as_deref()
-                        .and_then(|c| {
-                            ssh_agent_lib::ssh_key::Certificate::from_openssh(
-                                c.trim(),
-                            )
-                            .ok()
-                        })
-                        .filter(|c| c.public_key() == pk.key_data())
-                    {
-                        identities.push(ssh_agent_lib::proto::Identity {
-                            credential: certificate.into(),
-                            comment: key.name.clone(),
-                        });
-                    }
-                    identities.push(ssh_agent_lib::proto::Identity {
-                        credential: pk.key_data().clone().into(),
-                        comment: key.name,
-                    });
-                }
-                Ok(identities)
-            });
+            .map(ssh_identities);
         record_ssh_agent_event("ssh_agent.identities", result.is_ok(), None)
             .await;
         result
@@ -260,4 +276,24 @@ fn rsa_components_preserve_the_ssh_public_key() {
     // ssh-key 0.6 does not accept legacy ssh-rsa signatures. Keep the
     // existing failure explicit until the upstream type supports them.
     assert!(rsa_signature(restored, message, 0).is_err());
+}
+
+#[test]
+fn identities_skip_keys_that_do_not_parse() {
+    let key = |name: &str, public_key: &str| crate::actions::SshPublicKey {
+        public_key: public_key.to_string(),
+        name: name.to_string(),
+        certificate: None,
+    };
+    let identities = ssh_identities(vec![
+        key("unknown type", "ssh-unknown-type AAAAE3NzaC11bmtub3du test"),
+        key("damaged", "ssh-ed25519 not-base64"),
+        key(
+            "ed25519",
+            "ssh-ed25519 \
+             AAAAC3NzaC1lZDI1NTE5AAAAIA5tY8HH+kKss1XBJgs/FuSzC2AnfNzqB/evd+d8xdlV\n",
+        ),
+    ]);
+    assert_eq!(identities.len(), 1);
+    assert_eq!(identities[0].comment, "ed25519");
 }
