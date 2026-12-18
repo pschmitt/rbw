@@ -17,6 +17,8 @@
   back from now (before: 365.25 and 30.44 days), and also accepts ISO 8601
   durations (`P90D`). rbw no longer depends on the unmaintained humantime
   crate (RUSTSEC-2026-0542); timestamps are written exactly as before.
+* rbw needs Rust 1.95 or newer to build (was 1.92): a dependency of the
+  camera support (`uoctl`, through `linuxvideo`) requires it.
 
 ### Fixed
 
