@@ -1196,7 +1196,7 @@ enum Opt {
         #[arg(
             long,
             value_name = "AGE",
-            value_parser = humantime::parse_duration,
+            value_parser = rbw::timefmt::parse_duration,
             conflicts_with_all = ["term", "from_file"],
             help = "Only list entries last modified more than AGE ago \
                 (e.g. `90d`, `1year`), based on the server's revision \

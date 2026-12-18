@@ -24,6 +24,7 @@ pub mod pwgen;
 pub mod remote_api;
 pub mod rotate;
 pub mod termux;
+pub mod timefmt;
 pub mod uri_match;
 pub mod wordlist;
 

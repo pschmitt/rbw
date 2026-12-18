@@ -209,7 +209,7 @@ pub(super) fn carry_login_extras(
 }
 
 pub(super) fn now_rfc3339() -> String {
-    humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string()
+    rbw::timefmt::format_rfc3339_millis(std::time::SystemTime::now())
 }
 
 pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {

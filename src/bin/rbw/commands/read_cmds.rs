@@ -54,11 +54,12 @@ pub(super) fn list_from_file(
 }
 
 // Bitwarden/Vaultwarden send .NET-style RFC 3339 timestamps (up to 7
-// fractional digits, `Z` suffix), which humantime's weak parser accepts.
+// fractional digits, `Z` suffix), which
+// `rbw::timefmt::parse_rfc3339_weak` accepts.
 pub(super) fn parse_revision_date(
     date: &str,
 ) -> anyhow::Result<std::time::SystemTime> {
-    humantime::parse_rfc3339_weak(date.trim_end_matches('Z'))
+    rbw::timefmt::parse_rfc3339_weak(date.trim_end_matches('Z'))
         .with_context(|| format!("invalid revision date '{date}'"))
 }
 

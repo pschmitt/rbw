@@ -703,10 +703,9 @@ fn register_with(
         ),
         user_display_name: Some(display.to_owned()),
         discoverable: Some("true".into()),
-        creation_date: Some(
-            humantime::format_rfc3339(std::time::SystemTime::now())
-                .to_string(),
-        ),
+        creation_date: Some(rbw::timefmt::format_rfc3339(
+            std::time::SystemTime::now(),
+        )),
     });
     // PRF (`hmac-secret`): a secret of its own for the new passkey, in the
     // item's data like Keyguard keeps it, so a later sign-in can evaluate it.

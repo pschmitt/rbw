@@ -2,9 +2,4 @@
 # tools/check_advisory_exceptions.py checks these against Cargo.lock in CI.
 # Dependency/version changes require a fresh review, not a silent extension.
 
-[[exceptions]]
-id = "RUSTSEC-2026-0542"
-crate = "humantime"
-version = "2.4.0"
-expires = 2026-12-17
-allow = ["rbw 2.56.2"]
+exceptions = []

@@ -257,11 +257,8 @@ pub fn tui_save_edit_to_file(
                 history.insert(
                     0,
                     DecryptedHistoryEntry {
-                        last_used_date: format!(
-                            "{}",
-                            humantime::format_rfc3339(
-                                std::time::SystemTime::now()
-                            )
+                        last_used_date: rbw::timefmt::format_rfc3339(
+                            std::time::SystemTime::now(),
                         ),
                         password: old_pw.clone(),
                     },
@@ -1112,11 +1109,8 @@ pub fn tui_save_edit(
             history.insert(
                 0,
                 rbw::db::HistoryEntry {
-                    last_used_date: format!(
-                        "{}",
-                        humantime::format_rfc3339(
-                            std::time::SystemTime::now()
-                        )
+                    last_used_date: rbw::timefmt::format_rfc3339(
+                        std::time::SystemTime::now(),
                     ),
                     password: old_pw.clone(),
                 },

@@ -475,7 +475,7 @@ pub(super) fn bw_item_attachments(
 // returns every attachment as (item id, file name, decrypted bytes); only
 // the `bitwarden-zip` format actually embeds these.
 fn now_rfc3339() -> String {
-    humantime::format_rfc3339(std::time::SystemTime::now()).to_string()
+    rbw::timefmt::format_rfc3339(std::time::SystemTime::now())
 }
 
 pub(super) fn exported_vault_to_bw(

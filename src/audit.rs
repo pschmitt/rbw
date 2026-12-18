@@ -41,8 +41,7 @@ impl Event {
         outcome: impl Into<String>,
     ) -> Self {
         Self {
-            timestamp: humantime::format_rfc3339(SystemTime::now())
-                .to_string(),
+            timestamp: crate::timefmt::format_rfc3339(SystemTime::now()),
             actor: actor.into(),
             operation: operation.into(),
             outcome: outcome.into(),

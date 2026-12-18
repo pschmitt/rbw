@@ -64,7 +64,7 @@ impl SendInfo {
 
     pub fn is_expired(&self) -> bool {
         if let Some(exp) = &self.expiration_date {
-            if let Ok(t) = humantime::parse_rfc3339(exp) {
+            if let Ok(t) = rbw::timefmt::parse_rfc3339(exp) {
                 if t < std::time::SystemTime::now() {
                     return true;
                 }
@@ -379,11 +379,10 @@ pub fn create_send(
     let keys = derive(&material)?;
 
     let deletion = params.deletion_date.unwrap_or_else(|| {
-        humantime::format_rfc3339(
+        rbw::timefmt::format_rfc3339(
             std::time::SystemTime::now()
                 + std::time::Duration::from_secs(params.days * 86400),
         )
-        .to_string()
     });
 
     let password = params
@@ -577,11 +576,10 @@ pub fn update_send(
             (1..=30).contains(&days),
             "invalid deletion period (1-30 days)"
         );
-        humantime::format_rfc3339(
+        rbw::timefmt::format_rfc3339(
             std::time::SystemTime::now()
                 + std::time::Duration::from_secs(days * 86400),
         )
-        .to_string()
     } else {
         existing["deletionDate"]
             .as_str()
@@ -748,11 +746,10 @@ fn save(
     ensure!((1..=30).contains(&days), "invalid deletion period");
     let deletion = existing.as_ref().map_or_else(
         || {
-            json!(humantime::format_rfc3339(
+            json!(rbw::timefmt::format_rfc3339(
                 std::time::SystemTime::now()
                     + std::time::Duration::from_secs(days * 86400)
-            )
-            .to_string())
+            ))
         },
         |value| value["deletionDate"].clone(),
     );

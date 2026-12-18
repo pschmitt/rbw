@@ -911,11 +911,10 @@ fn parse_days(text: &str) -> Result<Option<u64>, String> {
 }
 
 fn days_from_now(days: u64) -> String {
-    humantime::format_rfc3339(
+    rbw::timefmt::format_rfc3339(
         std::time::SystemTime::now()
             + std::time::Duration::from_secs(days * 86400),
     )
-    .to_string()
 }
 
 fn is_yes(text: &str) -> bool {

@@ -40,7 +40,7 @@ pub fn backup(
     std::fs::create_dir_all(dir)
         .with_context(|| format!("failed to create {}", dir.display()))?;
     let now = std::time::SystemTime::now();
-    let stamp = humantime::format_rfc3339_seconds(now).to_string();
+    let stamp = rbw::timefmt::format_rfc3339_seconds(now);
     let ext = if passphrase.is_some() {
         "tar.gz.gpg"
     } else {

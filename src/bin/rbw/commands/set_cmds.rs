@@ -193,11 +193,8 @@ pub(super) fn edit_structured(
                 history.insert(
                     0,
                     rbw::db::HistoryEntry {
-                        last_used_date: format!(
-                            "{}",
-                            humantime::format_rfc3339(
-                                std::time::SystemTime::now()
-                            )
+                        last_used_date: rbw::timefmt::format_rfc3339(
+                            std::time::SystemTime::now(),
                         ),
                         password: old_pw.clone(),
                     },
@@ -1289,11 +1286,8 @@ pub(super) fn write_entry_update(
                     history.insert(
                         0,
                         rbw::db::HistoryEntry {
-                            last_used_date: format!(
-                                "{}",
-                                humantime::format_rfc3339(
-                                    std::time::SystemTime::now()
-                                )
+                            last_used_date: rbw::timefmt::format_rfc3339(
+                                std::time::SystemTime::now(),
                             ),
                             password: prev,
                         },
@@ -1543,11 +1537,8 @@ pub(super) fn apply_entry_update_decrypted(
                 updated.history.insert(
                     0,
                     DecryptedHistoryEntry {
-                        last_used_date: format!(
-                            "{}",
-                            humantime::format_rfc3339(
-                                std::time::SystemTime::now()
-                            )
+                        last_used_date: rbw::timefmt::format_rfc3339(
+                            std::time::SystemTime::now(),
                         ),
                         password: prev,
                     },

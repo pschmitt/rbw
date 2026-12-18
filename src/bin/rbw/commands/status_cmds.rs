@@ -366,7 +366,7 @@ fn account_name(account: &AccountStatus, c: bool) -> String {
 fn ago(time: std::time::SystemTime) -> String {
     let elapsed = time.elapsed().unwrap_or_default();
     let elapsed = std::time::Duration::from_secs(elapsed.as_secs());
-    format!("{} ago", humantime::format_duration(elapsed))
+    format!("{} ago", rbw::timefmt::format_duration(elapsed))
 }
 
 // What to do about an agent this rbw can't use: an older one is replaced,
@@ -395,7 +395,7 @@ fn other_agent_hint(version: u32) -> String {
 // Why the vault was last locked, from the audit log: "the agent stopped:
 // `rbw stop-agent` (2h 5m ago)".
 fn lock_summary(lock: &rbw::audit::LastLock) -> String {
-    humantime::parse_rfc3339_weak(&lock.timestamp).map_or_else(
+    rbw::timefmt::parse_rfc3339_weak(&lock.timestamp).map_or_else(
         |_| lock.describe(),
         |time| format!("{} ({})", lock.describe(), ago(time)),
     )
@@ -584,7 +584,7 @@ pub fn status(output: OutputMode, full: bool) -> anyhow::Result<()> {
                     "unlock_policy": a.unlock_policy,
                     "logged_in": a.logged_in,
                     "last_synced": a.synced_at.map(|t| {
-                        humantime::format_rfc3339_seconds(t).to_string()
+                        rbw::timefmt::format_rfc3339_seconds(t)
                     }),
                     "items": a.items,
                     "items_by_type": a.items_by_type,
@@ -701,8 +701,7 @@ pub fn status(output: OutputMode, full: bool) -> anyhow::Result<()> {
     };
     let na = || style::empty("N/A", c);
     let duration = |secs: u64| {
-        humantime::format_duration(std::time::Duration::from_secs(secs))
-            .to_string()
+        rbw::timefmt::format_duration(std::time::Duration::from_secs(secs))
     };
 
     println!(

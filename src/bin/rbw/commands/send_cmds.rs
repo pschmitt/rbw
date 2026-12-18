@@ -243,11 +243,10 @@ pub fn send_create(
 
     let expiration_date = expiration_date.map(str::to_string).or_else(|| {
         expire_in.map(|exp_days| {
-            humantime::format_rfc3339(
+            rbw::timefmt::format_rfc3339(
                 std::time::SystemTime::now()
                     + std::time::Duration::from_secs(exp_days * 86400),
             )
-            .to_string()
         })
     });
 
@@ -312,13 +311,10 @@ pub fn send_edit(
         Some(Some(exp.to_string()))
     } else {
         expire_in.map(|exp_days| {
-            Some(
-                humantime::format_rfc3339(
-                    std::time::SystemTime::now()
-                        + std::time::Duration::from_secs(exp_days * 86400),
-                )
-                .to_string(),
-            )
+            Some(rbw::timefmt::format_rfc3339(
+                std::time::SystemTime::now()
+                    + std::time::Duration::from_secs(exp_days * 86400),
+            ))
         })
     };
 

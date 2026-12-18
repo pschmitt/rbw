@@ -11,6 +11,13 @@
 * The SSH agent answers clients that ask for a legacy `ssh-rsa` (SHA-1)
   signature instead of failing.
 
+### Changed
+
+* `rbw list --older-than` takes years and months as calendar time counted
+  back from now (before: 365.25 and 30.44 days), and also accepts ISO 8601
+  durations (`P90D`). rbw no longer depends on the unmaintained humantime
+  crate (RUSTSEC-2026-0542); timestamps are written exactly as before.
+
 ### Fixed
 
 * rbw-agent's SSH agent offered no key at all, and could sign with none,
