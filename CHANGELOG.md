@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.57.0] - 2026-12-19
+
 ### Added
 
 * rbw-agent's SSH agent offers and signs with post-quantum ML-DSA SSH
