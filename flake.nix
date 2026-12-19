@@ -82,13 +82,32 @@
               [ "name = \"rbw\"\nversion = \"0.0.0\"" ]
               (builtins.readFile ./Cargo.lock)
           );
+          # Hashes of the git dependencies (tools/update-cargo-output-hashes.sh).
+          # A git source without one makes crane call builtins.fetchGit during
+          # evaluation, which restricted evaluation (Circus) refuses, so fail
+          # here, naming it.
+          outputHashes = import ./nix/cargo-output-hashes.nix;
+          cargoLockToml = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+          gitSources = nixpkgs.lib.unique (
+            nixpkgs.lib.filter (nixpkgs.lib.hasPrefix "git+") (map (p: p.source or "") cargoLockToml.package)
+          );
+          missingHashes = nixpkgs.lib.filter (source: !(outputHashes ? ${source})) gitSources;
           craneArgs = {
             pname = "rbw";
             inherit version;
             src = rbwSource;
             strictDeps = true;
             # Shared by both builds: vendored crates don't depend on rbw's version.
-            cargoVendorDir = craneLib.vendorCargoDeps { cargoLock = depsLock; };
+            cargoVendorDir =
+              assert nixpkgs.lib.assertMsg (missingHashes == [ ]) ''
+                nix/cargo-output-hashes.nix has no hash for these Cargo.lock sources:
+                  ${nixpkgs.lib.concatStringsSep "\n  " missingHashes}
+                Run tools/update-cargo-output-hashes.sh.
+              '';
+              craneLib.vendorCargoDeps {
+                cargoLock = depsLock;
+                inherit outputHashes;
+              };
             # WebAuthn/FIDO2 2FA login; links libudev on Linux.
             cargoExtraArgs = "--locked --features fido2";
             nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
@@ -174,7 +193,16 @@
                 inherit (cargoToml.package) version;
 
                 src = rbwSource;
-                cargoLock.lockFile = ./Cargo.lock;
+                cargoLock = {
+                  lockFile = ./Cargo.lock;
+                  # buildRustPackage keys the hashes by "name-version".
+                  outputHashes = builtins.listToAttrs (
+                    map (p: {
+                      name = "${p.name}-${p.version}";
+                      value = outputHashes.${p.source};
+                    }) (nixpkgs.lib.filter (p: nixpkgs.lib.hasPrefix "git+" (p.source or "")) cargoLockToml.package)
+                  );
+                };
                 cargoBuildFlags = [ "--no-default-features" ];
                 RUSTFLAGS = nixpkgs.lib.concatStringsSep " " [
                   "-C link-arg=-Wl,-z,max-page-size=16384"

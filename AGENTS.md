@@ -146,6 +146,15 @@ The rbw release does not ship the Home Assistant integration. When
 `tools/homeassistant-integration.sh` (`docs/home-assistant.md`) and restart
 Home Assistant, before updating hrworks if both changed.
 
+## Git dependencies and the Nix build
+
+After any change of a git dependency in `Cargo.toml`/`Cargo.lock` (Renovate
+bumps the rev without the hash), run `tools/update-cargo-output-hashes.sh`: it
+rewrites `nix/cargo-output-hashes.nix`. Without a hash per git source crane
+calls `builtins.fetchGit` during evaluation, which restricted evaluation (the
+Circus jobsets of `nixos-config`) refuses; `flake.nix` fails the evaluation
+naming the missing source.
+
 ## Ongoing TODOs
 
 - Every config.json option (accounts, `unlock` policy, `exclude_from_list`,
