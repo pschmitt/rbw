@@ -54,7 +54,7 @@ pbkdf2 = "0.13.0"
 percent-encoding = "2.3.2"
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 # OpenPGP keys for rbw-agent's gpg-agent (see src/gpg.rs).
-pgp = { version = "0.22.1", default-features = false }
+pgp = { version = "0.23.0", default-features = false }
 rand = "0.10.0"
 ratatui = "0.30.2"
 rcgen = { version = "0.14", features = ["x509-parser"] }
