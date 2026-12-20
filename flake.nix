@@ -10,6 +10,12 @@
     # Builds dependencies in their own derivation, so CI caches and hosts
     # reuse them instead of recompiling every crate on each rbw change.
     crane.url = "github:ipetkov/crane";
+    # Prebuilt Rust with the aarch64-linux-android standard library for
+    # rbw-termux; nixpkgs' Android cross set builds rustc from source.
+    fenix = {
+      url = "github:nix-community/fenix/monthly";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -18,6 +24,7 @@
       nixpkgs,
       home-manager,
       crane,
+      fenix,
     }:
     let
       systems = [
@@ -180,15 +187,38 @@
 
           rbwTermux =
             let
-              androidPkgs =
+              # Same toolchain as TermuxPP's rbw-android: fenix's prebuilt Rust
+              # and the NDK r27 clang as linker. nixpkgs' aarch64-android cross
+              # set builds rustc from source, and with NDK 30 that fails
+              # ("Unversioned target triples are not supported!").
+              fenixPkgs = fenix.packages.${system};
+              rustToolchain = fenixPkgs.combine [
+                fenixPkgs.minimal.cargo
+                fenixPkgs.minimal.rustc
+                fenixPkgs.targets.aarch64-linux-android.latest.rust-std
+              ];
+              rustPlatform = pkgs.makeRustPlatform {
+                cargo = rustToolchain;
+                rustc = rustToolchain;
+              };
+              android =
                 (import nixpkgs {
                   inherit system;
                   config = {
                     allowUnfree = true;
                     android_sdk.accept_license = true;
                   };
-                }).pkgsCross.aarch64-android-prebuilt;
-              androidRbw = androidPkgs.rustPlatform.buildRustPackage {
+                }).androidenv.composeAndroidPackages
+                  {
+                    includeNDK = true;
+                    ndkVersions = [ "27.2.12479018" ];
+                    platformVersions = [ ];
+                    buildToolsVersions = [ ];
+                    includeEmulator = false;
+                  };
+              ndkToolchain = "${android.ndk-bundle}/libexec/android-sdk/ndk-bundle/toolchains/llvm/prebuilt/linux-x86_64";
+              androidCc = "${ndkToolchain}/bin/aarch64-linux-android24-clang";
+              androidRbw = rustPlatform.buildRustPackage {
                 pname = "rbw";
                 inherit (cargoToml.package) version;
 
@@ -203,12 +233,34 @@
                     }) (nixpkgs.lib.filter (p: nixpkgs.lib.hasPrefix "git+" (p.source or "")) cargoLockToml.package)
                   );
                 };
-                cargoBuildFlags = [ "--no-default-features" ];
-                RUSTFLAGS = nixpkgs.lib.concatStringsSep " " [
-                  "-C link-arg=-Wl,-z,max-page-size=16384"
-                  "-C link-arg=-Wl,-z,common-page-size=16384"
-                ];
+                env = {
+                  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = androidCc;
+                  # The build platform's strip cannot handle the Android target.
+                  CARGO_PROFILE_RELEASE_STRIP = "symbols";
+                  # Build scripts that compile C (ring) need the target compiler.
+                  CC_aarch64_linux_android = androidCc;
+                  AR_aarch64_linux_android = "${ndkToolchain}/bin/llvm-ar";
+                  RUSTFLAGS = nixpkgs.lib.concatStringsSep " " [
+                    "-C link-arg=-Wl,-z,max-page-size=16384"
+                    "-C link-arg=-Wl,-z,common-page-size=16384"
+                  ];
+                };
+                # buildRustPackage's hooks build and install for the host target.
+                buildPhase = ''
+                  runHook preBuild
+                  # No clipboard feature: arboard has no Android backend.
+                  cargo build --locked --offline --release --target aarch64-linux-android \
+                    --no-default-features --bin rbw --bin rbw-agent
+                  runHook postBuild
+                '';
                 doCheck = false;
+                dontStrip = true;
+                installPhase = ''
+                  runHook preInstall
+                  install -Dm755 target/aarch64-linux-android/release/rbw "$out/bin/rbw"
+                  install -Dm755 target/aarch64-linux-android/release/rbw-agent "$out/bin/rbw-agent"
+                  runHook postInstall
+                '';
               };
             in
             pkgs.runCommand "rbw-termux-${cargoToml.package.version}"
