@@ -9,14 +9,14 @@ pub(super) struct TotpParams {
 
 pub(super) fn decode_totp_secret(secret: &str) -> anyhow::Result<Vec<u8>> {
     let secret = secret.trim().replace(' ', "");
-    let alphabets = [
-        base32::Alphabet::Rfc4648 { padding: false },
-        base32::Alphabet::Rfc4648 { padding: true },
-        base32::Alphabet::Rfc4648Lower { padding: false },
-        base32::Alphabet::Rfc4648Lower { padding: true },
+    let encodings = [
+        base32::RFC4648_NOPAD,
+        base32::RFC4648,
+        base32::RFC4648_LOWER_NOPAD,
+        base32::RFC4648_LOWER,
     ];
-    for alphabet in alphabets {
-        if let Some(secret) = base32::decode(alphabet, &secret) {
+    for encoding in encodings {
+        if let Ok(secret) = encoding.decode(&secret) {
             return Ok(secret);
         }
     }
