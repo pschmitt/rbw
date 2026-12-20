@@ -86,7 +86,7 @@ jobs:
         id: setup-ndk
         with:
           ndk-version: r27c
-      - uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3
+      - uses: taiki-e/cache-cargo-install-action@ff732f58f8cb7e73ed886cac63425e7da167a519 # v3
         with:
           tool: cargo-ndk@4.1.2
       - run: cargo ndk --target aarch64-linux-android --platform 24 -- build --all-targets --release --no-default-features
