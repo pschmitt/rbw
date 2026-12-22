@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+* Creating and editing Sends works with Vaultwarden 1.38, which requires
+  their access control (`authType`) on every write.
+
 ## [2.57.0] - 2026-12-19
 
 ### Added
