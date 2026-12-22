@@ -4,6 +4,11 @@
 
 ## [2.57.1] - 2026-12-22
 
+### Changed
+
+* Updated Rust dependencies, among them base32 1.0, pgp 0.23, ssh-key 0.7.1,
+  tokio 1.55, rmcp 3.17 and zip 9.10.
+
 ### Fixed
 
 * Creating and editing Sends works with Vaultwarden 1.38, which requires
