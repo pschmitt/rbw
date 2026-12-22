@@ -68,6 +68,8 @@ skip-tree = [
     { name = "pgp", version = "0.22.1" },
 ]
 skip = [
+    # totp-rs still depends on base32 0.5; rbw itself uses 1.x.
+    { name = "base32", version = "0.5.1" },
     # Hybrid passkey transport: bluer's derive and enum helpers use older
     # versions than the UI and other dependencies.
     { name = "darling", version = "0.20.11" },
