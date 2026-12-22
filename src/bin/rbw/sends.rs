@@ -427,6 +427,7 @@ pub fn create_send(
         "disabled": false,
         "hideEmail": params.hide_email,
     });
+    set_access_control(&mut body, None);
 
     match params.content {
         SendContent::Text(text) => {
@@ -493,15 +494,33 @@ pub fn create_send(
     }
 }
 
-// Newer servers also have a Send's access control (`authType`, and the
-// `emails` that may open it): carried over as they are, since an update
-// without them can reset it.
-fn carry_access_control(body: &mut Value, existing: &Value) {
-    for key in ["authType", "emails"] {
-        if !existing[key].is_null() {
-            body[key] = existing[key].clone();
+// Who may open a Send (`authType`), which Vaultwarden 1.38 and Bitwarden
+// require on every write. A wrong value drops data: the server discards a new
+// password unless the type says there is one.
+const AUTH_EMAIL: u64 = 0;
+const AUTH_PASSWORD: u64 = 1;
+const AUTH_NONE: u64 = 2;
+
+// Sets the access control of a create (no `existing`) or an update body. An
+// update keeps what the Send has unless the body carries a new password.
+fn set_access_control(body: &mut Value, existing: Option<&Value>) {
+    let auth_type = if !body["password"].is_null() {
+        AUTH_PASSWORD
+    } else if let Some(existing) = existing {
+        if existing["authType"].as_u64() == Some(AUTH_EMAIL) {
+            body["emails"] = existing["emails"].clone();
+            AUTH_EMAIL
+        } else if existing["authType"].as_u64() == Some(AUTH_PASSWORD)
+            || !existing["password"].is_null()
+        {
+            AUTH_PASSWORD
+        } else {
+            AUTH_NONE
         }
-    }
+    } else {
+        AUTH_NONE
+    };
+    body["authType"] = auth_type.into();
 }
 
 pub fn update_send(
@@ -532,6 +551,7 @@ pub fn update_send(
         )
         .context("failed to remove the Send's password")?;
         existing["password"] = Value::Null;
+        existing["authType"] = AUTH_NONE.into();
     }
 
     let name = if let Some(n) = params.name {
@@ -615,7 +635,7 @@ pub fn update_send(
         "disabled": disabled,
         "hideEmail": hide_email,
     });
-    carry_access_control(&mut body, &existing);
+    set_access_control(&mut body, Some(&existing));
 
     if send_type == 1 {
         body["file"] = existing["file"].clone();
@@ -794,6 +814,7 @@ fn save(
     let text = data["text"].as_str().unwrap_or_default();
     ensure!(text.len() <= 100_000, "Send text too long");
     let mut body = json!({"type": send_type, "key": wrapped, "name": encrypt(&keys, name)?, "notes": encrypt(&keys, data["notes"].as_str().unwrap_or_default())?, "password": password, "maxAccessCount": data["maxAccessCount"], "expirationDate": data["expirationDate"], "deletionDate": deletion, "disabled": data["disabled"].as_bool().unwrap_or(false), "hideEmail": data["hideEmail"].as_bool().unwrap_or(true), "text": {"text": encrypt(&keys, text)?, "hidden": data["hidden"].as_bool().unwrap_or(false)}});
+    set_access_control(&mut body, existing.as_ref());
     if let Some((bytes, name)) = file {
         let encrypted = rbw::cipherstring::encrypt_file_data(&bytes, &keys)?;
         let file_name = encrypt(&keys, &name)?;
@@ -872,21 +893,42 @@ mod test {
     fn update_keeps_access_control_and_never_sends_the_stored_hash() {
         let existing = json!({
             "password": "server-side-hash",
-            "authType": 1,
+            "authType": 0,
             "emails": "a@example.com,b@example.com",
         });
         let mut body = json!({ "password": null });
-        carry_access_control(&mut body, &existing);
-        assert_eq!(body["authType"], 1);
+        set_access_control(&mut body, Some(&existing));
+        assert_eq!(body["authType"], AUTH_EMAIL);
         assert_eq!(body["emails"], "a@example.com,b@example.com");
         // the hash is nowhere in it: a Send's password is only ever sent
         // when the user sets a new one
         assert!(body["password"].is_null());
         assert!(!body.to_string().contains("server-side-hash"));
+    }
 
-        let mut body = json!({});
-        carry_access_control(&mut body, &json!({ "authType": null }));
-        assert!(body.get("authType").is_none());
+    #[test]
+    fn access_control_matches_the_password() {
+        let auth_type = |password: Value, existing: Option<Value>| {
+            let mut body = json!({ "password": password });
+            set_access_control(&mut body, existing.as_ref());
+            body["authType"].as_u64().unwrap()
+        };
+        assert_eq!(auth_type(Value::Null, None), AUTH_NONE);
+        assert_eq!(auth_type(json!("new"), None), AUTH_PASSWORD);
+        // a password added to an open Send, or to an email-restricted one
+        for old in [AUTH_NONE, AUTH_EMAIL] {
+            assert_eq!(
+                auth_type(json!("new"), Some(json!({ "authType": old }))),
+                AUTH_PASSWORD
+            );
+        }
+        // a kept password, also on servers that had no `authType` yet
+        for existing in
+            [json!({ "authType": 1 }), json!({ "password": "hash" })]
+        {
+            assert_eq!(auth_type(Value::Null, Some(existing)), AUTH_PASSWORD);
+        }
+        assert_eq!(auth_type(Value::Null, Some(json!({}))), AUTH_NONE);
     }
 
     #[test]
