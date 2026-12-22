@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.57.1] - 2026-12-22
+
 ### Fixed
 
 * Creating and editing Sends works with Vaultwarden 1.38, which requires
