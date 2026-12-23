@@ -151,24 +151,44 @@ assert d['notes'], f'notes lost for {d[\"id\"]}'
     CONTAINER="$(docker ps --filter ancestor=vaultwarden/server:latest -q | head -1)"
     [ -n "$CONTAINER" ] || skip "no running vaultwarden/server container found to corrupt"
 
+    CORRUPT="$ID2"
+    if [ -n "${E2E_V2:-}" ]; then
+        # The history is sealed together with everything else in the item
+        # there, so all of it becomes unreadable; use one of its own.
+        "$RBW" generate e2e-corrupt e2e-user --length 20 >/dev/null
+        "$RBW" sync
+        CORRUPT="$("$RBW" list e2e-corrupt --fields id | head -1)"
+    fi
+
     WORKDIR="$(mktemp -d)"
     docker stop "$CONTAINER" >/dev/null
     docker cp "$CONTAINER:/data/db.sqlite3" "$WORKDIR/db.sqlite3"
     docker cp "$CONTAINER:/data/db.sqlite3-wal" "$WORKDIR/db.sqlite3-wal" 2>/dev/null || true
     docker cp "$CONTAINER:/data/db.sqlite3-shm" "$WORKDIR/db.sqlite3-shm" 2>/dev/null || true
-    python3 - "$WORKDIR/db.sqlite3" "$ID2" <<'PYEOF'
-import sqlite3, sys
-db_path, uuid = sys.argv[1], sys.argv[2]
+    # Its status is checked only after the restart: without a server, every
+    # later test would fail as well.
+    CORRUPTED=0
+    python3 - "$WORKDIR/db.sqlite3" "$CORRUPT" "${E2E_V2:-}" <<'PYEOF' || CORRUPTED=$?
+import json, sqlite3, sys
+db_path, uuid, v2 = sys.argv[1:4]
 conn = sqlite3.connect(db_path)
 conn.execute("PRAGMA wal_checkpoint(FULL)")
 cur = conn.cursor()
-cur.execute("SELECT password_history FROM ciphers WHERE uuid = ?", (uuid,))
-ph = cur.fetchone()[0]
-idx = ph.index('"Password":"') + len('"Password":"') + 10
-chars = list(ph)
+column = "data" if v2 else "password_history"
+cur.execute(f"SELECT {column} FROM ciphers WHERE uuid = ?", (uuid,))
+value = cur.fetchone()[0]
+if v2:
+    # near the end of the longest string in the blob, its ciphertext
+    sealed = max(
+        (v for v in json.loads(value).values() if isinstance(v, str)), key=len
+    )
+    idx = value.index(sealed) + len(sealed) - 10
+else:
+    idx = value.index('"Password":"') + len('"Password":"') + 10
+chars = list(value)
 chars[idx] = "Z" if chars[idx] != "Z" else "Q"
 cur.execute(
-    "UPDATE ciphers SET password_history = ? WHERE uuid = ?",
+    f"UPDATE ciphers SET {column} = ? WHERE uuid = ?",
     ("".join(chars), uuid),
 )
 conn.commit()
@@ -187,8 +207,33 @@ PYEOF
         curl -4 -fsS "$BASE_URL/alive" >/dev/null 2>&1 && break
         sleep 1
     done
+    [ "$CORRUPTED" -eq 0 ]
 
     "$RBW" sync
+    if [ -n "${E2E_V2:-}" ]; then
+        # Still there, but it can't be changed, which would destroy what
+        # may be left of it.
+        "$RBW" list --fields id,name | grep "$CORRUPT" | grep -q "can't be decrypted"
+        run "$RBW" set -y --password overwritten "$CORRUPT"
+        [ "$status" -ne 0 ]
+        # A backup made now must stay usable: importing it leaves this one out.
+        "$RBW" export --output "$WORKDIR/export.json"
+        python3 - "$WORKDIR/export.json" "$CORRUPT" <<'PYEOF'
+import json, sys
+path, uuid = sys.argv[1:3]
+vault = json.load(open(path))
+vault["entries"] = [e for e in vault["entries"] if e["id"] == uuid]
+assert len(vault["entries"]) == 1, "the export must list the item"
+json.dump(vault, open(path, "w"))
+PYEOF
+        "$RBW" remove --force -y "$CORRUPT"
+        COUNT="$("$RBW" list --fields id | wc -l)"
+        run "$RBW" import "$WORKDIR/export.json"
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"skipping 1 item"* ]]
+        "$RBW" sync
+        [ "$("$RBW" list --fields id | wc -l)" -eq "$COUNT" ]
+    fi
     "$RBW" get --json "$ID2" >/dev/null # must not error even though its history is now unreadable
     "$RBW" get --json "$ID1" >/dev/null # a totally unrelated entry must still work
     "$RBW" list e2e-entry-3 --fields id,name | grep -q e2e-entry-3

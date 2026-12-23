@@ -208,9 +208,50 @@ pub(super) struct ImportedCollection {
     pub(super) name: String,
 }
 
+// An export also lists the items rbw couldn't read (of a type it doesn't
+// know, or damaged), without their contents. There is nothing to import from
+// those, but they mustn't make the rest of the backup unusable.
+fn known_entries<'de, D>(
+    deserializer: D,
+) -> Result<Vec<ImportedEntry>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize as _;
+
+    let mut entries = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    let total = entries.len();
+    entries.retain(|entry| entry["type"] != "Unknown");
+    if entries.len() < total {
+        eprintln!(
+            "warning: skipping {} item(s) that the export has no contents of",
+            total - entries.len()
+        );
+    }
+    entries
+        .into_iter()
+        .map(|entry| {
+            serde_json::from_value(entry).map_err(serde::de::Error::custom)
+        })
+        .collect()
+}
+
+#[test]
+fn test_import_skips_items_the_export_could_not_read() {
+    let vault: ImportedVault = serde_json::from_str(
+        r#"{"entries": [
+            {"id": "1", "name": "a", "type": "Unknown", "cipher_type": 6, "fields": [], "history": []},
+            {"id": "2", "name": "b", "type": "SecureNote", "fields": [], "history": []}
+        ]}"#,
+    )
+    .unwrap();
+    assert_eq!(vault.entries.len(), 1);
+    assert_eq!(vault.entries[0].name, "b");
+}
+
 #[derive(Debug, Default, serde::Deserialize)]
 pub(super) struct ImportedVault {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_entries")]
     pub(super) entries: Vec<ImportedEntry>,
     #[serde(default)]
     pub(super) collections: Vec<ImportedCollection>,

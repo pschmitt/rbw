@@ -24,6 +24,8 @@
   create them), or moving one into an organization, made it undecryptable on
   Vaultwarden: rbw sent the key under a name (`Key`) that Vaultwarden
   ignores, so the server dropped it.
+* `rbw import` skips the items of an `rbw export` that rbw couldn't read (such
+  as types it doesn't know) with a warning, instead of refusing the whole file.
 
 ## [2.57.1] - 2026-12-22
 
