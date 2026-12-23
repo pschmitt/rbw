@@ -17,6 +17,7 @@
   2024.6.0), which V2 encryption requires.
 * An organization key that rbw can't decrypt no longer keeps the whole
   account from unlocking, only that organization's items.
+* Updated Rust dependencies: uuid 1.30, thiserror 2.0.23 and psl 2.1.283.
 
 ### Fixed
 
