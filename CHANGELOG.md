@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.58.0] - 2026-12-23
+
 ### Added
 
 * Support for accounts with Bitwarden's V2 encryption (XAES-256-GCM account

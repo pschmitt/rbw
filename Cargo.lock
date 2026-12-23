@@ -5060,7 +5060,7 @@ dependencies = [
 
 [[package]]
 name = "rbw"
-version = "2.57.1"
+version = "2.58.0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
