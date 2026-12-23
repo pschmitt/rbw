@@ -20,6 +20,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aead-stream"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a901e5bcd15b4a9555a8f17a608d28ef92cf77bc4aa3b4a0c1a3fce1a9cc0bac"
+dependencies = [
+ "aead",
+]
+
+[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -127,7 +136,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -138,7 +147,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -867,6 +876,18 @@ dependencies = [
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
  "zeroize",
+]
+
+[[package]]
+name = "chacha20poly1305"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
+dependencies = [
+ "aead",
+ "chacha20",
+ "cipher 0.5.2",
+ "poly1305",
 ]
 
 [[package]]
@@ -1770,7 +1791,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3738,6 +3759,7 @@ version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38e28827319205698f363692c269e81a627ed8a4817b0e2e94e26a062c39614f"
 dependencies = [
+ "const-oid 0.10.3",
  "crypto-common 0.2.2",
  "ctutils",
  "hybrid-array",
@@ -4141,7 +4163,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -5055,6 +5077,7 @@ dependencies = [
  "block-padding 0.4.2",
  "bluer",
  "cbc 0.2.1",
+ "chacha20poly1305",
  "clap",
  "clap_complete",
  "clap_complete_fig",
@@ -5083,6 +5106,7 @@ dependencies = [
  "libdbus-sys",
  "linuxvideo",
  "log",
+ "ml-dsa",
  "nix 0.32.0",
  "open",
  "p256 0.14.0",
@@ -5133,6 +5157,7 @@ dependencies = [
  "webauthn-rs-proto",
  "x25519-dalek",
  "x509-parser",
+ "xaes-256-gcm",
  "yansi",
  "zbus",
  "zeroize",
@@ -6373,7 +6398,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6389,7 +6414,7 @@ dependencies = [
  "parking_lot",
  "rustix",
  "signal-hook",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -7782,6 +7807,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "xaes-256-gcm"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc0e35bc669c7ce781caf52f51a1e672237825014c7a8cbb1292e194800d97fe"
+dependencies = [
+ "aead",
+ "aead-stream",
+ "aes 0.9.4",
+ "aes-gcm",
+ "cipher 0.5.2",
+]
+
+[[package]]
 name = "xattr"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8009,7 +8047,7 @@ dependencies = [
  "memchr",
  "nix 0.32.0",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zeroize",
  "zopfli",
 ]

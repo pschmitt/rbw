@@ -155,15 +155,20 @@ calls `builtins.fetchGit` during evaluation, which restricted evaluation (the
 Circus jobsets of `nixos-config`) refuses; `flake.nix` fails the evaluation
 naming the missing source.
 
+## V2 encryption
+
+Accounts are either V1 (AES-CBC, every field encrypted on its own) or V2
+(COSE, `src/cose.rs`; items sealed as a whole, `src/blob.rs`). Inside rbw all
+items look like V1 items: the agent expands blobs after a sync or an unlock,
+and `rbw::actions::prepare_items` seals personal items right before they are
+sent. New code that writes personal items must go through it; organization
+items are never sealed. The `e2e` suite runs for both kinds (`E2E_V2=1`).
+`BITWARDEN_CLIENT_VERSION` in `src/api.rs` tells servers that rbw supports V2,
+so it must not go below Vaultwarden's minimum for it (2026.10.2).
+
 ## Ongoing TODOs
 
 - Every config.json option (accounts, `unlock` policy, `exclude_from_list`,
   `tui_keybindings`, etc.) should stay configurable through the
   home-manager module — when adding a new config option, add the matching
   Nix option in the same change.
-- Add V2 encryption support (Bitwarden's newer per-item/account encryption
-  scheme, server-gated by `MinimumClientVersionForV2Encryption =
-  "2025.11.0"` in `bitwarden/server`'s `Constants.cs`). Until this lands,
-  keep `BITWARDEN_CLIENT_VERSION` in `src/api.rs` below that threshold —
-  bumping it without implementing V2 encryption would make the server
-  start sending/expecting data rbw can't decrypt/encrypt correctly.

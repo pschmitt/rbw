@@ -5169,6 +5169,7 @@ mod test {
                 collection_ids: vec![],
                 attachments: vec![],
                 revision_date: None,
+                blob: None,
             });
         }
         let mut db = rbw::db::Db::new();

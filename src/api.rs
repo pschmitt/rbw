@@ -86,8 +86,33 @@ struct ConnectTokenClientCredentials {
 struct ConnectTokenRes {
     access_token: String,
     refresh_token: String,
-    #[serde(rename = "Key", alias = "key")]
-    key: String,
+    #[serde(rename = "Key", alias = "key", default)]
+    key: Option<String>,
+    #[serde(
+        rename = "UserDecryptionOptions",
+        alias = "userDecryptionOptions",
+        default
+    )]
+    user_decryption_options: serde_json::Value,
+}
+
+impl ConnectTokenRes {
+    fn protected_key(&mut self) -> Result<String> {
+        if let Some(key) = self.key.take() {
+            return Ok(key);
+        }
+        let options = &self.user_decryption_options;
+        [
+            ("MasterPasswordUnlock", "MasterKeyEncryptedUserKey"),
+            ("masterPasswordUnlock", "masterKeyEncryptedUserKey"),
+        ]
+        .into_iter()
+        .find_map(|(unlock, key)| options[unlock][key].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| Error::MissingAccountKey {
+            what: "user key".to_string(),
+        })
+    }
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -169,6 +194,32 @@ struct SyncRes {
     folders: Vec<SyncResFolder>,
     #[serde(rename = "Collections", alias = "collections", default)]
     collections: Vec<SyncResCollection>,
+    #[serde(rename = "UserDecryption", alias = "userDecryption", default)]
+    user_decryption: serde_json::Value,
+}
+
+/// What a sync brings.
+#[derive(Debug)]
+pub struct Synced {
+    pub protected_key: String,
+    pub protected_private_key: String,
+    pub protected_org_keys: std::collections::HashMap<String, String>,
+    pub protected_signing_key: Option<String>,
+    pub security_state: Option<String>,
+    pub upgrade_token: Option<UpgradeToken>,
+    pub entries: Vec<crate::db::Entry>,
+    pub collections: Vec<crate::db::Collection>,
+    pub organizations: Vec<crate::db::Organization>,
+}
+
+/// Left behind by an account's upgrade to V2 encryption: its old user key
+/// encrypted with the new one, and the other way around, so that sessions
+/// that only have the old one can go on.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeToken {
+    pub wrapped_user_key1: String,
+    pub wrapped_user_key2: String,
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -193,8 +244,11 @@ struct SyncResCipher {
     folder_id: Option<String>,
     #[serde(rename = "OrganizationId", alias = "organizationId")]
     organization_id: Option<String>,
-    #[serde(rename = "Name", alias = "name")]
-    name: String,
+    // Null in an item whose fields are all in `data` (see `crate::blob`).
+    #[serde(rename = "Name", alias = "name", default)]
+    name: Option<String>,
+    #[serde(rename = "Data", alias = "data", default)]
+    data: Option<serde_json::Value>,
     #[serde(rename = "Login", alias = "login")]
     login: Option<CipherLogin>,
     #[serde(rename = "Card", alias = "card")]
@@ -279,7 +333,18 @@ impl SyncResCipher {
                 }
                 (folder_name, Some(folder_id))
             });
-        let data = if let Some(n) = self.ty.filter(|n| !(1..=5).contains(n)) {
+        // Older servers send an object with a copy of the fields.
+        let blob = self
+            .data
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .filter(|data| crate::blob::is_blob(data));
+        let data = if blob.is_some() {
+            // until `expand_blob`
+            crate::db::EntryData::Unknown {
+                cipher_type: self.ty.unwrap_or_default(),
+            }
+        } else if let Some(n) = self.ty.filter(|n| !(1..=5).contains(n)) {
             crate::db::EntryData::Unknown { cipher_type: n }
         } else if let Some(login) = &self.login {
             let mut uris = Vec::new();
@@ -399,7 +464,7 @@ impl SyncResCipher {
             org_id: self.organization_id.clone(),
             folder,
             folder_id: folder_id.map(std::string::ToString::to_string),
-            name: self.name.clone(),
+            name: self.name.clone().unwrap_or_default(),
             data,
             fields,
             notes: self.notes.clone(),
@@ -424,8 +489,35 @@ impl SyncResCipher {
                 })
                 .collect(),
             revision_date: self.revision_date.clone(),
+            blob: blob.map(str::to_string),
         })
     }
+}
+
+/// Fills in the fields of an item that came as a blob (`entry.blob`), using
+/// the key of its owner, the account or an organization.
+pub fn expand_blob(
+    entry: &mut crate::db::Entry,
+    owner: &crate::locked::Keys,
+) -> Result<()> {
+    let Some(blob) = &entry.blob else {
+        return Ok(());
+    };
+    let mut item = crate::blob::expand(blob, entry.key.as_deref(), owner)?;
+    item["id"] = entry.id.clone().into();
+    item["reprompt"] = 0.into();
+    let expanded = serde_json::from_value::<SyncResCipher>(item)
+        .ok()
+        .and_then(|cipher| cipher.to_entry(&[]))
+        .ok_or_else(|| Error::InvalidItem {
+            reason: "unexpected content".to_string(),
+        })?;
+    entry.name = expanded.name;
+    entry.data = expanded.data;
+    entry.fields = expanded.fields;
+    entry.notes = expanded.notes;
+    entry.history = expanded.history;
+    Ok(())
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -501,7 +593,7 @@ mod tests {
                 assert_eq!(body["favorite"], true);
                 assert_eq!(body["archivedDate"], "archive-date");
                 assert_eq!(body["lastKnownRevisionDate"], "revision");
-                assert_eq!(body["Key"], "item-key");
+                assert_eq!(body["key"], "item-key");
             });
             let client = Client::new(&url, &url, &url, None);
             let result = client.edit(
@@ -1000,7 +1092,7 @@ mod tests {
         .unwrap();
         assert_eq!(json["collectionIds"], serde_json::json!(["col"]));
         assert_eq!(json["cipher"]["organizationId"], "org");
-        assert_eq!(json["cipher"]["Key"], "2.key");
+        assert_eq!(json["cipher"]["key"], "2.key");
         assert_eq!(json["cipher"]["folderId"], "folder");
         assert_eq!(
             json["cipher"]["lastKnownRevisionDate"],
@@ -1144,10 +1236,12 @@ struct AttachmentDataRes {
 
 #[derive(serde::Deserialize, Debug)]
 struct SyncResProfile {
-    #[serde(rename = "Key", alias = "key")]
-    key: String,
-    #[serde(rename = "PrivateKey", alias = "privateKey")]
-    private_key: String,
+    #[serde(rename = "Key", alias = "key", default)]
+    key: Option<String>,
+    #[serde(rename = "PrivateKey", alias = "privateKey", default)]
+    private_key: Option<String>,
+    #[serde(rename = "AccountKeys", alias = "accountKeys", default)]
+    account_keys: serde_json::Value,
     #[serde(rename = "Organizations", alias = "organizations")]
     organizations: Vec<SyncResProfileOrganization>,
 }
@@ -1158,8 +1252,9 @@ struct SyncResProfileOrganization {
     id: String,
     #[serde(rename = "Name", alias = "name")]
     name: String,
-    #[serde(rename = "Key", alias = "key")]
-    key: String,
+    // Null until the membership is confirmed
+    #[serde(rename = "Key", alias = "key", default)]
+    key: Option<String>,
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -1710,7 +1805,8 @@ struct CiphersPutReq {
     // replace: omitting `Key` on an entry that already has one discards
     // it server-side, leaving every field encrypted under the
     // now-abandoned key permanently undecryptable everywhere.
-    #[serde(rename = "Key", alias = "key")]
+    // In lower case: Vaultwarden ignores "Key", with the same result.
+    #[serde(rename = "key")]
     key: Option<String>,
     // The revision date of the copy this edit is based on. Bitwarden and
     // Vaultwarden reject the PUT ("out of date, resync") if the cipher
@@ -1802,6 +1898,31 @@ fn cipher_put_req(
         encrypted_for: user_id_from_access_token(access_token),
         attachments2: None,
     })
+}
+
+fn to_json(value: &impl serde::Serialize) -> Result<serde_json::Value> {
+    serde_json::to_value(value).map_err(|e| Error::SealItem {
+        reason: e.to_string(),
+    })
+}
+
+// The last step before a personal item is sent: see
+// `actions::set_item_preparer`.
+fn prepare_items(
+    items: Vec<(Option<String>, serde_json::Value)>,
+) -> Result<Vec<serde_json::Value>> {
+    crate::actions::prepare_items(items)
+}
+
+fn prepare_item(
+    id: Option<&str>,
+    item: &impl serde::Serialize,
+) -> Result<serde_json::Value> {
+    prepare_items(vec![(id.map(str::to_string), to_json(item)?)])?
+        .pop()
+        .ok_or_else(|| Error::SealItem {
+            reason: "nothing came back".to_string(),
+        })
 }
 
 // `POST /ciphers/create`: a new item that belongs to an organization from
@@ -2150,11 +2271,10 @@ const DEVICE_TYPE: u8 = 8;
 // CARGO_PKG_VERSION: the server rejects edits to ciphers holding FIDO2
 // credentials when this header sorts below Fido2KeyCipherMinimumVersion
 // ("2023.10.0" as of bitwarden/server's Constants.cs), and rbw's own
-// version numbering will always sort below that. Kept below
-// MinimumClientVersionForV2Encryption ("2025.11.0") since rbw doesn't
-// implement V2 encryption yet and claiming support for it would let the
-// server send data rbw can't handle.
-const BITWARDEN_CLIENT_VERSION: &str = "2024.6.0";
+// version numbering will always sort below that. Other versions it must not
+// sort below: 2024.12.0 for SSH keys to be in a sync, and Vaultwarden's
+// 2026.10.2 for desktop clients to log in to an account with V2 encryption.
+const BITWARDEN_CLIENT_VERSION: &str = "2026.11.0";
 
 // Build an Error from a non-OK, non-401 blocking response, including the body
 // when the server sent one.
@@ -2425,12 +2545,10 @@ impl Client {
             .map_err(|source| Error::Reqwest { source })?;
 
         if res.status() == reqwest::StatusCode::OK {
-            let connect_res: ConnectTokenRes = res.json_with_path().await?;
-            Ok((
-                connect_res.access_token,
-                connect_res.refresh_token,
-                connect_res.key,
-            ))
+            let mut connect_res: ConnectTokenRes =
+                res.json_with_path().await?;
+            let key = connect_res.protected_key()?;
+            Ok((connect_res.access_token, connect_res.refresh_token, key))
         } else {
             let code = res.status().as_u16();
             match res.text().await {
@@ -2584,23 +2702,11 @@ impl Client {
         }
     }
 
-    pub async fn sync(
-        &self,
-        access_token: &str,
-    ) -> Result<(
-        String,
-        String,
-        std::collections::HashMap<String, String>,
-        Vec<crate::db::Entry>,
-        Vec<crate::db::Collection>,
-        Vec<crate::db::Organization>,
-    )> {
+    pub async fn sync(&self, access_token: &str) -> Result<Synced> {
         let client = self.reqwest_client().await?;
         let res = client
             .get(self.api_url("/sync"))
             .header("Authorization", format!("Bearer {access_token}"))
-            // This is necessary for vaultwarden to include the ssh keys in the response
-            .header("Bitwarden-Client-Version", "2024.12.0")
             .send()
             .await
             .map_err(|source| Error::Reqwest { source })?;
@@ -2617,7 +2723,9 @@ impl Client {
                     .profile
                     .organizations
                     .iter()
-                    .map(|org| (org.id.clone(), org.key.clone()))
+                    .filter_map(|org| {
+                        Some((org.id.clone(), org.key.clone()?))
+                    })
                     .collect();
                 let organizations = sync_res
                     .profile
@@ -2637,14 +2745,53 @@ impl Client {
                         name: c.name.clone(),
                     })
                     .collect();
-                Ok((
-                    sync_res.profile.key,
-                    sync_res.profile.private_key,
-                    org_keys,
-                    ciphers,
+                let string = |value: &serde_json::Value| {
+                    value.as_str().map(str::to_string)
+                };
+                let account_keys = &sync_res.profile.account_keys;
+                let missing = |what: &str| Error::MissingAccountKey {
+                    what: what.to_string(),
+                };
+                Ok(Synced {
+                    // Both are also in newer places, which may one day be
+                    // the only ones.
+                    protected_key: sync_res
+                        .profile
+                        .key
+                        .or_else(|| {
+                            string(
+                                &sync_res.user_decryption
+                                    ["masterPasswordUnlock"]
+                                    ["masterKeyEncryptedUserKey"],
+                            )
+                        })
+                        .ok_or_else(|| missing("user key"))?,
+                    protected_private_key: sync_res
+                        .profile
+                        .private_key
+                        .or_else(|| {
+                            string(
+                                &account_keys["publicKeyEncryptionKeyPair"]
+                                    ["wrappedPrivateKey"],
+                            )
+                        })
+                        .ok_or_else(|| missing("private key"))?,
+                    protected_org_keys: org_keys,
+                    protected_signing_key: string(
+                        &account_keys["signatureKeyPair"]
+                            ["wrappedSigningKey"],
+                    ),
+                    security_state: string(
+                        &account_keys["securityState"]["securityState"],
+                    ),
+                    upgrade_token: serde_json::from_value(
+                        sync_res.user_decryption["v2UpgradeToken"].clone(),
+                    )
+                    .ok(),
+                    entries: ciphers,
                     collections,
                     organizations,
-                ))
+                })
             }
             reqwest::StatusCode::UNAUTHORIZED => {
                 Err(Error::RequestUnauthorized)
@@ -2776,8 +2923,7 @@ impl Client {
     }
 
     // GETs `path` as untyped JSON, for key rotation (see
-    // `post_master_key_change`). Sends the same client version as `sync`,
-    // so Vaultwarden includes SSH keys in `/sync`.
+    // `post_master_key_change`).
     pub async fn get_json(
         &self,
         access_token: &str,
@@ -2787,7 +2933,6 @@ impl Client {
         let res = client
             .get(self.api_url(path))
             .header("Authorization", format!("Bearer {access_token}"))
-            .header("Bitwarden-Client-Version", "2024.12.0")
             .send()
             .await
             .map_err(|source| Error::Reqwest { source })?;
@@ -2892,6 +3037,11 @@ impl Client {
             reprompt: reprompt.then_some(CipherRepromptType::Password),
             encrypted_for: user_id_from_access_token(access_token),
         };
+        let personal = if organization.is_none() {
+            Some(prepare_item(None, &req)?)
+        } else {
+            None
+        };
         let client = self.blocking_client()?;
         let request = if let Some((_, collection_ids)) = organization {
             client.post(self.api_url("/ciphers/create")).json(
@@ -2901,7 +3051,7 @@ impl Client {
                 },
             )
         } else {
-            client.post(self.api_url("/ciphers")).json(&req)
+            client.post(self.api_url("/ciphers")).json(&personal)
         };
         let res = request
             .header("Authorization", format!("Bearer {access_token}"))
@@ -3023,6 +3173,14 @@ impl Client {
             folder_relationships,
         };
 
+        let mut req = to_json(&req)?;
+        req["ciphers"] = match req["ciphers"].take() {
+            serde_json::Value::Array(items) => prepare_items(
+                items.into_iter().map(|item| (None, item)).collect(),
+            )?
+            .into(),
+            other => other,
+        };
         self.post_import(access_token, "/ciphers/import", &req)
     }
 
@@ -3147,7 +3305,11 @@ impl Client {
             history,
             meta,
         )?;
-        self.put_cipher(access_token, &format!("/ciphers/{id}"), &req)
+        let path = format!("/ciphers/{id}");
+        if org_id.is_some() {
+            return self.put_cipher(access_token, &path, &req);
+        }
+        self.put_cipher(access_token, &path, &prepare_item(Some(id), &req)?)
     }
 
     // Moves a personal item into an organization and its collections

@@ -1,0 +1,10 @@
+{
+  "_comment": "What rbw 2.58 clients send to rbw-agent and what they read back. Never edit a released file: a later minor must still accept these requests and still send these responses' fields (see protocol::compatible). Add a file for each minor that changes the protocol.",
+  "requests": [
+    {"tty": null, "environment": {"tty": null, "env_vars": []}, "account": "work", "action": {"type": "UpgradeEncryption", "password": "hunter2"}},
+    {"tty": null, "environment": {"tty": null, "env_vars": []}, "account": "work", "action": {"type": "SealItems", "items": [{"id": null, "item": {"type": 2, "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}]}}
+  ],
+  "responses": [
+    {"type": "SealItems", "items": [{"type": 2, "name": null, "data": "{}"}]}
+  ]
+}

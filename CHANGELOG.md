@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Added
+
+* Support for accounts with Bitwarden's V2 encryption (XAES-256-GCM account
+  keys, ML-DSA-44 signed account state, items encrypted as a whole), which
+  Vaultwarden offers since 1.38. Works without configuration.
+* `rbw security upgrade-encryption` switches your own account and its whole
+  personal vault to V2 encryption. This can't be undone and locks out clients
+  without V2 support; see `docs/usage.md`.
+
+### Changed
+
+* rbw identifies itself to servers as client version 2026.11.0 (was
+  2024.6.0), which V2 encryption requires.
+* An organization key that rbw can't decrypt no longer keeps the whole
+  account from unlocking, only that organization's items.
+
+### Fixed
+
+* Editing an item that has its own encryption key (as Bitwarden's clients
+  create them), or moving one into an organization, made it undecryptable on
+  Vaultwarden: rbw sent the key under a name (`Key`) that Vaultwarden
+  ignores, so the server dropped it.
+
 ## [2.57.1] - 2026-12-22
 
 ### Changed

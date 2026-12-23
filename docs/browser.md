@@ -152,7 +152,7 @@ form submission event; script-only login flows may need manual Add/Edit.
 
 Azure-upload file Sends, newer SDK item Sends, enterprise administration, account
 onboarding/SSO in the extension, biometrics remain outside this release. Configure/login accounts using the CLI. Server features
-that rbw itself cannot support (including V2 vault encryption) remain unsupported.
+that rbw itself cannot support remain unsupported.
 For passkeys whose counters are already nonzero, other clients must sync before
 using the same credential, as described by `rbw passkey`.
 

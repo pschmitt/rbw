@@ -248,6 +248,40 @@ pub fn security_rotate_key(
     Ok(())
 }
 
+// Upgrades the account to V2 encryption: a new kind of account key, and a
+// vault re-encrypted with it.
+pub fn security_upgrade_encryption(
+    yes: bool,
+    password: Option<String>,
+) -> anyhow::Result<()> {
+    ensure_agent()?;
+    let account = active_account()?;
+    if load_db()?.is_v2() {
+        eprintln!("The account already uses V2 encryption.");
+        return Ok(());
+    }
+    if !security_confirm(
+        &account,
+        "upgrades the account to V2 encryption and re-encrypts the vault. \
+         This can't be undone: clients that don't support it (Bitwarden's \
+         before 2026.10, rbw before 2.58) will no longer work with the \
+         account. Consider an `rbw backup` or `rbw export` first",
+        yes,
+    )? {
+        return Ok(());
+    }
+    let password = security_current_password(&account, password)?;
+    crate::actions::upgrade_encryption(password.to_string())?;
+    eprintln!(
+        "{}",
+        style::success(
+            "Account upgraded to V2 encryption.",
+            stdout_supports_color()
+        )
+    );
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub struct KdfArgs {
     pub kdf: Option<rbw::api::KdfType>,

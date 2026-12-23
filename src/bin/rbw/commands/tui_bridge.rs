@@ -397,6 +397,7 @@ pub(super) fn placeholder_entry(id: String) -> rbw::db::Entry {
         collection_ids: Vec::new(),
         attachments: Vec::new(),
         revision_date: None,
+        blob: None,
     }
 }
 

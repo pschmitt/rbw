@@ -1508,6 +1508,7 @@ mod test {
                 .collect(),
             attachments: vec![],
             revision_date: None,
+            blob: None,
         }
     }
 

@@ -98,6 +98,22 @@ async fn tokio_main(
                 .ok(),
         }));
 
+    // For the items the agent writes itself (from a blocking thread).
+    let sealer = state.clone();
+    let runtime = tokio::runtime::Handle::current();
+    rbw::actions::set_item_preparer(move |items| {
+        let account = rbw::actions::AGENT_ACCOUNT
+            .try_with(Clone::clone)
+            .map_err(|e| e.to_string())?;
+        let items = items
+            .into_iter()
+            .map(|(id, item)| rbw::protocol::UnsealedItem { id, item })
+            .collect();
+        runtime
+            .block_on(crate::actions::prepare_items(&sealer, &account, items))
+            .map_err(|e| format!("{e:#}"))
+    });
+
     if let Some(handover) = handover {
         let mut keys = state.lock().await;
         if !handover.accounts.is_empty() {

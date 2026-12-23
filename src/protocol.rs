@@ -294,6 +294,10 @@ pub enum Action {
     RotateKey {
         password: String,
     },
+    // Upgrades the account to Bitwarden's V2 encryption. Since 2.58.
+    UpgradeEncryption {
+        password: String,
+    },
     // Creates a new organization owned by the current account (`rbw org
     // create`). Needs the account's own RSA key pair (to encrypt the
     // freshly generated org key to itself as the initial owner), so this
@@ -366,6 +370,12 @@ pub enum Action {
         cipherstrings: Vec<String>,
         from_org_id: Option<String>,
         to_org_id: Option<String>,
+    },
+    // Encrypts personal items the way the account stores them, right before
+    // they're sent to the server: V2 accounts want each sealed as a whole
+    // instead of field by field. Since 2.58.
+    SealItems {
+        items: Vec<UnsealedItem>,
     },
     ClipboardStore {
         text: String,
@@ -503,6 +513,10 @@ pub enum Response {
     Reencrypt {
         cipherstrings: Vec<String>,
     },
+    // Reply to `Action::SealItems`, in the same order.
+    SealItems {
+        items: Vec<serde_json::Value>,
+    },
     Version {
         version: u32,
     },
@@ -519,6 +533,14 @@ pub struct DecryptRequest {
     pub cipherstring: String,
     pub entry_key: Option<String>,
     pub org_id: Option<String>,
+}
+
+// An item to seal (`Action::SealItems`): the body of the request that creates
+// or changes it, with each field encrypted, and its id if it has one already.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+pub struct UnsealedItem {
+    pub id: Option<String>,
+    pub item: serde_json::Value,
 }
 
 // The result of decrypting a single `DecryptRequest`. Failures are reported

@@ -109,8 +109,8 @@ pub fn unlock<S: std::hash::BuildHasher>(
 
     let protected_key =
         crate::cipherstring::CipherString::new(protected_key)?;
-    let key = match protected_key.decrypt_locked_symmetric(&identity.keys) {
-        Ok(master_keys) => crate::locked::Keys::new(master_keys),
+    let key = match protected_key.unwrap_key(&identity.keys) {
+        Ok(key) => key,
         Err(Error::InvalidMac) => {
             return Err(Error::IncorrectPassword {
                 message: "Password is incorrect. Try again.".to_string(),
@@ -142,12 +142,19 @@ pub fn decrypt_org_keys<S: std::hash::BuildHasher>(
 ) -> Result<std::collections::HashMap<String, crate::locked::Keys>> {
     let mut org_keys = std::collections::HashMap::new();
     for (org_id, protected_org_key) in protected_org_keys {
-        let protected_org_key =
-            crate::cipherstring::CipherString::new(protected_org_key)?;
-        let org_key = crate::locked::Keys::new(
-            protected_org_key.decrypt_locked_asymmetric(private_key)?,
-        );
-        org_keys.insert(org_id.clone(), org_key);
+        // A key in a format rbw can't read (e.g. one for a post-quantum key
+        // pair) only affects that organization's items.
+        match crate::cipherstring::CipherString::new(protected_org_key)
+            .and_then(|key| key.decrypt_locked_asymmetric(private_key))
+        {
+            Ok(key) => {
+                org_keys
+                    .insert(org_id.clone(), crate::locked::Keys::new(key));
+            }
+            Err(e) => {
+                log::warn!("can't decrypt the key of org {org_id}: {e}");
+            }
+        }
     }
     Ok(org_keys)
 }
@@ -155,17 +162,7 @@ pub fn decrypt_org_keys<S: std::hash::BuildHasher>(
 pub async fn sync(
     access_token: &str,
     refresh_token: &str,
-) -> Result<(
-    Option<RefreshedTokens>,
-    (
-        String,
-        String,
-        std::collections::HashMap<String, String>,
-        Vec<crate::db::Entry>,
-        Vec<crate::db::Collection>,
-        Vec<crate::db::Organization>,
-    ),
-)> {
+) -> Result<(Option<RefreshedTokens>, crate::api::Synced)> {
     with_exchange_refresh_token_async(
         access_token,
         refresh_token,
@@ -177,16 +174,7 @@ pub async fn sync(
     .await
 }
 
-async fn sync_once(
-    access_token: &str,
-) -> Result<(
-    String,
-    String,
-    std::collections::HashMap<String, String>,
-    Vec<crate::db::Entry>,
-    Vec<crate::db::Collection>,
-    Vec<crate::db::Organization>,
-)> {
+async fn sync_once(access_token: &str) -> Result<crate::api::Synced> {
     let (client, _) = api_client_async().await?;
     client.sync(access_token).await
 }
@@ -329,7 +317,7 @@ pub fn rotate_user_key_body(
     public_key: &str,
     vault: &crate::rotate::RotatedVault,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "oldMasterKeyAuthenticationHash":
             crate::base64::encode(master_password_hash.hash()),
         "accountUnlockData": {
@@ -352,11 +340,59 @@ pub fn rotate_user_key_body(
             "userKeyEncryptedAccountPrivateKey": vault.private_key,
             "accountPublicKey": public_key,
         },
-        "accountData": {
-            "ciphers": vault.ciphers,
-            "folders": vault.folders,
-            "sends": vault.sends,
+        "accountData": vault.account_data(),
+    });
+    if let Some(v2) = &vault.v2 {
+        let keys = v2.to_json(&vault.private_key, public_key);
+        if let (Some(body), Some(keys)) =
+            (body["accountKeys"].as_object_mut(), keys.as_object())
+        {
+            body.extend(keys.clone());
+        }
+        body["accountUnlockData"]["masterPasswordUnlockData"]
+            ["containedKeyId"] = v2.new_key_id.clone().into();
+        body["oldUserKeyId"] = v2.old_key_id.clone().into();
+        body["newUserKeyId"] = v2.new_key_id.clone().into();
+    }
+    body
+}
+
+// `POST /accounts/key-management/rotate-user-keys`, which upgrades an
+// account to V2 encryption when it gets an upgrade token. Other sessions
+// stay logged in, and get to the new key with that token.
+pub fn upgrade_encryption_body(
+    email: &str,
+    kdf: KdfSettings,
+    key: &str,
+    public_key: &str,
+    vault: &crate::rotate::RotatedVault,
+    v2: &crate::rotate::V2Keys,
+    token: &crate::api::UpgradeToken,
+) -> serde_json::Value {
+    serde_json::json!({
+        "wrappedAccountCryptographicState":
+            v2.to_json(&vault.private_key, public_key),
+        "unlockData": {
+            "emergencyAccessUnlockData": [],
+            "organizationAccountRecoveryUnlockData": [],
+            "passkeyUnlockData": [],
+            "deviceKeyUnlockData": [],
+            "v2UpgradeToken": token,
         },
+        "accountData": vault.account_data(),
+        "unlockMethodData": {
+            // the master password
+            "unlockMethod": 1,
+            "masterPasswordUnlockData": {
+                "salt": email,
+                "kdf": kdf.to_json(),
+                "masterKeyWrappedUserKey": key,
+                "containedKeyId": v2.new_key_id,
+            },
+            "keyConnectorKeyWrappedUserKey": null,
+        },
+        "oldUserKeyId": v2.old_key_id,
+        "newUserKeyId": v2.new_key_id,
     })
 }
 
@@ -1423,6 +1459,84 @@ async fn api_client_async(
         account.client_cert_path.as_deref(),
     );
     Ok((client, account))
+}
+
+type ItemPreparer = dyn Fn(
+        Vec<(Option<String>, serde_json::Value)>,
+    ) -> std::result::Result<Vec<serde_json::Value>, String>
+    + Send
+    + Sync;
+
+static ITEM_PREPARER: std::sync::OnceLock<Box<ItemPreparer>> =
+    std::sync::OnceLock::new();
+
+/// What to do with personal items right before they are sent.
+///
+/// It gets the bodies of the requests, with the ids of the items that exist
+/// already. A V2 account's are encrypted as a whole, for which it takes the
+/// keys only the agent has, so each binary says how to get that done.
+pub fn set_item_preparer(
+    prepare: impl Fn(
+            Vec<(Option<String>, serde_json::Value)>,
+        ) -> std::result::Result<Vec<serde_json::Value>, String>
+        + Send
+        + Sync
+        + 'static,
+) {
+    let _ = ITEM_PREPARER.set(Box::new(prepare));
+}
+
+pub(crate) fn prepare_items(
+    items: Vec<(Option<String>, serde_json::Value)>,
+) -> Result<Vec<serde_json::Value>> {
+    let Some(prepare) = ITEM_PREPARER.get() else {
+        return Ok(items.into_iter().map(|(_, item)| item).collect());
+    };
+    let count = items.len();
+    let items =
+        prepare(items).map_err(|reason| Error::SealItem { reason })?;
+    if items.len() != count {
+        return Err(Error::SealItem {
+            reason: "unexpected number of items".to_string(),
+        });
+    }
+    Ok(items)
+}
+
+/// The version in a V2 account's security state, which says what the account
+/// may use. Fails unless the account's own key signed it.
+pub fn security_version(
+    user_key: &crate::locked::Keys,
+    protected_signing_key: &str,
+    security_state: &str,
+) -> Result<u32> {
+    let mut signing_key =
+        crate::cipherstring::CipherString::new(protected_signing_key)?
+            .decrypt_symmetric(user_key, None)?;
+    let key = crate::cose::SigningKey::from_cose(&signing_key);
+    zeroize::Zeroize::zeroize(&mut signing_key);
+    key?.verify_security_state(
+        &crate::base64::decode(security_state)
+            .map_err(|source| Error::InvalidBase64 { source })?,
+    )
+}
+
+/// The new user key of an account that was upgraded to V2 encryption
+/// elsewhere, for a session that has the old one.
+pub fn upgraded_user_key(
+    token: &crate::api::UpgradeToken,
+    old: &crate::locked::Keys,
+) -> Result<crate::locked::Keys> {
+    let new =
+        crate::cipherstring::CipherString::new(&token.wrapped_user_key2)?
+            .unwrap_key(old)?;
+    let back =
+        crate::cipherstring::CipherString::new(&token.wrapped_user_key1)?
+            .unwrap_key(&new)?;
+    if !new.is_v2() || back.as_bytes() != old.as_bytes() {
+        return Err(Error::InvalidKey);
+    }
+    Ok(new)
 }
 
 pub fn send_request(

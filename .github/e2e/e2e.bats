@@ -67,6 +67,10 @@ setup_file() {
     echo "$PASSWORD" | "$RBW" login --stdin
     echo "$PASSWORD" | "$RBW" unlock --stdin
     "$RBW" unlocked
+    # The whole suite also runs with an account that uses V2 encryption.
+    if [ -n "${E2E_V2:-}" ]; then
+        "$RBW" security upgrade-encryption -y --stdin <<<"$PASSWORD"
+    fi
 
     {
         echo "export HOME=$HOME"
@@ -634,6 +638,12 @@ assert [(f['name'], f['value']) for f in d['fields']] == [('share-field', 'share
 assert [u['uri'] for u in d['data']['uris']] == ['https://share.e2e.example/'], d
 "
     "$RBW" code e2e-share | grep -Eq '^[0-9]{6}$'
+    # An edit must send the item's own key back (it has one if the account
+    # uses V2 encryption), or everything in it becomes undecryptable.
+    "$RBW" set -y --notes 'edited share notes' e2e-share
+    "$RBW" sync
+    [ "$("$RBW" get e2e-share)" = "share-pass" ]
+    [ "$("$RBW" get --field notes e2e-share)" = "edited share notes" ]
     SHARE_DST="$(mktemp)"
     "$RBW" attachment get e2e-share --raw >"$SHARE_DST"
     cmp -s "$SHARE_ATTACH" "$SHARE_DST"
@@ -994,6 +1004,73 @@ $NEW_PASSWORD_1"
     fresh_login "$NEW_PASSWORD_2"
     save PASSWORD "$NEW_PASSWORD_2"
     [ "$(vault_digest)" = "$DIGEST" ]
+}
+
+@test "security upgrade-encryption must switch to V2 encryption and keep the vault and the session" {
+    is_v2() {
+        python3 -c "
+import json, sys
+db = json.load(open(sys.argv[1]))
+assert db['protected_private_key'].startswith('7.'), 'private key is not V2'
+assert db['protected_signing_key'].startswith('7.'), 'no signing key'
+assert db['security_state'], 'no security state'
+own = [e for e in db['entries'] if not e['org_id']]
+assert own and all(e['blob'] for e in own), 'items are not sealed'
+" "$(ls "$HOME"/.cache/rbw/*"$EMAIL".json)"
+    }
+    if [ -z "${E2E_V2:-}" ]; then
+        run "$RBW" security upgrade-encryption -y --stdin <<<"wrong-password"
+        [ "$status" -ne 0 ]
+
+        # A second client that is unlocked during the upgrade must be able
+        # to go on, without its password.
+        H2="$(mktemp -d)"
+        second() { HOME="$H2" RBW_PROFILE=e2e-upgrade-second "$RBW" "$@"; }
+        second account add e2e --email "$EMAIL" --base-url "$BASE_URL" --primary
+        second login --stdin <<<"$PASSWORD"
+        second unlock --stdin <<<"$PASSWORD"
+
+        "$RBW" security upgrade-encryption -y --stdin <<<"$PASSWORD"
+        "$RBW" unlocked # not logged out, unlike by a key rotation
+
+        second sync
+        second unlocked
+        [ "$(second get --field username e2e-security-archived)" = "a" ]
+        second set -y --username a2 e2e-security-archived
+        "$RBW" sync
+        [ "$("$RBW" get --field username e2e-security-archived)" = "a2" ]
+        "$RBW" set -y --username a e2e-security-archived
+        "$RBW" sync
+        second lock
+        second sync
+        second unlock --stdin <<<"$PASSWORD"
+        [ "$(second get --field username e2e-security-archived)" = "a" ]
+        second stop-agent --kill >/dev/null 2>&1 || true
+    fi
+    is_v2
+    [ "$(vault_digest)" = "$DIGEST" ]
+    run "$RBW" security upgrade-encryption -y --stdin <<<"$PASSWORD"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"already"* ]]
+
+    fresh_login "$PASSWORD"
+    [ "$(vault_digest)" = "$DIGEST" ]
+
+    # Changing an item, and adding one, keeps them sealed and readable.
+    "$RBW" set -y --notes "sealed notes" e2e-security-archived
+    echo '{"name":"e2e-sealed","notes":"n","data":{"type":"login","username":"u","password":"p","uris":[{"uri":"https://sealed-item.example.net"}]}}' |
+        "$RBW" add --json
+    "$RBW" sync
+    is_v2
+    [ "$("$RBW" get --field notes e2e-security-archived)" = "sealed notes" ]
+    [ "$("$RBW" get e2e-sealed)" = "p" ]
+    [ "$("$RBW" get --field username https://sealed-item.example.net)" = "u" ]
+
+    # And so does another key rotation.
+    BEFORE="$(vault_digest)"
+    "$RBW" security rotate-key -y --stdin <<<"$PASSWORD"
+    is_v2
+    [ "$(vault_digest)" = "$BEFORE" ]
 }
 
 # Unlocking an account must also unlock the accounts whose master password is

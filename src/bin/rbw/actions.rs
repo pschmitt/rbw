@@ -169,6 +169,47 @@ pub fn rotate_key(password: String) -> anyhow::Result<()> {
     simple_action(rbw::protocol::Action::RotateKey { password })
 }
 
+pub fn upgrade_encryption(password: String) -> anyhow::Result<()> {
+    simple_action(rbw::protocol::Action::UpgradeEncryption { password })
+}
+
+// The CLI's `rbw::actions::set_item_preparer`. Only the items of V2 accounts
+// need the agent; for the others the server is just told which key was used.
+pub fn prepare_items(
+    items: Vec<(Option<String>, serde_json::Value)>,
+) -> anyhow::Result<Vec<serde_json::Value>> {
+    let db = crate::commands::load_db()?;
+    if !db.is_v2() {
+        return Ok(items
+            .into_iter()
+            .map(|(_, mut item)| {
+                if let Some(key_id) = &db.user_key_id {
+                    item["encryptedByKeyId"] = key_id.clone().into();
+                }
+                item
+            })
+            .collect());
+    }
+    let mut sock = connect()?;
+    sock.send(&rbw::protocol::Request::with_account(
+        get_environment(),
+        current_account(),
+        rbw::protocol::Action::SealItems {
+            items: items
+                .into_iter()
+                .map(|(id, item)| rbw::protocol::UnsealedItem { id, item })
+                .collect(),
+        },
+    ))?;
+    match sock.recv()? {
+        rbw::protocol::Response::SealItems { items } => Ok(items),
+        rbw::protocol::Response::Error { error } => {
+            Err(anyhow::anyhow!("{error}"))
+        }
+        res => Err(anyhow::anyhow!("unexpected message: {res:?}")),
+    }
+}
+
 pub fn create_org(name: &str) -> anyhow::Result<String> {
     let mut sock = connect()?;
     sock.send(&rbw::protocol::Request::with_account(

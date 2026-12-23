@@ -5,6 +5,10 @@
 // symmetric cipherstring under the old key is decrypted and re-encrypted
 // under the new one, everything else is copied as is. Anything that can't
 // be re-keyed this way is an error, raised before any request is sent.
+//
+// Replacing a V1 key with a V2 one (`rbw security upgrade-encryption`) works
+// the same way, except that the account also gets a signing key and that its
+// items become blobs (see `blob`).
 
 use crate::prelude::*;
 
@@ -15,6 +19,139 @@ pub struct RotatedVault {
     pub folders: Vec<serde_json::Value>,
     pub sends: Vec<serde_json::Value>,
     pub private_key: String,
+    pub v2: Option<V2Keys>,
+}
+
+impl RotatedVault {
+    pub fn account_data(&self) -> serde_json::Value {
+        serde_json::json!({
+            "ciphers": self.ciphers,
+            "folders": self.folders,
+            "sends": self.sends,
+        })
+    }
+}
+
+// What a V2 account has besides its key pair.
+pub struct V2Keys {
+    pub signed_public_key: String,
+    pub signing_key: String,
+    pub verifying_key: String,
+    pub security_state: String,
+    pub security_version: u32,
+    pub old_key_id: String,
+    pub new_key_id: String,
+}
+
+impl V2Keys {
+    pub fn to_json(
+        &self,
+        private_key: &str,
+        public_key: &str,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "publicKeyEncryptionKeyPair": {
+                "wrappedPrivateKey": private_key,
+                "publicKey": public_key,
+                "signedPublicKey": self.signed_public_key,
+            },
+            "signatureKeyPair": {
+                "signatureAlgorithm": "mldsa44",
+                "wrappedSigningKey": self.signing_key,
+                "verifyingKey": self.verifying_key,
+            },
+            "securityState": {
+                "securityState": self.security_state,
+                "securityVersion": self.security_version,
+            },
+        })
+    }
+
+    // Of an account that isn't a V2 one yet.
+    fn generate(
+        public_key: &[u8],
+        old: &crate::locked::Keys,
+        new: &crate::locked::Keys,
+    ) -> Result<Self> {
+        let key = crate::cose::SigningKey::generate();
+        let version = crate::blob::SECURITY_VERSION;
+        Ok(Self {
+            signed_public_key: crate::base64::encode(
+                key.sign_public_key(public_key)?,
+            ),
+            signing_key: wrap_signing_key(&key, new)?,
+            verifying_key: crate::base64::encode(key.verifying_key_to_cose()),
+            security_state: crate::base64::encode(
+                key.sign_security_state(version)?,
+            ),
+            security_version: version,
+            old_key_id: crate::cose::hex(&old.key_id()?),
+            new_key_id: crate::cose::hex(&new.key_id()?),
+        })
+    }
+
+    // The ones the account has, which stay the same: only the signing key is
+    // encrypted with the user key.
+    fn rotate(
+        account_keys: &serde_json::Value,
+        public_key: &[u8],
+        old: &crate::locked::Keys,
+        new: &crate::locked::Keys,
+    ) -> Result<Self> {
+        let string = |pair: &str, name: &str| {
+            account_keys[pair][name]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    rotation_error(format!("account has no {name}"))
+                })
+        };
+        let decode = |s: &str| {
+            crate::base64::decode(s)
+                .map_err(|source| Error::InvalidBase64 { source })
+        };
+        let mut signing_key = crate::cipherstring::CipherString::new(
+            &string("signatureKeyPair", "wrappedSigningKey")?,
+        )?
+        .decrypt_symmetric(old, None)?;
+        let key = crate::cose::SigningKey::from_cose(&signing_key);
+        signing_key.zeroize();
+        let key = key?;
+
+        let signed_public_key =
+            string("publicKeyEncryptionKeyPair", "signedPublicKey")?;
+        if key.verify_public_key(&decode(&signed_public_key)?)? != public_key
+        {
+            return Err(rotation_error(
+                "the account's public key isn't the one it signed",
+            ));
+        }
+        let security_state = string("securityState", "securityState")?;
+        Ok(Self {
+            security_version: key
+                .verify_security_state(&decode(&security_state)?)?,
+            signed_public_key,
+            signing_key: wrap_signing_key(&key, new)?,
+            verifying_key: string("signatureKeyPair", "verifyingKey")?,
+            security_state,
+            old_key_id: crate::cose::hex(&old.key_id()?),
+            new_key_id: crate::cose::hex(&new.key_id()?),
+        })
+    }
+}
+
+fn wrap_signing_key(
+    key: &crate::cose::SigningKey,
+    user_key: &crate::locked::Keys,
+) -> Result<String> {
+    let mut encoded = key.to_cose();
+    let res = crate::cipherstring::CipherString::encrypt_content(
+        user_key,
+        crate::cose::Content::CoseKey,
+        &encoded,
+    );
+    encoded.zeroize();
+    Ok(res?.to_string())
 }
 
 fn rotation_error(reason: impl Into<String>) -> Error {
@@ -40,12 +177,37 @@ pub fn rotate_vault(
         .as_str()
         .ok_or_else(|| rotation_error("account has no private key"))?;
 
+    let private_key_string =
+        crate::cipherstring::CipherString::new(private_key)?;
+    let v2 = if new.is_v2() {
+        let private_key = crate::locked::PrivateKey::new(
+            private_key_string.decrypt_locked_symmetric(old)?,
+        );
+        let public_key =
+            crate::cipherstring::rsa_public_key_der(&private_key)?;
+        Some(if old.is_v2() {
+            V2Keys::rotate(
+                &sync["profile"]["accountKeys"],
+                &public_key,
+                old,
+                new,
+            )?
+        } else {
+            V2Keys::generate(&public_key, old, new)?
+        })
+    } else {
+        None
+    };
+    let seal = v2.as_ref().is_some_and(|v2| {
+        v2.security_version >= crate::blob::SECURITY_VERSION
+    });
+
     let mut ciphers = vec![];
     for cipher in array(sync, "ciphers")? {
         if !cipher["organizationId"].is_null() {
             continue;
         }
-        ciphers.push(rotate_cipher(cipher, user_id, old, new)?);
+        ciphers.push(rotate_cipher(cipher, user_id, old, new, seal)?);
     }
 
     let mut folders = vec![];
@@ -70,7 +232,19 @@ pub fn rotate_vault(
         ciphers,
         folders,
         sends,
-        private_key: reencrypt_str(private_key, old, new)?,
+        private_key: if new.is_v2() && !old.is_v2() {
+            let mut der = private_key_string.decrypt_symmetric(old, None)?;
+            let res = crate::cipherstring::CipherString::encrypt_content(
+                new,
+                crate::cose::Content::PrivateKey,
+                &der,
+            );
+            der.zeroize();
+            res?.to_string()
+        } else {
+            reencrypt_str(private_key, old, new)?
+        },
+        v2,
     })
 }
 
@@ -108,11 +282,32 @@ fn rotate_cipher(
     user_id: &str,
     old: &crate::locked::Keys,
     new: &crate::locked::Keys,
+    seal: bool,
 ) -> Result<serde_json::Value> {
     let id = str_field(cipher, "id")?;
     let mut cipher = cipher.clone();
+    let blob = cipher["data"].as_str().is_some_and(crate::blob::is_blob);
+    if !blob {
+        // A copy of the fields, from older servers.
+        if let Some(cipher) = cipher.as_object_mut() {
+            cipher.remove("data");
+        }
+    }
 
-    if let Some(key) = cipher["key"].as_str() {
+    let keyless_attachment = cipher["key"].is_null()
+        && cipher["attachments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|attachment| attachment["key"].is_null());
+    if seal
+        && !blob
+        && !keyless_attachment
+        && crate::blob::seal(&mut cipher, None, old, new)
+            .map_err(|e| rotation_error(format!("item {id}: {e}")))?
+    {
+        // it has a key of its own now
+    } else if let Some(key) = cipher["key"].as_str() {
         cipher["key"] = reencrypt_str(key, old, new)?.into();
     } else {
         for attachment in
@@ -185,7 +380,9 @@ fn looks_encrypted(s: &str) -> bool {
     s.split_once('.').is_some_and(|(ty, rest)| {
         !ty.is_empty()
             && ty.bytes().all(|b| b.is_ascii_digit())
-            && rest.contains('|')
+            // Type 7 is a single base64 value; its COSE array of three
+            // makes that start with "g", unlike any version number.
+            && (rest.contains('|') || (ty == "7" && rest.starts_with('g')))
     })
 }
 
@@ -194,18 +391,15 @@ pub fn reencrypt_str(
     old: &crate::locked::Keys,
     new: &crate::locked::Keys,
 ) -> Result<String> {
-    if !s.starts_with("2.") {
+    if !s.starts_with("2.") && !s.starts_with("7.") {
         return Err(rotation_error(format!(
             "unsupported cipherstring type {}",
             s.split('.').next().unwrap_or_default()
         )));
     }
-    let mut plaintext = crate::cipherstring::CipherString::new(s)?
-        .decrypt_symmetric(old, None)?;
-    let res =
-        crate::cipherstring::CipherString::encrypt_symmetric(new, &plaintext);
-    plaintext.zeroize();
-    Ok(res?.to_string())
+    Ok(crate::cipherstring::CipherString::new(s)?
+        .reencrypt_symmetric(old, new)?
+        .to_string())
 }
 
 #[cfg(test)]
@@ -312,6 +506,101 @@ mod tests {
             dec(&new, &serde_json::Value::String(rotated.private_key)),
             "private"
         );
+    }
+
+    #[test]
+    fn upgrades_to_v2_and_rotates_again() {
+        use rsa::pkcs8::EncodePrivateKey as _;
+
+        fn v2_dec(
+            keys: &crate::locked::Keys,
+            value: &serde_json::Value,
+        ) -> crate::locked::Keys {
+            crate::cipherstring::CipherString::new(value.as_str().unwrap())
+                .unwrap()
+                .unwrap_key(keys)
+                .unwrap()
+        }
+
+        let old = keys();
+        let private_key = rsa::PrivateKey::new(&mut rand::rng(), 2048)
+            .unwrap()
+            .to_pkcs8_der()
+            .unwrap();
+        let mut sync = sync(
+            &old,
+            &[serde_json::json!({
+                "id": "c1", "type": 1, "organizationId": null, "key": null,
+                "name": enc(&old, "name"),
+                "login": {"username": enc(&old, "user")},
+            })],
+        );
+        sync["profile"]["privateKey"] =
+            crate::cipherstring::CipherString::encrypt_symmetric(
+                &old,
+                private_key.as_bytes(),
+            )
+            .unwrap()
+            .to_string()
+            .into();
+
+        let mut user_key = old;
+        for _ in 0..2 {
+            let new = crate::locked::Keys::generate_v2();
+            let rotated = rotate_vault(&sync, &user_key, &new).unwrap();
+            let v2 = rotated.v2.as_ref().unwrap();
+            assert_eq!(
+                crate::actions::security_version(
+                    &new,
+                    &v2.signing_key,
+                    &v2.security_state
+                )
+                .unwrap(),
+                crate::blob::SECURITY_VERSION
+            );
+
+            let cipher = &rotated.ciphers[0];
+            assert!(cipher["name"].is_null() && cipher["login"].is_null());
+            let item = crate::blob::expand(
+                cipher["data"].as_str().unwrap(),
+                cipher["key"].as_str(),
+                &new,
+            )
+            .unwrap();
+            let item_key = v2_dec(&new, &cipher["key"]);
+            assert_eq!(dec(&item_key, &item["name"]), "name");
+            assert_eq!(dec(&item_key, &item["login"]["username"]), "user");
+            assert_eq!(dec(&new, &rotated.folders[0]["name"]), "folder");
+            assert_eq!(dec(&new, &rotated.sends[0]["key"]), "sendkey");
+
+            let mut item = cipher.clone();
+            item["id"] = "c1".into();
+            item["organizationId"] = serde_json::Value::Null;
+            sync = serde_json::json!({
+                "profile": {
+                    "id": "user-1",
+                    "privateKey": rotated.private_key,
+                    "accountKeys": {
+                        "publicKeyEncryptionKeyPair": {
+                            "wrappedPrivateKey": rotated.private_key,
+                            "signedPublicKey": v2.signed_public_key,
+                        },
+                        "signatureKeyPair": {
+                            "wrappedSigningKey": v2.signing_key,
+                            "verifyingKey": v2.verifying_key,
+                        },
+                        "securityState": {
+                            "securityState": v2.security_state,
+                            "securityVersion": v2.security_version,
+                        },
+                    },
+                },
+                "ciphers": [item],
+                "folders": rotated.folders,
+                "sends": rotated.sends,
+            });
+            user_key = new;
+        }
     }
 
     #[test]

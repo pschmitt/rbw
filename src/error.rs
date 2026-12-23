@@ -1,5 +1,8 @@
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
+    #[error("this can't be done with the kind of encryption key used here")]
+    WrongKeyType,
+
     #[error("failed to preserve unsaved editor buffer")]
     UnsavedEdit { source: std::io::Error },
     #[error("cipher changed on the server; run rbw sync and retry the edit")]
@@ -117,6 +120,21 @@ pub enum Error {
         var: String,
         editor: std::ffi::OsString,
     },
+
+    #[error("invalid COSE object: {reason}")]
+    InvalidCose { reason: String },
+
+    #[error("the server didn't send the account's {what}")]
+    MissingAccountKey { what: String },
+
+    #[error("invalid encryption key")]
+    InvalidKey,
+
+    #[error("invalid encrypted item: {reason}")]
+    InvalidItem { reason: String },
+
+    #[error("failed to encrypt the item: {reason}")]
+    SealItem { reason: String },
 
     #[error("invalid mac")]
     InvalidMac,

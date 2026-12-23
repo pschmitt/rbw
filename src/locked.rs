@@ -189,25 +189,123 @@ impl Password {
     }
 }
 
+// A symmetric key: the 64 bytes (an AES-CBC and an HMAC key) every key of a V1
+// account is, or a COSE_Key, which the user keys of V2 accounts are.
 #[derive(Clone)]
 pub struct Keys {
+    // Encoded: raw for the former, padded to more than 64 bytes for the
+    // latter, which is also what the server gets to see (wrapped).
     keys: Vec,
+    kind: KeyKind,
+}
+
+#[derive(Clone)]
+enum KeyKind {
+    CbcHmac,
+    Cose {
+        alg: crate::cose::Algorithm,
+        id: crate::cose::KeyId,
+        key: std::ops::Range<usize>,
+    },
+    // Not a key at all; every use of it fails.
+    Invalid,
 }
 
 impl Keys {
-    pub fn new(keys: Vec) -> Self {
-        Self { keys }
+    // Takes the key's encoded form (`as_bytes`). What the agent of an older
+    // rbw hands over when it re-executes itself still has the padding of the
+    // cipherstring the key came in.
+    pub fn new(mut keys: Vec) -> Self {
+        let len = keys.data().len();
+        if len == 80 && keys.data()[64..].iter().all(|byte| *byte == 16) {
+            keys.truncate(64);
+        }
+        let kind = if keys.data().len() == 64 {
+            KeyKind::CbcHmac
+        } else {
+            Self::parse_cose(keys.data()).unwrap_or(KeyKind::Invalid)
+        };
+        Self { keys, kind }
     }
 
-    pub fn enc_key(&self) -> &[u8] {
-        &self.keys.data()[0..32]
+    // Like `new`, but for a COSE_Key that isn't padded.
+    pub fn from_cose_key(mut encoded: Vec) -> Self {
+        crate::cose::pad_key(&mut encoded);
+        Self::new(encoded)
     }
 
-    pub fn mac_key(&self) -> &[u8] {
-        &self.keys.data()[32..64]
+    fn parse_cose(padded: &[u8]) -> Option<KeyKind> {
+        if padded.len() <= 64 {
+            return None;
+        }
+        let len = crate::cose::unpadded_len(padded)?;
+        let parts = crate::cose::parse_key(&padded[..len])?;
+        if parts.alg == crate::cose::Algorithm::CbcHmacAead {
+            return None;
+        }
+        Some(KeyKind::Cose {
+            alg: parts.alg,
+            id: parts.id,
+            key: parts.key,
+        })
     }
 
-    // The whole key material, for handing it to a re-executed agent.
+    // A new user key for a V2 account.
+    pub fn generate_v2() -> Self {
+        let mut key = Vec::new();
+        key.extend(std::iter::repeat_n(0, 32));
+        rand::Rng::fill_bytes(&mut rand::rng(), key.data_mut());
+        Self::new(crate::cose::encode_key(
+            crate::cose::Algorithm::XAes256Gcm,
+            &crate::cose::random(),
+            key.data(),
+            false,
+        ))
+    }
+
+    pub fn is_v2(&self) -> bool {
+        matches!(self.kind, KeyKind::Cose { .. })
+    }
+
+    // The AES-CBC and HMAC keys, for what is only ever encrypted with those
+    // (type 2 cipherstrings and attached files).
+    pub fn cbc_hmac(&self) -> crate::error::Result<(&[u8], &[u8])> {
+        match self.kind {
+            KeyKind::CbcHmac => Ok(self.keys.data().split_at(32)),
+            KeyKind::Cose { .. } => Err(crate::error::Error::WrongKeyType),
+            KeyKind::Invalid => Err(crate::error::Error::InvalidKey),
+        }
+    }
+
+    pub fn algorithm(&self) -> crate::error::Result<crate::cose::Algorithm> {
+        match &self.kind {
+            KeyKind::CbcHmac => Ok(crate::cose::Algorithm::CbcHmacAead),
+            KeyKind::Cose { alg, .. } => Ok(*alg),
+            KeyKind::Invalid => Err(crate::error::Error::InvalidKey),
+        }
+    }
+
+    // The bare key material.
+    pub fn key(&self) -> crate::error::Result<&[u8]> {
+        match &self.kind {
+            KeyKind::CbcHmac => Ok(self.keys.data()),
+            KeyKind::Cose { key, .. } => Ok(&self.keys.data()[key.clone()]),
+            KeyKind::Invalid => Err(crate::error::Error::InvalidKey),
+        }
+    }
+
+    pub fn key_id(&self) -> crate::error::Result<crate::cose::KeyId> {
+        match &self.kind {
+            KeyKind::CbcHmac => {
+                Ok(crate::cose::legacy_key_id(self.keys.data()))
+            }
+            KeyKind::Cose { id, .. } => Ok(*id),
+            KeyKind::Invalid => Err(crate::error::Error::InvalidKey),
+        }
+    }
+
+    // The whole encoded key, for wrapping it or handing it to a re-executed
+    // agent.
     pub fn as_bytes(&self) -> &[u8] {
         self.keys.data()
     }
@@ -238,8 +336,16 @@ impl PrivateKey {
         Self { private_key }
     }
 
+    // The PKCS#8 DER document, without the cipherstring padding that keys
+    // handed over by the agent of an older rbw still have.
     pub fn private_key(&self) -> &[u8] {
-        self.private_key.data()
+        let data = self.private_key.data();
+        // An RSA key: a SEQUENCE with a two byte length
+        if let [0x30, 0x82, high, low, ..] = data {
+            let len = 4 + usize::from(u16::from_be_bytes([*high, *low]));
+            return data.get(..len).unwrap_or(data);
+        }
+        data
     }
 }
 

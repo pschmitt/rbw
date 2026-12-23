@@ -1,11 +1,14 @@
 use crate::prelude::*;
 
+use crate::cose::Content;
 use aes::cipher::{
     BlockModeDecrypt as _, BlockModeEncrypt as _, KeyIvInit as _,
 };
 use hmac::{KeyInit as _, Mac as _};
 use rand::Rng as _;
-use rsa::pkcs8::{DecodePrivateKey as _, DecodePublicKey as _};
+use rsa::pkcs8::{
+    DecodePrivateKey as _, DecodePublicKey as _, EncodePublicKey as _,
+};
 use zeroize::Zeroize as _;
 
 pub enum CipherString {
@@ -18,6 +21,10 @@ pub enum CipherString {
     Asymmetric {
         // ty: 4 (RSA_2048_OAEP_SHA1)
         ciphertext: Vec<u8>,
+    },
+    Cose {
+        // ty: 7 (COSE_Encrypt0)
+        data: Vec<u8>,
     },
 }
 
@@ -85,6 +92,10 @@ impl CipherString {
                     .map_err(|source| Error::InvalidBase64 { source })?;
                 Ok(Self::Asymmetric { ciphertext })
             }
+            7 => Ok(Self::Cose {
+                data: crate::base64::decode(contents)
+                    .map_err(|source| Error::InvalidBase64 { source })?,
+            }),
             _ => {
                 if ty < 6 {
                     Err(Error::TooOldCipherStringType { ty: ty.to_string() })
@@ -97,23 +108,37 @@ impl CipherString {
         }
     }
 
+    // Encrypts a field, or a key or other bytes that aren't text (see
+    // `Content::guess`; `encrypt_content` is for when it's known).
     pub fn encrypt_symmetric(
         keys: &crate::locked::Keys,
         plaintext: &[u8],
     ) -> Result<Self> {
+        Self::encrypt_content(keys, Content::guess(plaintext), plaintext)
+    }
+
+    // `content` only matters with the key of a V2 account.
+    pub fn encrypt_content(
+        keys: &crate::locked::Keys,
+        content: Content,
+        plaintext: &[u8],
+    ) -> Result<Self> {
+        if keys.is_v2() {
+            return Ok(Self::Cose {
+                data: crate::cose::encrypt0(keys, content, plaintext)?,
+            });
+        }
+        let (enc_key, mac_key) = keys.cbc_hmac()?;
         let iv = random_iv();
 
-        let cipher = cbc::Encryptor::<aes::Aes256>::new_from_slices(
-            keys.enc_key(),
-            &iv,
-        )
-        .map_err(|source| Error::CreateBlockMode { source })?;
+        let cipher =
+            cbc::Encryptor::<aes::Aes256>::new_from_slices(enc_key, &iv)
+                .map_err(|source| Error::CreateBlockMode { source })?;
         let ciphertext =
             cipher.encrypt_padded_vec::<block_padding::Pkcs7>(plaintext);
 
-        let mut digest =
-            hmac::Hmac::<sha2::Sha256>::new_from_slice(keys.mac_key())
-                .map_err(|source| Error::CreateHmac { source })?;
+        let mut digest = hmac::Hmac::<sha2::Sha256>::new_from_slice(mac_key)
+            .map_err(|source| Error::CreateHmac { source })?;
         digest.update(&iv);
         digest.update(&ciphertext);
         let mac = digest.finalize().into_bytes().as_slice().to_vec();
@@ -125,32 +150,72 @@ impl CipherString {
         })
     }
 
+    // Encrypts another key: an item's, an attachment's, or the user key
+    // with the master key.
+    pub fn wrap_key(
+        keys: &crate::locked::Keys,
+        key: &crate::locked::Keys,
+    ) -> Result<Self> {
+        let encoded = key.as_bytes();
+        if key.is_v2() {
+            // COSE states what it is, so it isn't padded in there.
+            let len = if keys.is_v2() {
+                crate::cose::unpadded_len(encoded).ok_or(Error::InvalidKey)?
+            } else {
+                encoded.len()
+            };
+            Self::encrypt_content(keys, Content::CoseKey, &encoded[..len])
+        } else {
+            Self::encrypt_content(keys, Content::LegacyKey, encoded)
+        }
+    }
+
+    // The reverse of `wrap_key`.
+    pub fn unwrap_key(
+        &self,
+        keys: &crate::locked::Keys,
+    ) -> Result<crate::locked::Keys> {
+        if let Self::Cose { data } = self {
+            let (content, mut plaintext) = crate::cose::decrypt0(keys, data)?;
+            let mut key = crate::locked::Vec::new();
+            if plaintext.len() < crate::locked::CAPACITY - 64 {
+                key.extend(plaintext.iter().copied());
+            }
+            plaintext.zeroize();
+            return match content {
+                Content::LegacyKey => Ok(crate::locked::Keys::new(key)),
+                Content::CoseKey => {
+                    Ok(crate::locked::Keys::from_cose_key(key))
+                }
+                _ => Err(Error::InvalidKey),
+            };
+        }
+        Ok(crate::locked::Keys::new(
+            self.decrypt_locked_symmetric(keys)?,
+        ))
+    }
+
     pub fn decrypt_symmetric(
         &self,
         keys: &crate::locked::Keys,
         entry_key: Option<&crate::locked::Keys>,
     ) -> Result<Vec<u8>> {
-        if let Self::Symmetric {
-            iv,
-            ciphertext,
-            mac,
-        } = self
-        {
-            let cipher = decrypt_common_symmetric(
-                entry_key.unwrap_or(keys),
+        let keys = entry_key.unwrap_or(keys);
+        match self {
+            Self::Symmetric {
+                iv,
+                ciphertext,
+                mac,
+            } => decrypt_common_symmetric(
+                keys,
                 iv,
                 ciphertext,
                 mac.as_deref(),
-            )?;
-            cipher
-                .decrypt_padded_vec::<block_padding::Pkcs7>(ciphertext)
-                .map_err(|source| Error::Decrypt { source })
-        } else {
-            Err(Error::InvalidCipherString {
-                reason:
-                    "found an asymmetric cipherstring, expecting symmetric"
-                        .to_string(),
-            })
+            )?
+            .decrypt_padded_vec::<block_padding::Pkcs7>(ciphertext)
+            .map_err(|source| Error::Decrypt { source }),
+            Self::Cose { data } => Ok(crate::cose::decrypt0(keys, data)?.1),
+            Self::Asymmetric { .. } => Err(unexpected_asymmetric()),
         }
     }
 
@@ -158,67 +223,69 @@ impl CipherString {
         &self,
         keys: &crate::locked::Keys,
     ) -> Result<crate::locked::Vec> {
-        if let Self::Symmetric {
-            iv,
-            ciphertext,
-            mac,
-        } = self
-        {
-            let mut res = crate::locked::Vec::new();
-            res.extend(ciphertext.iter().copied());
-            let cipher = decrypt_common_symmetric(
-                keys,
+        let mut res = crate::locked::Vec::new();
+        match self {
+            Self::Symmetric {
                 iv,
                 ciphertext,
-                mac.as_deref(),
-            )?;
-            cipher
-                .decrypt_padded::<block_padding::Pkcs7>(res.data_mut())
-                .map_err(|source| Error::Decrypt { source })?;
-            Ok(res)
-        } else {
-            Err(Error::InvalidCipherString {
-                reason:
-                    "found an asymmetric cipherstring, expecting symmetric"
-                        .to_string(),
-            })
+                mac,
+            } => {
+                if ciphertext.len() > crate::locked::CAPACITY {
+                    return Err(too_long());
+                }
+                res.extend(ciphertext.iter().copied());
+                let cipher = decrypt_common_symmetric(
+                    keys,
+                    iv,
+                    ciphertext,
+                    mac.as_deref(),
+                )?;
+                let len = cipher
+                    .decrypt_padded::<block_padding::Pkcs7>(res.data_mut())
+                    .map_err(|source| Error::Decrypt { source })?
+                    .len();
+                res.truncate(len);
+            }
+            Self::Cose { data } => {
+                let (_, mut plaintext) = crate::cose::decrypt0(keys, data)?;
+                let fits = plaintext.len() <= crate::locked::CAPACITY;
+                if fits {
+                    res.extend(plaintext.iter().copied());
+                }
+                plaintext.zeroize();
+                if !fits {
+                    return Err(too_long());
+                }
+            }
+            Self::Asymmetric { .. } => return Err(unexpected_asymmetric()),
         }
+        Ok(res)
     }
 
-    /// Decrypts with `from` and encrypts the plaintext again with `to`,
-    /// without it leaving locked memory: moving an item's fields or wrapped
-    /// keys to another owner's key (personal vault to organization).
+    /// Decrypts with `from` and encrypts the plaintext again with `to`:
+    /// moving an item's fields or wrapped keys to another owner's key
+    /// (personal vault to organization), or to a new user key.
     pub fn reencrypt_symmetric(
         &self,
         from: &crate::locked::Keys,
         to: &crate::locked::Keys,
     ) -> Result<Self> {
-        if let Self::Symmetric {
-            iv,
-            ciphertext,
-            mac,
-        } = self
-        {
-            let mut res = crate::locked::Vec::new();
-            res.extend(ciphertext.iter().copied());
-            let cipher = decrypt_common_symmetric(
-                from,
-                iv,
-                ciphertext,
-                mac.as_deref(),
-            )?;
-            // Only the unpadded part: `res` still holds the padding.
-            let plaintext = cipher
-                .decrypt_padded::<block_padding::Pkcs7>(res.data_mut())
-                .map_err(|source| Error::Decrypt { source })?;
-            Self::encrypt_symmetric(to, plaintext)
-        } else {
-            Err(Error::InvalidCipherString {
-                reason:
-                    "found an asymmetric cipherstring, expecting symmetric"
-                        .to_string(),
-            })
+        if let Self::Cose { data } = self {
+            let (content, mut plaintext) = crate::cose::decrypt0(from, data)?;
+            let res = if content == Content::CoseKey {
+                self.unwrap_key(from)
+                    .and_then(|key| Self::wrap_key(to, &key))
+            } else {
+                Self::encrypt_content(to, content, &plaintext)
+            };
+            plaintext.zeroize();
+            return res;
         }
+        // Notes can be longer than what fits into locked memory.
+        let mut plaintext = self.decrypt_symmetric(from, None)?;
+        let res = Self::encrypt_symmetric(to, &plaintext);
+        plaintext.zeroize();
+        res
     }
 
     pub fn decrypt_attachment_key(
@@ -226,9 +293,7 @@ impl CipherString {
         keys: &crate::locked::Keys,
         entry_key: Option<&crate::locked::Keys>,
     ) -> Result<crate::locked::Keys> {
-        let mut key = crate::locked::Vec::new();
-        key.extend(self.decrypt_symmetric(keys, entry_key)?.iter().copied());
-        Ok(crate::locked::Keys::new(key))
+        self.unwrap_key(entry_key.unwrap_or(keys))
     }
 
     pub fn decrypt_locked_asymmetric(
@@ -237,8 +302,6 @@ impl CipherString {
     ) -> Result<crate::locked::Vec> {
         if let Self::Asymmetric { ciphertext } = self {
             let privkey_data = private_key.private_key();
-            let privkey_data =
-                pkcs7_unpad(privkey_data).ok_or(Error::Padding)?;
             let pkey = rsa::PrivateKey::from_pkcs8_der(privkey_data)
                 .map_err(|source| Error::RsaPkcs8 { source })?;
             let mut bytes = pkey
@@ -287,10 +350,19 @@ pub fn rsa_public_key_from_private(
     private_key: &crate::locked::PrivateKey,
 ) -> Result<rsa::PublicKey> {
     let privkey_data = private_key.private_key();
-    let privkey_data = pkcs7_unpad(privkey_data).ok_or(Error::Padding)?;
     let pkey = rsa::PrivateKey::from_pkcs8_der(privkey_data)
         .map_err(|source| Error::RsaPkcs8 { source })?;
     Ok(pkey.to_public_key())
+}
+
+/// The public key as DER, the form servers have it in.
+pub fn rsa_public_key_der(
+    private_key: &crate::locked::PrivateKey,
+) -> Result<Vec<u8>> {
+    Ok(rsa_public_key_from_private(private_key)?
+        .to_public_key_der()
+        .map_err(|source| Error::RsaSpki { source })?
+        .into_vec())
 }
 
 // Parses another org member's RSA public key (fetched from the server as
@@ -305,14 +377,13 @@ pub fn encrypt_file_data(
     data: &[u8],
     keys: &crate::locked::Keys,
 ) -> Result<Vec<u8>> {
+    let (enc_key, mac_key) = keys.cbc_hmac()?;
     let iv = random_iv();
-    let cipher =
-        cbc::Encryptor::<aes::Aes256>::new_from_slices(keys.enc_key(), &iv)
-            .map_err(|source| Error::CreateBlockMode { source })?;
+    let cipher = cbc::Encryptor::<aes::Aes256>::new_from_slices(enc_key, &iv)
+        .map_err(|source| Error::CreateBlockMode { source })?;
     let ciphertext = cipher.encrypt_padded_vec::<block_padding::Pkcs7>(data);
-    let mut digest =
-        hmac::Hmac::<sha2::Sha256>::new_from_slice(keys.mac_key())
-            .map_err(|source| Error::CreateHmac { source })?;
+    let mut digest = hmac::Hmac::<sha2::Sha256>::new_from_slice(mac_key)
+        .map_err(|source| Error::CreateHmac { source })?;
     digest.update(&iv);
     digest.update(&ciphertext);
     let mac = digest.finalize().into_bytes().as_slice().to_vec();
@@ -363,16 +434,29 @@ pub fn decrypt_file_data(
     }
 }
 
+fn unexpected_asymmetric() -> Error {
+    Error::InvalidCipherString {
+        reason: "found an asymmetric cipherstring, expecting symmetric"
+            .to_string(),
+    }
+}
+
+fn too_long() -> Error {
+    Error::InvalidCipherString {
+        reason: "value is too long".to_string(),
+    }
+}
+
 fn decrypt_common_symmetric(
     keys: &crate::locked::Keys,
     iv: &[u8],
     ciphertext: &[u8],
     mac: Option<&[u8]>,
 ) -> Result<cbc::Decryptor<aes::Aes256>> {
+    let (enc_key, mac_key) = keys.cbc_hmac()?;
     if let Some(mac) = mac {
-        let mut key =
-            hmac::Hmac::<sha2::Sha256>::new_from_slice(keys.mac_key())
-                .map_err(|source| Error::CreateHmac { source })?;
+        let mut key = hmac::Hmac::<sha2::Sha256>::new_from_slice(mac_key)
+            .map_err(|source| Error::CreateHmac { source })?;
         key.update(iv);
         key.update(ciphertext);
 
@@ -381,7 +465,7 @@ fn decrypt_common_symmetric(
         }
     }
 
-    cbc::Decryptor::<aes::Aes256>::new_from_slices(keys.enc_key(), iv)
+    cbc::Decryptor::<aes::Aes256>::new_from_slices(enc_key, iv)
         .map_err(|source| Error::CreateBlockMode { source })
 }
 
@@ -406,6 +490,9 @@ impl std::fmt::Display for CipherString {
                 let ciphertext = crate::base64::encode(ciphertext);
                 write!(f, "4.{ciphertext}")
             }
+            Self::Cose { data } => {
+                write!(f, "7.{}", crate::base64::encode(data))
+            }
         }
     }
 }
@@ -415,54 +502,6 @@ fn random_iv() -> Vec<u8> {
     let mut rng = rand::rng();
     rng.fill_bytes(&mut iv);
     iv
-}
-
-// XXX this should ideally just be block_padding::Pkcs7::unpad, but i can't
-// figure out how to get the generic types to work out
-fn pkcs7_unpad(b: &[u8]) -> Option<&[u8]> {
-    if b.is_empty() {
-        return None;
-    }
-
-    let padding_val = b[b.len() - 1];
-    if padding_val == 0 {
-        return None;
-    }
-
-    let padding_len = usize::from(padding_val);
-    if padding_len > b.len() {
-        return None;
-    }
-
-    for c in b.iter().copied().skip(b.len() - padding_len) {
-        if c != padding_val {
-            return None;
-        }
-    }
-
-    Some(&b[..b.len() - padding_len])
-}
-
-#[test]
-fn test_pkcs7_unpad() {
-    let tests = [
-        (&[][..], None),
-        (&[0x01][..], Some(&[][..])),
-        (&[0x02, 0x02][..], Some(&[][..])),
-        (&[0x03, 0x03, 0x03][..], Some(&[][..])),
-        (&[0x69, 0x01][..], Some(&[0x69][..])),
-        (&[0x69, 0x02, 0x02][..], Some(&[0x69][..])),
-        (&[0x69, 0x03, 0x03, 0x03][..], Some(&[0x69][..])),
-        (&[0x02][..], None),
-        (&[0x03][..], None),
-        (&[0x69, 0x69, 0x03, 0x03][..], None),
-        (&[0x00][..], None),
-        (&[0x02, 0x00][..], None),
-    ];
-    for (input, expected) in tests {
-        let got = pkcs7_unpad(input);
-        assert_eq!(got, expected);
-    }
 }
 
 #[test]

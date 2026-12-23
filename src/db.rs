@@ -36,6 +36,11 @@ pub struct Entry {
     // databases synced before rbw started storing it.
     #[serde(default)]
     pub revision_date: Option<String>,
+    // The item as V2 accounts store it, sealed in one piece (see
+    // `crate::blob`). The other fields are filled in from it as soon as the
+    // account is unlocked; until then the name is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<String>,
 }
 
 /// Metadata that must survive a full cipher replacement.
@@ -48,6 +53,11 @@ pub struct CipherWriteMeta<'a> {
 }
 
 impl Entry {
+    /// Whether the item is still sealed, with nothing in here to show.
+    pub fn is_sealed(&self) -> bool {
+        self.blob.is_some() && self.name.is_empty()
+    }
+
     pub fn cipher_write_meta(&self) -> CipherWriteMeta<'_> {
         CipherWriteMeta {
             reprompt: self.master_password_reprompt,
@@ -368,6 +378,16 @@ pub struct Db {
     pub protected_key: Option<String>,
     pub protected_private_key: Option<String>,
     pub protected_org_keys: std::collections::HashMap<String, String>,
+    // Only V2 accounts have these: the key that signs the security state,
+    // encrypted with the user key, and that state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected_signing_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_state: Option<String>,
+    // Which user key encrypts the items (`locked::Keys::key_id`), so that
+    // the server can refuse a write made with one that was replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_key_id: Option<String>,
 
     pub entries: Vec<Entry>,
     #[serde(default)]
@@ -393,6 +413,13 @@ fn tmp_path(file: &std::path::Path) -> std::path::PathBuf {
 impl Db {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the account uses Bitwarden's V2 encryption.
+    pub fn is_v2(&self) -> bool {
+        self.protected_private_key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("7."))
     }
 
     pub fn load(server: &str, email: &str) -> Result<Self> {

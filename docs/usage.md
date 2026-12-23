@@ -131,6 +131,7 @@ either command fully scriptable.
 rbw security change-password            # prompts for current + new password
 rbw security change-password --rotate-key
 rbw security rotate-key                 # new account key, same password
+rbw security upgrade-encryption         # switch to V2 encryption
 rbw security kdf                        # show the KDF settings
 rbw security kdf --kdf argon2id         # Bitwarden's argon2id defaults
 rbw security kdf --iterations 800000    # tune the current algorithm
@@ -167,6 +168,26 @@ account is enrolled in an organization's account recovery, and for items
 whose attachments have no key of their own. It has been tested against
 Vaultwarden; bitwarden.com may require additional data for accounts that use
 trusted devices or passkey login.
+
+`upgrade-encryption` switches your own account, with its whole personal
+vault, to Bitwarden's V2 encryption: a new account key (XAES-256-GCM), a
+signing key (ML-DSA-44) that vouches for the account's public key and
+settings, and items encrypted as a whole instead of field by field, so the
+server can no longer tell which fields an item has or swap them. The master
+password stays the same, and sessions of clients that support V2 stay logged
+in and unlocked. Things to know before using it:
+
+- It can't be undone, and clients without V2 support (Bitwarden's before
+  2026.10, rbw before 2.58) can't use the account afterwards. Update them
+  first, and make a backup (`rbw backup` or `rbw export`).
+- The server has to support it (Vaultwarden 1.38 or newer).
+- It is refused in the same cases as `rotate-key`.
+- Organization items stay as they are.
+
+rbw also works with accounts that another client created with, or upgraded
+to, V2 encryption; there is nothing to configure. Accounts with a
+post-quantum (ML-KEM) key pair work too, except for their organizations'
+items.
 
 `rbw purge` also removes the active account's configured Termux Keystore key
 and encrypted unlock bundle. Use `rbw security unlock remove` when you want to remove

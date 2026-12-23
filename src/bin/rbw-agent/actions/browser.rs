@@ -48,10 +48,10 @@ fn item_keys<T>(
         .key
         .as_deref()
         .map(|key| {
-            anyhow::Ok(rbw::locked::Keys::new(
+            anyhow::Ok(
                 rbw::cipherstring::CipherString::new(key)?
-                    .decrypt_locked_symmetric(keys)?,
-            ))
+                    .unwrap_key(keys)?,
+            )
         })
         .transpose()?;
     Ok(use_keys(key.as_ref().unwrap_or(keys)))

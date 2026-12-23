@@ -688,6 +688,7 @@ async fn login_success(
                 org_keys,
                 rsa_private_key,
             );
+            expand_after_unlock(&state, account).await;
         }
         Err(e) => return Err(e).context("failed to unlock database"),
     }
@@ -896,6 +897,7 @@ async fn unlock_success(
         org_keys,
         rsa_private_key,
     );
+    expand_after_unlock(&state, account).await;
     cascade_unlock(&account.name);
     Ok(())
 }
@@ -1050,6 +1052,7 @@ pub enum MasterKeyChange<'a> {
     },
     Kdf(rbw::actions::KdfSettings),
     RotateKey,
+    UpgradeEncryption,
 }
 
 fn update_tokens(
@@ -1063,14 +1066,6 @@ fn update_tokens(
             *refresh_token = token;
         }
     }
-}
-
-// The raw 64 byte user key, for re-wrapping it with a new master key.
-fn key_bytes(keys: &rbw::locked::Keys) -> rbw::locked::Vec {
-    let mut bytes = rbw::locked::Vec::new();
-    bytes.extend(keys.enc_key().iter().copied());
-    bytes.extend(keys.mac_key().iter().copied());
-    bytes
 }
 
 // Changes the account's master key (`rbw security`). The current password
@@ -1111,9 +1106,9 @@ pub async fn change_master_key(
         current_kdf.parallelism,
     )?;
     let user_key = match rbw::cipherstring::CipherString::new(&protected_key)?
-        .decrypt_locked_symmetric(&current.keys)
+        .unwrap_key(&current.keys)
     {
-        Ok(key) => rbw::locked::Keys::new(key),
+        Ok(key) => key,
         Err(rbw::error::Error::InvalidMac) => {
             anyhow::bail!("current master password is incorrect")
         }
@@ -1127,8 +1122,14 @@ pub async fn change_master_key(
             ..
         } => (new_password, current_kdf, rotate_key),
         MasterKeyChange::Kdf(kdf) => (current_password, kdf, false),
-        MasterKeyChange::RotateKey => (current_password, current_kdf, true),
+        MasterKeyChange::RotateKey | MasterKeyChange::UpgradeEncryption => {
+            (current_password, current_kdf, true)
+        }
     };
+    let upgrade = matches!(change, MasterKeyChange::UpgradeEncryption);
+    if upgrade && user_key.is_v2() {
+        anyhow::bail!("the account already uses V2 encryption");
+    }
     let new = rbw::identity::Identity::new(
         &email,
         new_password,
@@ -1137,18 +1138,17 @@ pub async fn change_master_key(
         new_kdf.memory,
         new_kdf.parallelism,
     )?;
-    let new_user_key = if rotate_key {
+    let new_user_key = if !rotate_key {
+        user_key.clone()
+    } else if upgrade || user_key.is_v2() {
+        rbw::locked::Keys::generate_v2()
+    } else {
         // Same 64 random bytes as any other symmetric key.
         rbw::cipherstring::generate_attachment_keys()
-    } else {
-        rbw::locked::Keys::new(key_bytes(&user_key))
     };
     let new_protected_key =
-        rbw::cipherstring::CipherString::encrypt_symmetric(
-            &new.keys,
-            key_bytes(&new_user_key).data(),
-        )?
-        .to_string();
+        rbw::cipherstring::CipherString::wrap_key(&new.keys, &new_user_key)?
+            .to_string();
 
     let mut access_token = db
         .access_token
@@ -1210,18 +1210,45 @@ pub async fn change_master_key(
         let vault =
             rbw::rotate::rotate_vault(&sync, &user_key, &new_user_key)?;
         protected_private_key = Some(vault.private_key.clone());
-        (
-            "/accounts/key-management/rotate-user-account-keys",
-            rbw::actions::rotate_user_key_body(
-                &current.master_password_hash,
-                &new.email,
-                new_kdf,
-                &new.master_password_hash,
-                &new_protected_key,
-                public_key,
-                &vault,
-            ),
-        )
+        if let Some(v2) = vault.v2.as_ref().filter(|_| upgrade) {
+            let token = rbw::api::UpgradeToken {
+                wrapped_user_key1: rbw::cipherstring::CipherString::wrap_key(
+                    &new_user_key,
+                    &user_key,
+                )?
+                .to_string(),
+                wrapped_user_key2: rbw::cipherstring::CipherString::wrap_key(
+                    &user_key,
+                    &new_user_key,
+                )?
+                .to_string(),
+            };
+            (
+                "/accounts/key-management/rotate-user-keys",
+                rbw::actions::upgrade_encryption_body(
+                    &new.email,
+                    new_kdf,
+                    &new_protected_key,
+                    public_key,
+                    &vault,
+                    v2,
+                    &token,
+                ),
+            )
+        } else {
+            (
+                "/accounts/key-management/rotate-user-account-keys",
+                rbw::actions::rotate_user_key_body(
+                    &current.master_password_hash,
+                    &new.email,
+                    new_kdf,
+                    &new.master_password_hash,
+                    &new_protected_key,
+                    public_key,
+                    &vault,
+                ),
+            )
+        }
     } else if let MasterKeyChange::Password { hint, .. } = change {
         (
             "/accounts/password",
@@ -1254,7 +1281,16 @@ pub async fn change_master_key(
         body,
     )
     .await
-    .context("server rejected the master key change")?;
+    .map_err(|e| match e {
+        rbw::error::Error::RequestFailed { status: 404 }
+        | rbw::error::Error::RequestFailedWithBody { status: 404, .. }
+            if upgrade =>
+        {
+            anyhow::anyhow!("the server doesn't support V2 encryption")
+        }
+        e => anyhow::Error::from(e)
+            .context("server rejected the master key change"),
+    })?;
     update_tokens(tokens, &mut access_token, &mut refresh_token);
 
     db.access_token = Some(access_token);
@@ -1269,7 +1305,18 @@ pub async fn change_master_key(
     }
     save_db(account, &db).await?;
 
-    if rotate_key {
+    if upgrade {
+        // Unlike after a rotation, the session goes on.
+        if let Some(keys) = state
+            .lock()
+            .await
+            .account_mut(&account.name)
+            .priv_key
+            .as_mut()
+        {
+            *keys = new_user_key;
+        }
+    } else if rotate_key {
         // The unlocked state still holds the old user key.
         state.lock().await.clear_account(&account.name);
         tokio::spawn(crate::agent::record_agent_lock(
@@ -1314,15 +1361,9 @@ pub async fn create_org(
             .context("failed to derive RSA public key")?;
 
     let org_key = rbw::cipherstring::generate_attachment_keys();
-    let org_key_bytes: Vec<u8> = org_key
-        .enc_key()
-        .iter()
-        .chain(org_key.mac_key())
-        .copied()
-        .collect();
     let encrypted_key = rbw::cipherstring::CipherString::encrypt_asymmetric(
         &public_key,
-        &org_key_bytes,
+        org_key.as_bytes(),
     )?
     .to_string();
     let encrypted_collection_name =
@@ -1399,15 +1440,9 @@ pub async fn confirm_org_user(
     let public_key = rbw::cipherstring::rsa_public_key_from_der(&der)
         .context("failed to parse the target member's public key")?;
 
-    let org_key_bytes: Vec<u8> = org_key
-        .enc_key()
-        .iter()
-        .chain(org_key.mac_key())
-        .copied()
-        .collect();
     let encrypted_key = rbw::cipherstring::CipherString::encrypt_asymmetric(
         &public_key,
-        &org_key_bytes,
+        org_key.as_bytes(),
     )?
     .to_string();
 
@@ -1571,6 +1606,161 @@ pub async fn check_lock(
     Ok(())
 }
 
+// An account that was upgraded to V2 encryption elsewhere has a new user key,
+// but its sessions stay: get the new key with the old one, or lock.
+async fn follow_upgrade(
+    state: &tokio::sync::Mutex<crate::state::State>,
+    account: &rbw::config::Account,
+    db: &rbw::db::Db,
+    token: Option<&rbw::api::UpgradeToken>,
+) {
+    let mut state = state.lock().await;
+    let Some(old) = state
+        .key(&account.name, None)
+        .filter(|key| db.is_v2() && !key.is_v2())
+    else {
+        return;
+    };
+    match token.map(|token| rbw::actions::upgraded_user_key(token, old)) {
+        Some(Ok(new)) => {
+            state.account_mut(&account.name).priv_key = Some(new);
+        }
+        res => {
+            if let Some(Err(e)) = res {
+                log::warn!("invalid V2 upgrade token: {e}");
+            }
+            log::info!(
+                "locking {}: its encryption was upgraded",
+                account.name
+            );
+            state.clear_account(&account.name);
+        }
+    }
+}
+
+// Turns the items a V2 account has as blobs into individually encrypted
+// fields, as far as the keys for that are there. Returns whether anything in
+// `db` changed.
+fn expand_items(
+    state: &crate::state::State,
+    account: &rbw::config::Account,
+    db: &mut rbw::db::Db,
+) -> bool {
+    let Some(user_key) = state.key(&account.name, None) else {
+        return false;
+    };
+    let mut changed = false;
+    let key_id = user_key.key_id().ok().map(|id| rbw::cose::hex(&id));
+    if db.user_key_id != key_id {
+        db.user_key_id = key_id;
+        changed = true;
+    }
+    for entry in db.entries.iter_mut().filter(|entry| entry.is_sealed()) {
+        let Some(owner) = state.key(&account.name, entry.org_id.as_deref())
+        else {
+            continue;
+        };
+        changed = true;
+        if let Err(e) = rbw::api::expand_blob(entry, owner) {
+            log::warn!("failed to decrypt item {}: {e}", entry.id);
+            // Keep it visible, as an item of an unknown type, which is
+            // never written.
+            if let Ok(name) =
+                rbw::cipherstring::CipherString::encrypt_symmetric(
+                    owner,
+                    b"(item that can't be decrypted)",
+                )
+            {
+                entry.name = name.to_string();
+                entry.key = None;
+                entry.data = rbw::db::EntryData::Unknown { cipher_type: 0 };
+            }
+        }
+    }
+    changed
+}
+
+// Items that were synced while the account was locked.
+async fn expand_after_unlock(
+    state: &tokio::sync::Mutex<crate::state::State>,
+    account: &rbw::config::Account,
+) {
+    let res = async {
+        let mut db = load_db(account).await?;
+        let mut state = state.lock().await;
+        if expand_items(&state, account, &mut db) {
+            state.set_master_password_reprompt(&account.name, &db.entries);
+            drop(state);
+            save_db(account, &db).await?;
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    if let Err(e) = res {
+        log::warn!("failed to update the local database: {e:#}");
+    }
+}
+
+// Seals personal items that are about to be sent to the server, if that's how
+// the account stores them. See `rbw::blob`.
+pub async fn prepare_items(
+    state: &tokio::sync::Mutex<crate::state::State>,
+    account: &rbw::config::Account,
+    items: Vec<rbw::protocol::UnsealedItem>,
+) -> anyhow::Result<Vec<serde_json::Value>> {
+    let db = load_db(account).await?;
+    let state = state.lock().await;
+    let user_key = state
+        .key(&account.name, None)
+        .context("account must be unlocked to write to it")?;
+    let key_id = rbw::cose::hex(&user_key.key_id()?);
+
+    let seal = user_key.is_v2()
+        && match (&db.protected_signing_key, &db.security_state) {
+            (Some(signing_key), Some(security_state)) => {
+                rbw::actions::security_version(
+                    user_key,
+                    signing_key,
+                    security_state,
+                )
+                .context("failed to verify the account's security state")?
+                    >= rbw::blob::SECURITY_VERSION
+            }
+            _ => false,
+        };
+
+    let mut res = vec![];
+    for rbw::protocol::UnsealedItem { id, mut item } in items {
+        item["encryptedByKeyId"] = key_id.clone().into();
+        let current = id
+            .as_ref()
+            .and_then(|id| db.entries.iter().find(|entry| entry.id == *id));
+        // An item without a key of its own stays as it is: it would get one,
+        // which its attachments aren't encrypted with, nor whatever the
+        // client is going to add to it next.
+        if seal && current.is_none_or(|entry| entry.key.is_some()) {
+            let blob = current.and_then(|entry| entry.blob.as_deref());
+            rbw::blob::seal(&mut item, blob, user_key, user_key)
+                .context("failed to seal the item")?;
+        }
+        res.push(item);
+    }
+    Ok(res)
+}
+
+pub async fn seal_items(
+    sock: &mut crate::sock::Sock,
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    items: Vec<rbw::protocol::UnsealedItem>,
+    account: &rbw::config::Account,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(items.len() <= 10_000, "too many items");
+    let items = prepare_items(&state, account, items).await?;
+    sock.send(&rbw::protocol::Response::SealItems { items })
+        .await?;
+    Ok(())
+}
+
 pub async fn sync(
     sock: Option<&mut crate::sock::Sock>,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
@@ -1588,52 +1778,58 @@ pub async fn sync(
     } else {
         return Err(anyhow::anyhow!("failed to find refresh token in db"));
     };
-    let (
-        tokens,
-        (
-            protected_key,
-            protected_private_key,
-            protected_org_keys,
-            entries,
-            collections,
-            organizations,
-        ),
-    ) = match rbw::actions::sync(&access_token, &refresh_token).await {
-        Ok(v) => v,
-        Err(rbw::error::Error::SessionExpired) => {
-            // The refresh token is dead and can't be recovered from, unlike
-            // a merely-expired access token -- clear both so needs_login()
-            // is true again and the next Login action actually
-            // re-authenticates instead of silently no-opping (see
-            // `login`, above).
-            db.access_token = None;
-            db.refresh_token = None;
-            save_db(account, &db).await?;
-            return Err(rbw::error::Error::SessionExpired.into());
-        }
-        Err(e) => {
-            return Err(anyhow::Error::from(e)
-                .context("failed to sync database from server"));
-        }
-    };
+    let (tokens, synced) =
+        match rbw::actions::sync(&access_token, &refresh_token).await {
+            Ok(v) => v,
+            Err(rbw::error::Error::SessionExpired) => {
+                // The refresh token is dead and can't be recovered from, unlike
+                // a merely-expired access token -- clear both so needs_login()
+                // is true again and the next Login action actually
+                // re-authenticates instead of silently no-opping (see
+                // `login`, above).
+                db.access_token = None;
+                db.refresh_token = None;
+                save_db(account, &db).await?;
+                return Err(rbw::error::Error::SessionExpired.into());
+            }
+            Err(e) => {
+                return Err(anyhow::Error::from(e)
+                    .context("failed to sync database from server"));
+            }
+        };
     if let Some(tokens) = tokens {
         db.access_token = Some(tokens.access_token);
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
     }
-    db.protected_key = Some(protected_key);
-    db.protected_private_key = Some(protected_private_key);
-    db.protected_org_keys = protected_org_keys;
-    db.entries = entries;
-    db.collections = collections;
-    db.organizations = organizations;
-    save_db(account, &db).await?;
-    state
-        .lock()
-        .await
-        .set_master_password_reprompt(&account.name, &db.entries);
-
+    db.protected_key = Some(synced.protected_key);
+    db.protected_private_key = Some(synced.protected_private_key);
+    db.protected_org_keys = synced.protected_org_keys;
+    db.protected_signing_key = synced.protected_signing_key;
+    db.security_state = synced.security_state;
+    let mut previous = std::mem::replace(&mut db.entries, synced.entries)
+        .into_iter()
+        .filter(|entry| entry.blob.is_some() && !entry.is_sealed())
+        .map(|entry| (entry.id.clone(), entry))
+        .collect::<std::collections::HashMap<_, _>>();
+    for entry in db.entries.iter_mut().filter(|entry| entry.is_sealed()) {
+        // An item that didn't change keeps its fields as they were encrypted
+        // before, which is also what the reprompt check knows them by.
+        if let Some(old) = previous
+            .remove(&entry.id)
+            .filter(|old| old.blob == entry.blob && old.key == entry.key)
+        {
+            entry.name = old.name;
+            entry.data = old.data;
+            entry.fields = old.fields;
+            entry.notes = old.notes;
+            entry.history = old.history;
+        }
+    }
+    db.collections = synced.collections;
+    db.organizations = synced.organizations;
+    follow_upgrade(&state, account, &db, synced.upgrade_token.as_ref()).await;
     // A newly created/joined org's key would otherwise stay undecryptable
     // (and its collections unusable) until the next full lock+unlock --
     // this refreshes it immediately using the private key retained from
@@ -1643,6 +1839,12 @@ pub async fn sync(
         .lock()
         .await
         .refresh_org_keys(&account.name, &db.protected_org_keys);
+    expand_items(&*state.lock().await, account, &mut db);
+    save_db(account, &db).await?;
+    state
+        .lock()
+        .await
+        .set_master_password_reprompt(&account.name, &db.entries);
 
     if let Err(e) = subscribe_to_notifications(state.clone(), account).await {
         log::warn!("failed to subscribe to notifications: {e:#}");
@@ -1820,11 +2022,11 @@ async fn decrypt_cipher(
         let key_cipherstring =
             rbw::cipherstring::CipherString::new(entry_key)
                 .context("failed to parse individual item encryption key")?;
-        Some(rbw::locked::Keys::new(
-            key_cipherstring.decrypt_locked_symmetric(keys).context(
+        Some(
+            key_cipherstring.unwrap_key(keys).context(
                 "failed to decrypt individual item encryption key",
             )?,
-        ))
+        )
     } else {
         None
     };
@@ -2510,11 +2712,9 @@ fn decrypt_batch_unprompted(
                     entry_key,
                 )
                 .context("failed to parse individual item encryption key")?;
-                Ok(rbw::locked::Keys::new(
-                    key_cipherstring.decrypt_locked_symmetric(keys).context(
-                        "failed to decrypt individual item encryption key",
-                    )?,
-                ))
+                key_cipherstring.unwrap_key(keys).context(
+                    "failed to decrypt individual item encryption key",
+                )
             });
     }
     let decrypt = |entry: &rbw::protocol::DecryptRequest| {
@@ -2599,11 +2799,11 @@ pub async fn decrypt_attachment(
         let key_cipherstring =
             rbw::cipherstring::CipherString::new(entry_key)
                 .context("failed to parse individual item encryption key")?;
-        Some(rbw::locked::Keys::new(
-            key_cipherstring.decrypt_locked_symmetric(keys).context(
+        Some(
+            key_cipherstring.unwrap_key(keys).context(
                 "failed to decrypt individual item encryption key",
             )?,
-        ))
+        )
     } else {
         None
     };
@@ -2651,17 +2851,16 @@ pub async fn encrypt_attachment(
         ));
     };
     // Resolve the cipher's own key if it has one
-    let entry_keys = if let Some(entry_key) = entry_key {
-        let key_cs = rbw::cipherstring::CipherString::new(entry_key)
-            .context("failed to parse individual item encryption key")?;
-        Some(rbw::locked::Keys::new(
-            key_cs.decrypt_locked_symmetric(keys).context(
+    let entry_keys =
+        if let Some(entry_key) = entry_key {
+            let key_cs = rbw::cipherstring::CipherString::new(entry_key)
+                .context("failed to parse individual item encryption key")?;
+            Some(key_cs.unwrap_key(keys).context(
                 "failed to decrypt individual item encryption key",
-            )?,
-        ))
-    } else {
-        None
-    };
+            )?)
+        } else {
+            None
+        };
     let effective_keys = entry_keys.as_ref().unwrap_or(keys);
 
     // Generate a fresh random attachment key
@@ -2672,16 +2871,10 @@ pub async fn encrypt_attachment(
         rbw::cipherstring::encrypt_file_data(data, &attachment_keys)
             .context("failed to encrypt attachment data")?;
 
-    // Encrypt the 64-byte attachment key with the cipher's effective keys
-    let raw_attachment_key: Vec<u8> = attachment_keys
-        .enc_key()
-        .iter()
-        .chain(attachment_keys.mac_key().iter())
-        .copied()
-        .collect();
-    let encrypted_key = rbw::cipherstring::CipherString::encrypt_symmetric(
+    // Encrypt the attachment key with the cipher's effective keys
+    let encrypted_key = rbw::cipherstring::CipherString::wrap_key(
         effective_keys,
-        &raw_attachment_key,
+        &attachment_keys,
     )
     .context("failed to encrypt attachment key")?;
 
@@ -2724,17 +2917,16 @@ pub async fn encrypt(
     // individually-keyed entry doesn't produce ciphertext under the
     // wrong key while the entry's other, untouched fields stay under its
     // real key.
-    let entry_keys = if let Some(entry_key) = entry_key {
-        let key_cs = rbw::cipherstring::CipherString::new(entry_key)
-            .context("failed to parse individual item encryption key")?;
-        Some(rbw::locked::Keys::new(
-            key_cs.decrypt_locked_symmetric(keys).context(
+    let entry_keys =
+        if let Some(entry_key) = entry_key {
+            let key_cs = rbw::cipherstring::CipherString::new(entry_key)
+                .context("failed to parse individual item encryption key")?;
+            Some(key_cs.unwrap_key(keys).context(
                 "failed to decrypt individual item encryption key",
-            )?,
-        ))
-    } else {
-        None
-    };
+            )?)
+        } else {
+            None
+        };
     let effective_keys = entry_keys.as_ref().unwrap_or(keys);
 
     let cipherstring = rbw::cipherstring::CipherString::encrypt_symmetric(
@@ -3674,9 +3866,13 @@ pub async fn crypt_bytes(
             rbw::cipherstring::CipherString::new(std::str::from_utf8(data)?)?
                 .decrypt_symmetric(keys, None)?
         } else {
-            rbw::cipherstring::CipherString::encrypt_symmetric(keys, data)?
-                .to_string()
-                .into_bytes()
+            rbw::cipherstring::CipherString::encrypt_content(
+                keys,
+                rbw::cose::Content::Bytes,
+                data,
+            )?
+            .to_string()
+            .into_bytes()
         }
     };
     sock.send(&rbw::protocol::Response::Bytes { data }).await?;

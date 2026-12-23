@@ -1186,7 +1186,8 @@ where
             serde_json::Value::String(s)
                 if matches!(
                     rbw::cipherstring::CipherString::new(s),
-                    Ok(rbw::cipherstring::CipherString::Symmetric { .. })
+                    Ok(rbw::cipherstring::CipherString::Symmetric { .. }
+                        | rbw::cipherstring::CipherString::Cose { .. })
                 ) =>
             {
                 f(s);

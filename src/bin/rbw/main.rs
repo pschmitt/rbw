@@ -3494,6 +3494,33 @@ enum SecurityCmd {
         stdin: bool,
     },
     #[command(
+        name = "upgrade-encryption",
+        about = "Upgrade the account to Bitwarden's V2 encryption",
+        long_about = "Upgrade your own account to Bitwarden's V2 encryption: \
+            a new account key (XAES-256-GCM), a signing key (ML-DSA-44) \
+            that vouches for the account's public key and settings, and \
+            items that are encrypted as a whole instead of field by \
+            field. Re-encrypts the whole personal vault in a single \
+            request; organization items are not affected. The master \
+            password stays the same and other sessions stay logged in.\n\n\
+            This can't be undone, and clients that don't support V2 \
+            encryption (Bitwarden's before 2026.10, rbw before 2.58) can't \
+            use the account afterwards. Needs a server with support for it, \
+            such as Vaultwarden 1.38. Refused in the same cases as \
+            `rbw security rotate-key`; --stdin reads the master password \
+            from stdin."
+    )]
+    UpgradeEncryption {
+        #[arg(short = 'y', long, help = "Skip confirmation prompt")]
+        yes: bool,
+        #[arg(
+            long,
+            help = "Read the master password from stdin instead of \
+                prompting via pinentry"
+        )]
+        stdin: bool,
+    },
+    #[command(
         about = "Show or change the KDF settings",
         long_about = "Show the KDF settings the master key is derived with, \
             or change them when any option is given. Switching --kdf \
@@ -3612,6 +3639,7 @@ impl SecurityCmd {
             Self::Unlock { .. } => "unlock",
             Self::ChangePassword { .. } => "change-password",
             Self::RotateKey { .. } => "rotate-key",
+            Self::UpgradeEncryption { .. } => "upgrade-encryption",
             Self::Kdf { .. } => "kdf",
         }
     }
@@ -5299,6 +5327,9 @@ fn audit_config_after_change<'a>(
 
 fn main() {
     let cli = parse_cli();
+    rbw::actions::set_item_preparer(|items| {
+        actions::prepare_items(items).map_err(|e| format!("{e:#}"))
+    });
     let opt = cli.command;
     let audit_operation = opt.audit_operation();
     let prior_audit_config = audit_operation
@@ -6882,6 +6913,12 @@ fn main() {
             }
             SecurityCmd::RotateKey { yes, stdin } => {
                 commands::security_rotate_key(
+                    yes,
+                    stdin.then(read_stdin_password),
+                )
+            }
+            SecurityCmd::UpgradeEncryption { yes, stdin } => {
+                commands::security_upgrade_encryption(
                     yes,
                     stdin.then(read_stdin_password),
                 )

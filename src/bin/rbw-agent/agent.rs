@@ -318,6 +318,8 @@ fn socket_audit_operation(
         Action::ChangePassword { .. } => "socket.change_password",
         Action::ChangeKdf { .. } => "socket.change_kdf",
         Action::RotateKey { .. } => "socket.rotate_key",
+        Action::UpgradeEncryption { .. } => "socket.upgrade_encryption",
+        Action::SealItems { .. } => "socket.seal_items",
         Action::CreateOrg { .. } => "socket.create_org",
         Action::ConfirmOrgUser { .. } => "socket.confirm_org_user",
         Action::DeleteOrg { .. } => "socket.delete_org",
@@ -602,6 +604,23 @@ async fn dispatch(
                 account,
             )
             .await?;
+            true
+        }
+        rbw::protocol::Action::UpgradeEncryption { password } => {
+            let password = locked_password(password);
+            crate::actions::change_master_key(
+                sock,
+                state.clone(),
+                &password,
+                crate::actions::MasterKeyChange::UpgradeEncryption,
+                account,
+            )
+            .await?;
+            true
+        }
+        rbw::protocol::Action::SealItems { items } => {
+            crate::actions::seal_items(sock, state.clone(), items, account)
+                .await?;
             true
         }
         rbw::protocol::Action::CreateOrg { name } => {

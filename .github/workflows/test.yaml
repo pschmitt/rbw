@@ -103,6 +103,11 @@ jobs:
   # .github/e2e/e2e.bats for what's covered and why.
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The account's encryption: empty for V1, "1" for V2.
+        v2: ["", "1"]
     # A stalled test here would otherwise ride GitHub's default 6h job
     # timeout (see the `wait_for_exit` fix in src/bin/rbw/actions.rs for
     # one real way this suite already managed to hang); every green run
@@ -150,6 +155,7 @@ jobs:
           # Fail a hung test (e.g. one waiting on stdin) instead of the job.
           BATS_TEST_TIMEOUT: "300"
           VAULTWARDEN_URL: http://localhost:8000
+          E2E_V2: ${{ matrix.v2 }}
   pin:
     uses: pschmitt/ci-workflows/.github/workflows/verify-pin.yaml@main
     with:

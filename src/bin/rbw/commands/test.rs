@@ -2750,6 +2750,7 @@ fn make_entry(
             collection_ids: vec![],
             attachments: vec![],
             revision_date: None,
+            blob: None,
         },
         DecryptedSearchCipher {
             id: id.to_string(),
