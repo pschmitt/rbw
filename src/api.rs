@@ -2340,6 +2340,7 @@ impl Client {
     }
 
     async fn reqwest_client(&self) -> Result<reqwest::Client> {
+        crate::tls::install_default_crypto_provider();
         let builder = reqwest::Client::builder()
             .user_agent(Self::user_agent())
             .default_headers(Self::default_headers());
@@ -2378,6 +2379,7 @@ impl Client {
     // Bitwarden-Client-Version parses as no version at all) or a server that
     // requires the client certificate would reject those calls.
     fn blocking_client(&self) -> Result<reqwest::blocking::Client> {
+        crate::tls::install_default_crypto_provider();
         let builder = reqwest::blocking::Client::builder()
             .user_agent(Self::user_agent())
             .default_headers(Self::default_headers());
@@ -4477,6 +4479,7 @@ impl Client {
         body: Option<&serde_json::Value>,
         file: Option<(&[u8], &str)>,
     ) -> Result<serde_json::Value> {
+        crate::tls::install_default_crypto_provider();
         let mut builder = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(120))
             .redirect(reqwest::redirect::Policy::none());

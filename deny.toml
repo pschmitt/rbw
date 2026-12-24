@@ -68,6 +68,8 @@ skip-tree = [
     { name = "pgp", version = "0.22.1" },
 ]
 skip = [
+    # aws-lc-rs is still on 0.7, rustls-webpki on 0.9
+    { name = "untrusted", version = "0.7.1" },
     # totp-rs still depends on base32 0.5; rbw itself uses 1.x.
     { name = "base32", version = "0.5.1" },
     # Hybrid passkey transport: bluer's derive and enum helpers use older
@@ -226,19 +228,10 @@ exceptions = [
     # GTK's system-deps build tooling uses this permissively licensed
     # target metadata crate (Apache 2.0 with the LLVM exception).
     { name = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
-    { name = "ring", allow = ["OpenSSL", "MIT", "ISC"] },
     # EPL-2.0 is OSI-approved weak copyleft; colored_json is consumed
     # unmodified as a regular dependency of the rbw binaries, which EPL-2.0
     # permits without imposing obligations on the rest of the code
     { name = "colored_json", allow = ["EPL-2.0"] },
-]
-
-[[licenses.clarify]]
-name = "ring"
-version = "*"
-expression = "MIT AND ISC AND OpenSSL"
-license-files = [
-    { path = "LICENSE", hash = 0xbd0eed23 }
 ]
 
 [[licenses.clarify]]

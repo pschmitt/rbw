@@ -5326,6 +5326,7 @@ fn audit_config_after_change<'a>(
 }
 
 fn main() {
+    rbw::tls::install_default_crypto_provider();
     let cli = parse_cli();
     rbw::actions::set_item_preparer(|items| {
         actions::prepare_items(items).map_err(|e| format!("{e:#}"))

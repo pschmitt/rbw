@@ -128,6 +128,7 @@ fn main() {
         },
     });
 
+    rbw::tls::install_default_crypto_provider();
     let client = reqwest::blocking::Client::new();
     // Vaultwarden >= 1.37.4 only has the two-step flow: request a
     // verification token (returned directly when the server can't send

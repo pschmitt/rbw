@@ -1036,6 +1036,7 @@ mod tests {
             tokio::spawn(async move {
                 axum::serve(listener, app).await.unwrap();
             });
+            rbw::tls::install_default_crypto_provider();
             Self {
                 base: format!("http://{addr}"),
                 fake,

@@ -237,7 +237,7 @@
                   CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = androidCc;
                   # The build platform's strip cannot handle the Android target.
                   CARGO_PROFILE_RELEASE_STRIP = "symbols";
-                  # Build scripts that compile C (ring) need the target compiler.
+                  # Build scripts that compile C (aws-lc-sys) need the target compiler.
                   CC_aarch64_linux_android = androidCc;
                   AR_aarch64_linux_android = "${ndkToolchain}/bin/llvm-ar";
                   RUSTFLAGS = nixpkgs.lib.concatStringsSep " " [
@@ -248,6 +248,9 @@
                 # buildRustPackage's hooks build and install for the host target.
                 buildPhase = ''
                   runHook preBuild
+                  # nixpkgs' cargo setup hook asks for a system AWS-LC, which
+                  # the NDK doesn't have: build the bundled one.
+                  export AWS_LC_SYS_USE_SYSTEM=0
                   # No clipboard feature: arboard has no Android backend.
                   cargo build --locked --offline --release --target aarch64-linux-android \
                     --no-default-features --bin rbw --bin rbw-agent

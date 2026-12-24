@@ -633,13 +633,8 @@ fn tls_config_at(
         .context("remote API CA certificate is missing")?;
     let mut roots = RootCertStore::empty();
     roots.add(ca).context("invalid remote API CA certificate")?;
-    // `builder` is deprecated since rustls 0.23.49. The ring provider is
-    // deprecated since 0.23.48 (no post-quantum key exchange), but rbw builds
-    // rustls with ring only and the verifier needs only its signature
-    // algorithms.
-    #[allow(deprecated)]
     let provider =
-        std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = WebPkiClientVerifier::builder_with_provider(
         std::sync::Arc::new(roots),
         provider.clone(),
@@ -1357,6 +1352,7 @@ mod tests {
             .await
             .unwrap();
         });
+        rbw::tls::install_default_crypto_provider();
         let http = reqwest::Client::new();
         let signed = |operation, payload| {
             let http = &http;
@@ -2120,10 +2116,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn https_handler_enforces_grants_revocation_and_disabled_state() {
-        // Deprecated since rustls 0.23.48 (no post-quantum key exchange);
-        // the test only needs some provider, and rbw builds rustls with ring.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        rbw::tls::install_default_crypto_provider();
         let fixture = tls_fixture();
         let tls = tls_config_at(fixture.pki_dir.path()).unwrap();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));

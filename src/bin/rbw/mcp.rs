@@ -3227,6 +3227,7 @@ mod test {
     }
 
     fn policy_server(allow_secrets: bool) -> Server {
+        rbw::tls::install_default_crypto_provider();
         Server {
             exe: None,
             allow_secrets,

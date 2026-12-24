@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+* Post-quantum TLS key exchange (`X25519MLKEM768`), for connections to the
+  server and for the remote API. Servers that accept nothing else used to
+  answer with a `HandshakeFailure`. The classical key exchanges are still
+  offered, so other servers work as before.
+
+### Changed
+
+* TLS uses the `aws-lc-rs` crypto library instead of `ring`.
+
 ## [2.58.0] - 2026-12-23
 
 ### Added
