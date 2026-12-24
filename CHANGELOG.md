@@ -12,6 +12,7 @@
 ### Changed
 
 * TLS uses the `aws-lc-rs` crypto library instead of `ring`.
+* Updated Rust dependencies: pgp 0.23.1, thiserror 2.0.24 and psl 2.1.284.
 
 ## [2.58.0] - 2026-12-23
 
