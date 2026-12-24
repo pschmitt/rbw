@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.59.0] - 2026-12-24
+
 ### Added
 
 * Post-quantum TLS key exchange (`X25519MLKEM768`), for connections to the
