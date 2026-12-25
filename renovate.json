@@ -12,6 +12,15 @@
   ],
   "packageRules": [
     {
+      "matchDatasources": [
+        "crate",
+        "npm",
+        "pypi"
+      ],
+      "minimumReleaseAge": "3 days",
+      "description": "Updates merge on their own once CI passes, so give the registries time to pull a compromised release. Security updates are not held back."
+    },
+    {
       "matchPackageNames": [
         "pschmitt/ci-workflows"
       ],
