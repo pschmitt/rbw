@@ -69,7 +69,19 @@ async function fillPage(expectedUrl, data, fillToken, options = {}) {
     if (commit) el.dispatchEvent(new Event("change", { bubbles: true }));
   };
   if (!globalThis.rbwFillTargets) throw new Error("rbw is not ready on this page. Reload it.");
-  const { isOtpField, loginTargets } = globalThis.rbwFillTargets;
+  const { isOtpField, loginTargets, bankField, fitValue } = globalThis.rbwFillTargets;
+  const labelText = el => {
+    const ids = el.getAttribute("aria-labelledby");
+    if (ids) return ids.split(/\s+/).map(id => el.getRootNode().getElementById?.(id)?.textContent).filter(Boolean).join(" ");
+    if (el.labels?.length) return [...el.labels].map(label => label.textContent).join(" ");
+    // Floating-label widgets often put an unbound <label> next to the input.
+    for (let n = parentOf(el); n && n !== document.body; n = parentOf(n)) {
+      if (n.querySelectorAll("input,textarea,select").length > 1) break;
+      const label = n.querySelector("label");
+      if (label) return label.textContent;
+    }
+    return "";
+  };
   let count = 0;
   let securityCodeFieldPresent = false;
   const assignments = [];
@@ -113,7 +125,17 @@ async function fillPage(expectedUrl, data, fillToken, options = {}) {
       scoped = box ? fields.filter(el => within(box, el)) : [focused];
     }
     const targets = scoped;
+    const filledBankFields = new Set();
     for (const el of targets) {
+      if (data.type === "bank_account") {
+        // A second field for the same thing is another account's, or a repeat.
+        const field = bankField(el, labelText(el));
+        if (!field || filledBankFields.has(field)) continue;
+        filledBankFields.add(field);
+        const value = fitValue(el, data[field]);
+        if (value) put(el, value);
+        continue;
+      }
       const name = (el.getAttribute("autocomplete") || el.autocomplete || "").toLowerCase().split(/\s+/).at(-1);
       const fieldLabel = [el.id, el.name, el.getAttribute("aria-label"), el.getAttribute("placeholder")].filter(Boolean).join(" ");
       const securityCodeField = data.type === "card" && (name === "cc-csc" || /(^|[^a-z])(cvv2?|cvc2?|csc|security[ _-]?code)([^a-z]|$)/i.test(fieldLabel));
@@ -128,18 +150,6 @@ async function fillPage(expectedUrl, data, fillToken, options = {}) {
     }
   }
   const normalize = text => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const labelText = el => {
-    const ids = el.getAttribute("aria-labelledby");
-    if (ids) return ids.split(/\s+/).map(id => el.getRootNode().getElementById?.(id)?.textContent).filter(Boolean).join(" ");
-    if (el.labels?.length) return [...el.labels].map(label => label.textContent).join(" ");
-    // Floating-label widgets often put an unbound <label> next to the input.
-    for (let n = parentOf(el); n && n !== document.body; n = parentOf(n)) {
-      if (n.querySelectorAll("input,textarea,select").length > 1) break;
-      const label = n.querySelector("label");
-      if (label) return label.textContent;
-    }
-    return "";
-  };
   const fieldKeys = el => [el.id, el.name, el.getAttribute("autocomplete"), el.getAttribute("aria-label"), el.getAttribute("placeholder"), labelText(el)].map(normalize).filter(Boolean);
   for (const field of data.custom || []) {
     if (field.type === "hidden") continue;

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+* Browser extension: bank accounts can be filled into web forms (IBAN, BIC,
+  account holder, account and routing number, bank name). Click into the form
+  first, then choose Fill. The PIN is never filled.
+
 ## [2.61.0] - 2026-12-25
 
 ### Added

@@ -289,9 +289,13 @@ Security hardening following an internal review:
   invisible. The card chooser opens automatically only after a real click or
   key press in that field.
 - Fills skip fields that are tiny, transparent, off-page or clipped away.
-  Card and identity fills require a focused field and stay within its form.
+  Card, identity and bank account fills require a focused field and stay
+  within its form.
   Hidden-type custom fields are never filled automatically, and linked SSN,
   passport and license fields are never filled from card or identity items.
+- Bank accounts fill the IBAN, BIC, account holder, account and routing number
+  and bank name, going by a field's name and label (English and German). The
+  PIN never reaches a page.
 - On-load autofill and website icons are now off by default. Existing stored
   preferences are kept.
 - Filling refuses plain-HTTP pages other than localhost. On an HTTP page only
@@ -319,7 +323,7 @@ Security hardening following an internal review:
   adjustable speed. The card chooser shows its five-second close progress and
   a Keep open control.
 - Autofill can be blocked by domain or URL path, or disabled for individual
-  login, card and identity items.
+  login, card, identity and bank account items.
 
 ### Features in 0.2.30
 - Keep the app icon fixed when the back chevron appears in the popup header.

@@ -1031,7 +1031,9 @@ async function fill(message, account) {
       const detail = await native({ action: "detail", account, item: message.item });
       credential = { ...detail.cipher.data, custom: detail.cipher.fields };
       label = detail.cipher.name;
-      if (!["card", "identity"].includes(credential.type)) throw new Error(t("itemCannotFill"));
+      if (!["card", "identity", "bank_account"].includes(credential.type)) throw new Error(t("itemCannotFill"));
+      // Never into a page.
+      if (credential.type === "bank_account") delete credential.pin;
     } else {
       credential = { type: "login", ...await native({ action: "credential", account, item: message.item, url: tab.url, manual: message.manual === true }) };
       if (message.totpOnly && !(credential.hasTotp === true && prefs.autofillTotp)) throw new Error(t("noAuthenticatorCodeToFill"));

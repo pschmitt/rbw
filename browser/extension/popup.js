@@ -50,6 +50,8 @@ const schema = {
   passport: ["surname", "given_name", "date_of_birth", "sex", "birth_place", "nationality", "issuing_country", "passport_number", "passport_type", "national_identification_number", "issuing_authority", "issue_date", "expiration_date"],
 };
 const isoDates = ["date_of_birth", "issue_date", "expiration_date"];
+// The types that can be filled into a page.
+const FILLABLE = ["login", "card", "identity", "bank_account"];
 const secret = name => ["password", "totp", "code", "number", "ssn", "license_number", "passport_number", "private_key", "account_number", "pin", "swift_code", "iban", "national_identification_number"].includes(name);
 let sendId = null;
 let totpTimer;
@@ -938,7 +940,7 @@ function itemRow(item, from) {
     actionButton(t("restore"), "undo", async () => { await restoreItem(item.id); await search(); }),
     actionButton(t("deletePermanently"), "trash", async () => { if (await purgeItem(item.id, item.name)) await search(); }, "danger"));
   else {
-    if (!autofillExcluded && (item.matched || ["card", "identity"].includes(item.type))) { const fill = actionButton(t("fill"), "fill", async () => { try { await request("fill", { item: item.id, type: item.type }); flashCopied(fill, "", "ok"); } catch (_) { flashCopied(fill, "", "error"); } }); fill.title = t("fill"); fill.classList.add("item-fill"); fill.setAttribute("aria-label", t("fillItem", item.name)); actions.append(fill); }
+    if (!autofillExcluded && (item.matched || (item.type !== "login" && FILLABLE.includes(item.type)))) { const fill = actionButton(t("fill"), "fill", async () => { try { await request("fill", { item: item.id, type: item.type }); flashCopied(fill, "", "ok"); } catch (_) { flashCopied(fill, "", "error"); } }); fill.title = t("fill"); fill.classList.add("item-fill"); fill.setAttribute("aria-label", t("fillItem", item.name)); actions.append(fill); }
     const field = item.type === "login" ? "password" : item.type === "card" ? "number" : item.type === "identity" ? "email" : ({ ssh_key: "public_key", bank_account: "iban", drivers_license: "license_number", passport: "passport_number" })[item.type] || "notes";
     const copy = actionButton(t("copy"), "copy", () => copyField(item.id, field, true, copy)); copy.title = t("copy"); copy.setAttribute("aria-label", t("copyValueLabel", copyNames[field] || t("fieldGeneric"))); actions.append(copy);
     const menu = element("details", null, "menu"); const summary = element("summary"); summary.append(icon("more")); summary.setAttribute("aria-label", t("actionsFor", item.name)); menu.append(summary);
@@ -965,7 +967,7 @@ function itemRow(item, from) {
       if (event.target.closest("button")) menu.open = false;
     });
     // Fill the active page from here; "and save" also adds the page's URL to the login.
-    if (!autofillExcluded && ["login", "card", "identity"].includes(item.type)) {
+    if (!autofillExcluded && FILLABLE.includes(item.type)) {
       entries.append(actionButton(t("autofill"), "fill", () => autofillItem(item.id, item.type)));
       if (item.type === "login" && !item.remote) entries.append(actionButton(t("autofillAndSave"), "plus", async () => { if (await autofillAndSave(item.id)) await search(); }));
     }
@@ -1206,9 +1208,9 @@ async function openDetail(item, trashed = false, from) {
   $("detail-header-actions").hidden = trashed || detail.remote === true;
   const copyable = field => trashed || detail.remote === true ? null : field;
   $("header-move").hidden = accountNames.length < 2 && !moveCollections(detail).length;
-  // Filling the page applies to logins (and cards/identities) outside the trash.
+  // Filling the page applies to logins (and cards, identities and bank accounts) outside the trash.
   const itemType = detail.cipher.data.type;
-  const fillable = !trashed && ["login", "card", "identity"].includes(itemType);
+  const fillable = !trashed && FILLABLE.includes(itemType);
   $("header-autofill").hidden = !fillable; $("header-autofill-save").hidden = !fillable || itemType !== "login";
   const content = $("detail-content");
   const data = detail.cipher.data;
@@ -1541,7 +1543,7 @@ function renderEditFields(data = {}) {
     $("edit-fields").append(label);
   }
   $("uri-label").hidden = type !== "login";
-  $("edit-advanced").hidden = !["login", "card", "identity"].includes(type);
+  $("edit-advanced").hidden = !FILLABLE.includes(type);
 }
 // Per-URI match detection, as in Bitwarden. "Default" follows this browser's
 // override of rbw's defaultUriMatch (see the add-on options).
@@ -1997,7 +1999,7 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
     if (collections && (collections.length !== before.length || collections.some(id => !before.includes(id)))) {
       try { await request("set_collections", { item: currentItem, collections }); } catch (error) { failed.push([reason => t("savedButCollections", reason), error]); }
     }
-    if (currentItem && ["login", "card", "identity"].includes(type)) {
+    if (currentItem && FILLABLE.includes(type)) {
       const excluded = new Set(Array.isArray(preference.autofillExcludedItems) ? preference.autofillExcludedItems : []);
       if ($("edit-no-autofill").checked) excluded.add(currentItem); else excluded.delete(currentItem);
       if (excluded.size !== (preference.autofillExcludedItems || []).length) {

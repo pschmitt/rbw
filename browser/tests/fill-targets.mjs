@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../extension/fill-targets.js", import.meta.
 class HTMLInputElement {}
 const context = vm.createContext({document: {getElementById: () => null}, Node: {DOCUMENT_POSITION_FOLLOWING: 4}, HTMLInputElement});
 vm.runInContext(source, context);
-const {isOtpField, loginTargets, confirmationField, passwordLengthBounds} = context.rbwFillTargets;
+const {isOtpField, loginTargets, bankField, fitValue, confirmationField, passwordLengthBounds} = context.rbwFillTargets;
 
 function passwordField({minLength = -1, maxLength = -1, rules, hint, nearby} = {}) {
   const description = textContent => ({textContent, querySelector: () => null});
@@ -158,4 +158,32 @@ test("a filled, a current or an unrelated next password field is left alone", ()
   assert.equal(confirmationField(three.elements[0]), null);
   const last = formOf(form => passwordInput({}, form), form => passwordInput({name: "confirm"}, form));
   assert.equal(confirmationField(last.elements[1]), null);
+});
+
+test("bank form fields are recognized by name and label", () => {
+  for (const [attrs, expected] of [
+    [{name: "iban"}, "iban"], [{id: "customerIban"}, "iban"], [{name: "payment[iban]"}, "iban"],
+    [{name: "bic"}, "swift_code"], [{label: "SWIFT code"}, "swift_code"],
+    [{name: "bic", label: "BIC (not needed with an IBAN)"}, "swift_code"],
+    [{name: "accountHolder"}, "name_on_account"], [{label: "Kontoinhaber/in"}, "name_on_account"],
+    [{label: "Name on account"}, "name_on_account"], [{name: "f7", placeholder: "Konto-Inhaber"}, "name_on_account"],
+    [{name: "account_number"}, "account_number"], [{label: "Kontonummer"}, "account_number"],
+    [{name: "routingNumber"}, "routing_number"], [{label: "BLZ"}, "routing_number"], [{label: "Sort code"}, "routing_number"],
+    [{name: "bankName"}, "bank_name"], [{label: "Name der Bank"}, "bank_name"],
+    [{label: "IBAN or account number"}, null],
+    [{name: "pin", label: "Bank PIN"}, null], [{name: "account"}, null], [{name: "email"}, null],
+    [{name: "caliban"}, null], [{name: "arabic"}, null], [{name: "customer_number"}, null],
+    [{name: "iban", type: "password"}, null], [{name: "iban", autocomplete: "cc-number"}, null],
+  ]) assert.equal(bankField(input(attrs)), expected, JSON.stringify(attrs));
+  assert.equal(bankField(input({name: "x1"}), "Your IBAN *"), "iban");
+});
+
+test("an IBAN loses its spaces only when it has to, and is never cut", () => {
+  const iban = "DE00 0000 0000 0000 0000 00";
+  assert.equal(fitValue({type: "text", maxLength: -1}, iban), iban);
+  assert.equal(fitValue({type: "text", maxLength: 22}, iban), "DE00000000000000000000");
+  assert.equal(fitValue({type: "text", maxLength: 4}, iban), null);
+  assert.equal(fitValue({type: "number", maxLength: -1}, "0001 23"), "000123");
+  assert.equal(fitValue({type: "number", maxLength: -1}, iban), null);
+  assert.equal(fitValue({type: "text", maxLength: 9}, undefined), null);
 });

@@ -60,6 +60,40 @@
     const repeats = /confirm|repeat|retype|re[\s_-]*enter|again|verif|wiederhol|bestätig|bestaetig|erneut|confirmar|répéte|ripet|conferm|(pass(word)?|pwd)[\s_-]*2($|[^0-9])/i.test(text);
     return tokens(next).includes("new-password") || repeats || (input.form && passwords.length === 2) ? next : null;
   }
+  // What a field of a bank form asks for. No autocomplete tokens exist for
+  // these, so it goes by the words in the field's name, id and labels.
+  const BANK_FIELDS = [
+    ["iban", /\biban\b/],
+    ["swift_code", /\b(bic|swift)\b/],
+    ["name_on_account", /\b(account|konto) ?(holder|owner|inhaber(in)?)\b|\bname on (the |your )?(bank )?account\b|\baccount name\b/],
+    ["routing_number", /\brouting\b|\baba (number|no|nr)\b|\bbankleitzahl\b|\bblz\b|\bsort ?code\b/],
+    ["account_number", /\b(account|acct) ?(number|num|no|nr)\b|\bkonto ?(nummer|nr)\b/],
+    ["bank_name", /\bbank ?name\b|\bname (of (the |your )?|der )bank\b|\b(kredit|geld)institut\b/],
+  ];
+  /* The bank account field (its name in rbw) that `el` asks for, or null.
+     The first of name, id and labels that names exactly one field decides,
+     so "BIC (not needed with an IBAN)" doesn't outweigh name="bic". A PIN is
+     deliberately not among them: no page should ask for it. */
+  function bankField(el, labelText = "") {
+    if (!["text", "tel", "number", ""].includes(el.type) || /(^|\s)(cc-|one-time-code|username)/.test(el.autocomplete || "")) return null;
+    const byId = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    for (const text of [el.name, el.id, el.getAttribute("aria-label"), byId, ...Array.from(el.labels || [], label => label.textContent), labelText, el.placeholder]) {
+      if (!text) continue;
+      const words = text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+      const found = BANK_FIELDS.filter(([, pattern]) => pattern.test(words));
+      if (found.length === 1) return found[0][0];
+    }
+    return null;
+  }
+  /* The form an IBAN is typed into may have no room for its spaces. Null when
+     the value doesn't fit at all, such as in an IBAN split over several fields. */
+  function fitValue(el, value) {
+    if (value == null) return null;
+    const room = el.maxLength > 0 ? el.maxLength : Infinity;
+    const compact = value.replace(/\s+/g, "");
+    if (el.type === "number") return /^\d+$/.test(compact) && compact.length <= room ? compact : null;
+    return value.length <= room ? value : compact.length <= room ? compact : null;
+  }
   function passwordLengthBounds(...fields) {
     let min = 1, max = Infinity;
     const add = (lower, upper) => {
@@ -90,5 +124,5 @@
     }
     return { min, max: Number.isFinite(max) ? max : null };
   }
-  Object.defineProperty(globalThis, "rbwFillTargets", { configurable: true, value: { isOtpField, loginTargets, confirmationField, passwordLengthBounds } });
+  Object.defineProperty(globalThis, "rbwFillTargets", { configurable: true, value: { isOtpField, loginTargets, bankField, fitValue, confirmationField, passwordLengthBounds } });
 })();
