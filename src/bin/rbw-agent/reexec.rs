@@ -98,16 +98,25 @@ fn resume(state: &std::sync::Arc<tokio::sync::Mutex<crate::state::State>>) {
 //    by root and not writable by anyone else (a directory that is group
 //    writable but sticky counts: that is how `/nix/store` looks, and
 //    entries in a sticky directory can't be replaced by others). This is
-//    where a packaged rbw lives (the Nix store, `/usr/bin`); or
+//    where a packaged rbw lives (the Nix store, `/usr/bin`). In the Nix
+//    store that alone says little, as every local user can have the daemon
+//    add files there, owned by root: the package must also be installed
+//    in a profile (`installed_in_profile`); or
 // 2. it is in the same directory as the agent's own executable, and only the
 //    user (or root) can change it. This keeps `cargo build` and
 //    `cargo install` working: the rebuilt `target/debug/rbw-agent` is a
 //    sibling of the running, now replaced, one. A user-owned binary
 //    anywhere else (a download, `/tmp`, a copy in `$PATH`) is refused.
 //
-// For `Action::Reexec` the target must pass this, and so must the program
-// that asks (the peer of the socket, `/proc/PID/exe`), which has to be an
-// `rbw*` binary.
+// For `Action::Reexec` the target must pass this. The program that asks (the
+// peer of the socket, `/proc/PID/exe`) must be an `rbw*` binary that passes
+// it too, without the profile: that only keeps other programs out, and is
+// no proof of what runs in that process.
+//
+// What this can't do: where rbw is only in a profile the user writes to
+// (`nix profile`, standalone Home Manager), or next to a user-owned agent
+// (`target/debug`), a program running as the user can change that and get
+// the keys. With rbw installed by the system it would need root.
 
 // Owner and permission bits of one file or directory.
 #[derive(Clone, Copy, Debug)]
@@ -159,6 +168,76 @@ fn sibling_of_own(
         .is_some_and(|parent| Some(parent) == own.parent())
         && file.only_owner_writes(uid)
         && dir.only_owner_writes(uid)
+}
+
+// Profiles only root changes. NixOS builds the first two, Home Manager as a
+// NixOS module (with `useUserPackages`) installs into the second.
+const SYSTEM_PROFILES: &[&str] = &[
+    "/run/current-system/sw/bin",
+    "/nix/var/nix/profiles/default/bin",
+];
+const PER_USER_PROFILES: &str = "/etc/profiles/per-user";
+
+fn system_profiles() -> Vec<std::path::PathBuf> {
+    let per_user = std::fs::read_dir(PER_USER_PROFILES)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|profile| profile.path().join("bin"));
+    SYSTEM_PROFILES
+        .iter()
+        .map(std::path::PathBuf::from)
+        .chain(per_user)
+        .collect()
+}
+
+// Profiles of the user's own (`nix profile`, standalone Home Manager).
+fn user_profiles() -> Vec<std::path::PathBuf> {
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
+    else {
+        return Vec::new();
+    };
+    [
+        ".nix-profile/bin",
+        ".local/state/nix/profile/bin",
+        ".local/state/nix/profiles/profile/bin",
+        ".local/state/nix/profiles/home-manager/home-path/bin",
+    ]
+    .iter()
+    .map(|dir| home.join(dir))
+    .collect()
+}
+
+// The package in the Nix store `path` (symlinks resolved) belongs to, if it
+// is in there.
+fn store_package(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let store = std::path::Path::new("/nix/store");
+    let package = path.strip_prefix(store).ok()?.components().next()?;
+    Some(store.join(package))
+}
+
+// Whether the `rbw-agent` of a profile is the one in `package`. If any of
+// the `system` profiles has one, the `user` profiles don't count: the
+// upgrade comes with the system then, and a program running as the user
+// must not be able to announce another.
+fn installed_in_profile(
+    package: &std::path::Path,
+    system: &[std::path::PathBuf],
+    user: &[std::path::PathBuf],
+) -> bool {
+    let agents = |profiles: &[std::path::PathBuf]| {
+        profiles
+            .iter()
+            .filter_map(|dir| {
+                std::fs::canonicalize(dir.join("rbw-agent")).ok()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut installed = agents(system);
+    if installed.is_empty() {
+        installed = agents(user);
+    }
+    installed.iter().any(|agent| agent.starts_with(package))
 }
 
 // The path of the running agent, without the " (deleted)" the kernel adds
@@ -230,6 +309,19 @@ fn trusted_exe(
         path.display()
     );
     check_binary(&path, &meta, own)?;
+    if let Some(package) = store_package(&path) {
+        anyhow::ensure!(
+            // The very build that runs already needs no other proof.
+            own.starts_with(&package)
+                || installed_in_profile(
+                    &package,
+                    &system_profiles(),
+                    &user_profiles()
+                ),
+            "{} is not the rbw installed in a profile",
+            path.display()
+        );
+    }
     Ok(path)
 }
 
@@ -793,6 +885,52 @@ mod tests {
             perm(1000, 0o040_757),
             1000
         ));
+    }
+
+    #[test]
+    fn store_paths_belong_to_a_package() {
+        use std::path::{Path, PathBuf};
+        assert_eq!(
+            store_package(Path::new("/nix/store/abc-rbw-1/bin/rbw-agent")),
+            Some(PathBuf::from("/nix/store/abc-rbw-1"))
+        );
+        assert_eq!(store_package(Path::new("/usr/bin/rbw-agent")), None);
+        assert_eq!(store_package(Path::new("/nix/store")), None);
+    }
+
+    #[test]
+    fn store_packages_must_be_installed_in_a_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(dir.path()).unwrap();
+        let package = |name: &str| {
+            let package = dir.join(name);
+            std::fs::create_dir_all(package.join("bin")).unwrap();
+            std::fs::write(package.join("bin/rbw-agent"), "").unwrap();
+            package
+        };
+        let profile = |name: &str, package: &std::path::Path| {
+            let bin = dir.join(name);
+            std::fs::create_dir_all(&bin).unwrap();
+            std::os::unix::fs::symlink(
+                package.join("bin/rbw-agent"),
+                bin.join("rbw-agent"),
+            )
+            .unwrap();
+            bin
+        };
+        let (new, planted) = (package("new"), package("new-planted"));
+        let system = [dir.join("missing"), profile("system", &new)];
+        let user = [profile("user", &planted)];
+
+        assert!(installed_in_profile(&new, &system, &[]));
+        // Merely being in the store isn't enough, and the user's profile
+        // can't vouch for it when the system has an rbw-agent.
+        assert!(!installed_in_profile(&planted, &system, &[]));
+        assert!(!installed_in_profile(&planted, &system, &user));
+        assert!(!installed_in_profile(&planted, &[], &[]));
+        // It is all there is to go by when only the user installed one.
+        assert!(installed_in_profile(&planted, &[], &user));
+        assert!(!installed_in_profile(&new, &[], &user));
     }
 
     #[test]
