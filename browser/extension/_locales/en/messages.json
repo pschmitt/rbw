@@ -1275,6 +1275,12 @@
   "followMissing": {
     "message": "item missing"
   },
+  "followRefused": {
+    "message": "not copied: more people can see this item"
+  },
+  "followLoop": {
+    "message": "follows itself through others"
+  },
   "followPassword": {
     "message": "Follow another login's password"
   },

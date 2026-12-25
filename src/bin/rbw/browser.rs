@@ -2363,6 +2363,23 @@ fn dispatch(
                                     "a missing entry",
                                 ));
                             }
+                            (
+                                commands::FollowStatus::Refused,
+                                Some(leader),
+                            ) => {
+                                drifted.push(with_detail(
+                                    &item,
+                                    "Shared more widely than",
+                                    &leader.name,
+                                ));
+                            }
+                            (commands::FollowStatus::Loop, _) => {
+                                drifted.push(with_detail(
+                                    &item,
+                                    "Follows",
+                                    "itself, through other entries",
+                                ));
+                            }
                             _ => {}
                         }
                     }

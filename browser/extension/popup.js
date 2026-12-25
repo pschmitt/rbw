@@ -1351,7 +1351,7 @@ function isRelationField(field) {
   return (field.type === "text" || !field.type) && honoured
     && /^\s*(keyguard:\/\/cipher\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$/i.test(field.value || "");
 }
-const followStatusKeys = { in_sync: "followInSync", drifted: "followDrifted", missing_leader: "followMissing" };
+const followStatusKeys = { in_sync: "followInSync", drifted: "followDrifted", missing_leader: "followMissing", refused: "followRefused", loop: "followLoop" };
 // One related item: opens it on click, with the follow status when there is one.
 function relationRow(label, entry, status) {
   const row = element("button", null, "relation-row"); row.type = "button";
