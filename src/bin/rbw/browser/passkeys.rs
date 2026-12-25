@@ -383,6 +383,9 @@ pub(super) trait Vault {
         challenge: &Value,
         id: &uuid::Uuid,
     ) -> anyhow::Result<bool>;
+    /// Takes back a registration that failed after `save` began: the site
+    /// never learns of the passkey. Does nothing when it is not in the vault.
+    fn discard(&mut self, undo: Undo) -> anyhow::Result<()>;
     fn aaguid(&mut self) -> anyhow::Result<[u8; 16]>;
     /// Whether an unlocked vault counts as user verification
     /// (`browser.passkeyAssumeVerified`).
@@ -390,6 +393,112 @@ pub(super) trait Vault {
     /// Whether the item says the same for its own passkeys
     /// (`dev.pschmitt.rbw.passkey.skipPassword`).
     fn item_skips_password(&mut self, item: &str) -> anyhow::Result<bool>;
+}
+
+/// What it takes to undo a registration.
+pub(super) struct Undo {
+    origin: String,
+    rp: String,
+    id: uuid::Uuid,
+    /// The passkey went into a new login: that goes to the trash.
+    new_login: bool,
+    /// What the passkey replaced, to be put back.
+    replaced: Option<commands::EditableFido2Credential>,
+    replaced_prf: Vec<rbw::item_fields::PrfSecrets>,
+}
+
+impl Undo {
+    /// Takes the passkey out of its existing item again, and leaves the rest
+    /// of the item as it is now.
+    fn apply(
+        self,
+        editable: &mut commands::EditableCipher,
+    ) -> anyhow::Result<()> {
+        let is_it = |credential: Option<&str>| {
+            credential
+                .and_then(|id| id_bytes(id).ok())
+                .is_some_and(|id| id == self.id.as_bytes())
+        };
+        let commands::EditableData::Login {
+            fido2_credentials, ..
+        } = &mut editable.data
+        else {
+            return Err(PasskeyError::NotALogin.into());
+        };
+        fido2_credentials.retain(|c| !is_it(c.credential_id.as_deref()));
+        fido2_credentials.extend(self.replaced);
+        let mut edit = crate::item_settings::DataEdit::new(editable);
+        let mut secrets = edit.current().passkey_prf;
+        let before = secrets.len();
+        secrets.retain(|s| !is_it(Some(&s.credential_id)));
+        if secrets.len() != before || !self.replaced_prf.is_empty() {
+            secrets.extend(self.replaced_prf);
+            edit.write(rbw::item_fields::Value::PasskeyPrf(&secrets))?;
+            edit.finish();
+        }
+        Ok(())
+    }
+}
+
+/// The first value of a login that is in `entry` but did not decrypt:
+/// `decrypt_cipher` leaves it out, and saving the item would then erase it.
+fn undecrypted(
+    entry: &rbw::db::EntryData,
+    decrypted: &commands::DecryptedData,
+) -> Option<&'static str> {
+    let (
+        rbw::db::EntryData::Login {
+            username,
+            password,
+            totp,
+            uris,
+            fido2_credentials,
+            ..
+        },
+        commands::DecryptedData::Login {
+            username: plain_username,
+            password: plain_password,
+            totp: plain_totp,
+            uris: plain_uris,
+            fido2_credentials: plain_credentials,
+        },
+    ) = (entry, decrypted)
+    else {
+        return None;
+    };
+    let lost = |old: &Option<String>, new: &Option<String>| {
+        old.is_some() && new.is_none()
+    };
+    if lost(username, plain_username) {
+        return Some("username");
+    }
+    if lost(password, plain_password) {
+        return Some("password");
+    }
+    if lost(totp, plain_totp) {
+        return Some("TOTP secret");
+    }
+    if uris.len() != plain_uris.as_ref().map_or(0, Vec::len) {
+        return Some("URIs");
+    }
+    let passkey_lost = fido2_credentials.len() != plain_credentials.len()
+        || fido2_credentials.iter().zip(plain_credentials).any(
+            |(old, new)| {
+                lost(&old.credential_id, &new.credential_id)
+                    || lost(&old.key_type, &new.key_type)
+                    || lost(&old.key_algorithm, &new.key_algorithm)
+                    || lost(&old.key_curve, &new.key_curve)
+                    || lost(&old.key_value, &new.key_value)
+                    || lost(&old.rp_id, &new.rp_id)
+                    || lost(&old.user_handle, &new.user_handle)
+                    || lost(&old.user_name, &new.user_name)
+                    || lost(&old.counter, &new.counter)
+                    || lost(&old.rp_name, &new.rp_name)
+                    || lost(&old.user_display_name, &new.user_display_name)
+                    || lost(&old.discoverable, &new.discoverable)
+            },
+        );
+    passkey_lost.then_some("passkeys")
 }
 
 #[derive(Default)]
@@ -437,6 +546,19 @@ impl Vault for LiveVault {
             .clone();
         let decrypted = commands::decrypt_cipher(&entry)
             .context(PasskeyError::ItemUndecryptable)?;
+        let lost = if entry.folder.is_some() && decrypted.folder.is_none() {
+            Some("folder")
+        } else if entry.notes.is_some() && decrypted.notes.is_none() {
+            Some("notes")
+        } else {
+            undecrypted(&entry.data, &decrypted.data)
+        };
+        if let Some(lost) = lost {
+            return Err(anyhow::anyhow!(
+                "the item's {lost} could not be decrypted and would be lost"
+            )
+            .context(PasskeyError::ItemUndecryptable));
+        }
         self.db = Some(db);
         self.entry = Some(entry);
         Ok(commands::decrypted_to_editable(&decrypted))
@@ -473,6 +595,32 @@ impl Vault for LiveVault {
             &json!({"challenge": challenge, "rpId": rp, "allowCredentials": [{"type": "public-key", "id": B64.encode(id.as_bytes())}]}),
         )?;
         Ok(fresh["items"].as_array().is_some_and(|a| a.len() == 1))
+    }
+
+    fn discard(&mut self, undo: Undo) -> anyhow::Result<()> {
+        actions::sync()?;
+        let found = candidates(
+            &undo.origin,
+            &json!({
+                "challenge": B64.encode([0_u8; 32]),
+                "rpId": undo.rp,
+                "allowCredentials": [{
+                    "type": "public-key",
+                    "id": B64.encode(undo.id.as_bytes()),
+                }],
+            }),
+        )?;
+        let Some(holder) = found["items"][0]["id"].as_str() else {
+            return Ok(());
+        };
+        if undo.new_login {
+            let mut db = commands::load_db()?;
+            let entry = super::entry(&db, holder)?.clone();
+            return commands::tui_delete(&mut db, &entry);
+        }
+        let mut editable = self.load(holder)?;
+        undo.apply(&mut editable)?;
+        self.save(Some(holder), &editable)
     }
 
     fn aaguid(&mut self) -> anyhow::Result<[u8; 16]> {
@@ -539,6 +687,25 @@ pub fn register_new_for_cli(
         None,
         None,
     )
+}
+
+/// Take back the passkey `credential` (its base64url id) that
+/// `register_for_cli` or, with `new_login`, `register_new_for_cli` made for
+/// `rp`: the other device never got it.
+#[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+pub fn discard_for_cli(
+    rp: &str,
+    credential: &str,
+    new_login: bool,
+) -> anyhow::Result<()> {
+    LiveVault::default().discard(Undo {
+        origin: format!("https://{rp}"),
+        rp: rp.to_owned(),
+        id: uuid::Uuid::from_slice(&decode(credential)?)?,
+        new_login,
+        replaced: None,
+        replaced_prf: Vec::new(),
+    })
 }
 
 pub fn register(
@@ -636,6 +803,8 @@ fn register_with(
         return Err(PasskeyError::NotALogin.into());
     };
     rbw::audit::note_item(None, item.unwrap_or(""), Some(&editable.name));
+    let mut replaced = None;
+    let mut replaced_prf = Vec::new();
     if let Some(expected) = replace_credential {
         ensure!(item.is_some(), PasskeyError::ReplacementUnavailable);
         let index = fido2_credentials
@@ -649,7 +818,7 @@ fn register_with(
                         .is_some_and(|id| B64.encode(id) == expected)
             })
             .context(PasskeyError::ReplacementUnavailable)?;
-        fido2_credentials.remove(index);
+        replaced = Some(fido2_credentials.remove(index));
     } else {
         ensure!(
             !fido2_credentials
@@ -713,15 +882,15 @@ fn register_with(
         Some(extension) if extension.is_object() => {
             let secret = prf_secret();
             let mut edit = crate::item_settings::DataEdit::new(&mut editable);
-            let mut secrets = edit.current().passkey_prf;
-            secrets.retain(|s| {
-                s.credential_id != id.to_string()
-                    && replace_credential.is_none_or(|replaced| {
+            let (mut secrets, old): (Vec<_>, Vec<_>) =
+                edit.current().passkey_prf.into_iter().partition(|s| {
+                    replace_credential.is_none_or(|replaced| {
                         id_bytes(&s.credential_id).map_or(true, |bytes| {
                             B64.encode(bytes) != replaced
                         })
                     })
-            });
+                });
+            replaced_prf = old;
             secrets.push(rbw::item_fields::PrfSecrets {
                 credential_id: id.to_string(),
                 prf_secret: Some(B64.encode(*secret)),
@@ -746,12 +915,6 @@ fn register_with(
         }
         _ => None,
     };
-    // Persist and synchronize before returning a successful registration.
-    vault.save(item, &editable)?;
-    ensure!(
-        vault.persisted(origin, &rp, &options["challenge"], &id)?,
-        PasskeyError::NotPersisted
-    );
     let client = serde_json::to_vec(
         &json!({"type": "webauthn.create", "challenge": B64.encode(decode(options["challenge"].as_str().context("missing challenge")?)?), "origin": url::Url::parse(origin)?.origin().ascii_serialization(), "crossOrigin": false}),
     )?;
@@ -759,9 +922,35 @@ fn register_with(
     if let Some(prf) = prf {
         extensions["prf"] = prf;
     }
-    Ok(
-        json!({"id": B64.encode(id.as_bytes()), "rawId": B64.encode(id.as_bytes()), "type": "public-key", "authenticatorAttachment": "platform", "clientExtensionResults": extensions, "response": {"clientDataJSON": B64.encode(client), "attestationObject": B64.encode(serde_cbor::to_vec(&attestation)?), "authenticatorData": B64.encode(auth), "publicKey": B64.encode(key.verifying_key().to_public_key_der()?.as_bytes()), "publicKeyAlgorithm": -7, "transports": ["internal"]}}),
-    )
+    let response = json!({"id": B64.encode(id.as_bytes()), "rawId": B64.encode(id.as_bytes()), "type": "public-key", "authenticatorAttachment": "platform", "clientExtensionResults": extensions, "response": {"clientDataJSON": B64.encode(client), "attestationObject": B64.encode(serde_cbor::to_vec(&attestation)?), "authenticatorData": B64.encode(auth), "publicKey": B64.encode(key.verifying_key().to_public_key_der()?.as_bytes()), "publicKeyAlgorithm": -7, "transports": ["internal"]}});
+    // Persist and synchronize before returning a successful registration.
+    // Not for a request the user ended meanwhile (`rbw passkey remote`).
+    #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+    crate::hybrid_passkey::begin_save()?;
+    let stored = vault.save(item, &editable).and_then(|()| {
+        ensure!(
+            vault.persisted(origin, &rp, &options["challenge"], &id)?,
+            PasskeyError::NotPersisted
+        );
+        Ok(())
+    });
+    if let Err(error) = stored {
+        // It may be in the vault all the same (only the synchronization
+        // failed, say), and the site will never use it.
+        let undone = vault.discard(Undo {
+            origin: origin.to_owned(),
+            rp,
+            id,
+            new_login: item.is_none(),
+            replaced,
+            replaced_prf,
+        });
+        if let Err(undo) = undone {
+            log::warn!("could not take back the failed passkey: {undo:#}");
+        }
+        return Err(error);
+    }
+    Ok(response)
 }
 
 /// 32 random bytes, the size Keyguard uses for a PRF secret.
@@ -866,6 +1055,7 @@ mod tests {
         // Items with `dev.pschmitt.rbw.passkey.skipPassword` on.
         skip_password: Vec<String>,
         saved: Vec<(Option<String>, serde_json::Value)>,
+        discarded: Vec<Undo>,
     }
 
     impl Vault for Fake {
@@ -913,6 +1103,10 @@ mod tests {
         ) -> anyhow::Result<bool> {
             Ok(self.persisted)
         }
+        fn discard(&mut self, undo: Undo) -> anyhow::Result<()> {
+            self.discarded.push(undo);
+            Ok(())
+        }
         fn aaguid(&mut self) -> anyhow::Result<[u8; 16]> {
             Ok(rbw::config::BITWARDEN_AAGUID)
         }
@@ -926,6 +1120,135 @@ mod tests {
         ) -> anyhow::Result<bool> {
             Ok(self.skip_password.iter().any(|skip| skip == item))
         }
+    }
+
+    #[test]
+    fn a_registration_that_fails_after_saving_is_taken_back() {
+        // Saved, but not there after the synchronization.
+        let mut vault = Fake {
+            assume_verified: true,
+            ..Fake::default()
+        };
+        register_with(&mut vault, None, ORIGIN, &stricknani(), None)
+            .unwrap_err();
+        assert_eq!(vault.saved.len(), 1);
+        assert_eq!(vault.discarded.len(), 1);
+        assert!(vault.discarded[0].new_login);
+        assert_eq!(vault.discarded[0].rp, "wolle.anika.blue");
+
+        // A successful one stays, and one refused before saving has nothing
+        // to take back.
+        let mut vault = Fake {
+            assume_verified: true,
+            persisted: true,
+            ..Fake::default()
+        };
+        register_with(&mut vault, None, ORIGIN, &stricknani(), None).unwrap();
+        assert!(vault.discarded.is_empty());
+        let mut vault = Fake::default();
+        register_with(&mut vault, None, ORIGIN, &stricknani(), None)
+            .unwrap_err();
+        assert!(vault.discarded.is_empty());
+    }
+
+    #[test]
+    fn undo_removes_only_the_new_passkey_and_restores_the_replaced_one() {
+        let credential = |id: uuid::Uuid| commands::EditableFido2Credential {
+            credential_id: Some(id.to_string()),
+            ..Default::default()
+        };
+        let [new, old, other] = std::array::from_fn(|_| uuid::Uuid::new_v4());
+        let mut editable = login(None);
+        editable.notes = Some("edited meanwhile".into());
+        if let commands::EditableData::Login {
+            fido2_credentials, ..
+        } = &mut editable.data
+        {
+            fido2_credentials.extend([credential(other), credential(new)]);
+        }
+        Undo {
+            origin: ORIGIN.into(),
+            rp: "wolle.anika.blue".into(),
+            id: new,
+            new_login: false,
+            replaced: Some(credential(old)),
+            replaced_prf: Vec::new(),
+        }
+        .apply(&mut editable)
+        .unwrap();
+        let commands::EditableData::Login {
+            fido2_credentials, ..
+        } = &editable.data
+        else {
+            panic!("not a login")
+        };
+        let ids: Vec<_> = fido2_credentials
+            .iter()
+            .filter_map(|c| c.credential_id.clone())
+            .collect();
+        assert_eq!(ids, [other.to_string(), old.to_string()]);
+        assert_eq!(editable.notes.as_deref(), Some("edited meanwhile"));
+    }
+
+    #[test]
+    fn values_that_did_not_decrypt_are_noticed() {
+        let some = || Some("x".to_owned());
+        let entry = rbw::db::EntryData::Login {
+            username: some(),
+            password: some(),
+            totp: None,
+            uris: vec![],
+            fido2_credentials: vec![rbw::db::Fido2Credential {
+                credential_id: some(),
+                key_type: None,
+                key_algorithm: None,
+                key_curve: None,
+                key_value: some(),
+                rp_id: None,
+                user_handle: None,
+                user_name: None,
+                counter: None,
+                rp_name: None,
+                user_display_name: None,
+                discoverable: None,
+                creation_date: None,
+            }],
+            extras: rbw::db::LoginExtras::default(),
+        };
+        let decrypted =
+            |username, password, key_value| commands::DecryptedData::Login {
+                username,
+                password,
+                totp: None,
+                uris: Some(vec![]),
+                fido2_credentials: vec![commands::DecryptedFido2Credential {
+                    credential_id: some(),
+                    key_type: None,
+                    key_algorithm: None,
+                    key_curve: None,
+                    key_value,
+                    rp_id: None,
+                    user_handle: None,
+                    user_name: None,
+                    counter: None,
+                    rp_name: None,
+                    user_display_name: None,
+                    discoverable: None,
+                    creation_date: None,
+                }],
+            };
+        assert_eq!(
+            undecrypted(&entry, &decrypted(some(), some(), some())),
+            None
+        );
+        assert_eq!(
+            undecrypted(&entry, &decrypted(some(), None, some())),
+            Some("password")
+        );
+        assert_eq!(
+            undecrypted(&entry, &decrypted(some(), some(), None)),
+            Some("passkeys")
+        );
     }
 
     fn login(passkey_for: Option<&str>) -> commands::EditableCipher {

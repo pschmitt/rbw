@@ -71,6 +71,16 @@ struct Vault {
     args: FindArgs,
     handled: bool,
     failed: bool,
+    made: Option<Made>,
+}
+
+/// A passkey this run stored in the vault. The other device has it only once
+/// the response is sent; until then it is taken back when anything fails.
+struct Made {
+    rp: String,
+    credential: String,
+    // Into a login of its own.
+    new_login: bool,
 }
 
 impl AuthenticatorBackendHashedClientData for Vault {
@@ -82,6 +92,7 @@ impl AuthenticatorBackendHashedClientData for Vault {
     ) -> Result<RegisterPublicKeyCredential, WebauthnCError> {
         self.handled = true;
         let result = self.register(hash, &options);
+        set_deadline(ANSWER_TIMEOUT);
         self.failed = result.is_err();
         if result.is_ok() {
             CREATED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -97,8 +108,45 @@ impl AuthenticatorBackendHashedClientData for Vault {
     ) -> Result<PublicKeyCredential, WebauthnCError> {
         self.handled = true;
         let result = self.assert(hash, &options);
+        set_deadline(ANSWER_TIMEOUT);
         self.failed = result.is_err();
         result
+    }
+}
+
+// The answer went out to the other device.
+static ANSWERED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// How long the other device has for its part: connecting and sending the
+/// request, then (counted anew, the user may have taken their time) taking
+/// the answer.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+
+static DEADLINE: std::sync::Mutex<Option<tokio::time::Instant>> =
+    std::sync::Mutex::new(None);
+
+fn set_deadline(timeout: Duration) {
+    *DEADLINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(tokio::time::Instant::now() + timeout);
+}
+
+/// Ends when the deadline has passed, wherever it was moved meanwhile.
+async fn deadline_passed() {
+    loop {
+        let deadline = *DEADLINE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match deadline {
+            Some(at) if at > tokio::time::Instant::now() => {
+                tokio::time::sleep_until(at).await;
+            }
+            Some(_) => return,
+            None => std::future::pending().await,
+        }
     }
 }
 
@@ -117,7 +165,7 @@ fn registration(
 
 impl Vault {
     fn register(
-        &self,
+        &mut self,
         hash: Vec<u8>,
         options: &PublicKeyCredentialCreationOptions,
     ) -> Result<RegisterPublicKeyCredential, WebauthnCError> {
@@ -127,6 +175,7 @@ impl Vault {
         let hash: [u8; 32] = hash
             .try_into()
             .map_err(|_| WebauthnCError::InvalidMessageLength)?;
+        let rp = options.rp.id.clone();
         let options = serde_json::to_value(options)
             .map_err(|_| WebauthnCError::InvalidRegistration)?;
         step(Step::Approve, Some("Preparing the new passkey\u{2026}"));
@@ -149,6 +198,15 @@ impl Vault {
             }
             WebauthnCError::InvalidRegistration
         })?;
+        self.made = response["id"].as_str().map(|id| Made {
+            rp,
+            credential: id.to_owned(),
+            new_login: self.args.needles.is_empty(),
+        });
+        // Closed while the passkey was being stored.
+        if commit().cancelled {
+            return Err(WebauthnCError::InvalidRegistration);
+        }
         signing("Sending it to the other device\u{2026}");
         registration(response)
     }
@@ -232,29 +290,61 @@ fn shorten(value: &str, max: usize) -> String {
     cut
 }
 
+/// `shorten` for the site of a request, which cuts the left instead: the end
+/// says whose site it is, and `login.example.org.` in front of it is the other
+/// side's choice. A registrable domain too long for that loses its middle.
+fn shorten_site(rp: &str, max: usize) -> String {
+    let rp = display_text(rp);
+    let length = rp.chars().count();
+    if length <= max {
+        return rp;
+    }
+    let tail = |text: &str, keep: usize| -> String {
+        text.chars()
+            .skip(text.chars().count().saturating_sub(keep))
+            .collect()
+    };
+    let keep = max.saturating_sub(1);
+    let registrable = psl::domain_str(&rp).unwrap_or(&rp);
+    if registrable.chars().count() <= keep {
+        return format!("\u{2026}{}", tail(&rp, keep));
+    }
+    let head: String = registrable.chars().take(keep / 2).collect();
+    format!("{head}\u{2026}{}", tail(registrable, keep - keep / 2))
+}
+
+// What the dialogs show of a title at most, and of the site in it.
+const TITLE_MAX: usize = 100;
+const TITLE_SITE_MAX: usize = 40;
+
 /// The dialog has one line of 100 characters: what is to be approved (using
 /// a passkey, or with `create` making one), the site, then the vault entry and
-/// the account the passkey belongs to.
+/// the account the passkey belongs to. The names give way to the site.
 fn approval_title_as(
     create: bool,
     rp: &str,
     name: &str,
     user: Option<&str>,
 ) -> String {
-    let user = user
-        .filter(|user| !user.is_empty())
-        .map(|user| format!(" ({})", shorten(user, 22)))
-        .unwrap_or_default();
-    format!(
-        "{} for {} \u{b7} {}{user}",
+    let title = format!(
+        "{} for {} \u{b7} ",
         if create {
             "Create passkey"
         } else {
             "Approve passkey"
         },
-        shorten(rp, 28),
-        shorten(name, 22),
-    )
+        shorten_site(rp, TITLE_SITE_MAX),
+    );
+    let room = TITLE_MAX.saturating_sub(title.chars().count());
+    let Some(user) = user.filter(|user| !user.is_empty()) else {
+        return format!("{title}{}", shorten(name, room));
+    };
+    // " (" and ")"; a short account name leaves its space to the entry.
+    let room = room.saturating_sub(3);
+    let user_length = display_text(user).chars().count().min(room / 2);
+    let name = shorten(name, room - user_length);
+    let user = shorten(user, room - name.chars().count());
+    format!("{title}{name} ({user})")
 }
 
 static UI: std::sync::OnceLock<rbw::config::UnlockUi> =
@@ -309,14 +399,11 @@ fn choose_here(
         .collect();
     let heading = format!(
         "Several vault entries hold a passkey for {}. Which one should sign in?",
-        shorten(rp, 60)
+        shorten_site(rp, 60)
     );
     rbw::unlock_ui::choose(mode, &heading, &choices, config.pinentry.timeout)
 }
 
-/// Set when this run found the vault locked and unlocked it: the master
-/// password or fingerprint was just checked, so the approval does not ask
-/// again.
 // The one desktop notification of this sign-in, updated in place as it goes.
 static NOTICE: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
@@ -554,8 +641,11 @@ fn subject(rp: &str, name: &str, user: Option<&str>) {
         .filter(|user| !user.is_empty())
         .map(|user| format!(" ({})", shorten(user, 32)))
         .unwrap_or_default();
-    let subject =
-        format!("{} \u{b7} {}{user}", shorten(rp, 48), shorten(name, 32));
+    let subject = format!(
+        "{} \u{b7} {}{user}",
+        shorten_site(rp, 48),
+        shorten(name, 32)
+    );
     track(|track| track.subtitle = subject);
 }
 
@@ -688,6 +778,46 @@ type UiJob = Box<dyn FnOnce() + Send>;
 static UI_JOBS: std::sync::Mutex<Option<std::sync::mpsc::Sender<UiJob>>> =
     std::sync::Mutex::new(None);
 
+/// Whether the user ended the request, and whether its result is being
+/// written to the vault: decided under one lock, so a request that was ended
+/// first is never written, and one being written is waited for (and undone).
+struct Commit {
+    cancelled: bool,
+    saving: bool,
+}
+
+impl Commit {
+    /// Before the write: fails when the user ended the request.
+    fn begin(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.cancelled, "sign-in cancelled");
+        self.saving = true;
+        Ok(())
+    }
+
+    /// The user ended the request. Whether a write has begun.
+    const fn cancel(&mut self) -> bool {
+        self.cancelled = true;
+        self.saving
+    }
+}
+
+static COMMIT: std::sync::Mutex<Commit> = std::sync::Mutex::new(Commit {
+    cancelled: false,
+    saving: false,
+});
+
+fn commit() -> std::sync::MutexGuard<'static, Commit> {
+    COMMIT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A new passkey is about to be written to the vault: fails when the user has
+/// ended the request it is for.
+pub fn begin_save() -> anyhow::Result<()> {
+    commit().begin()
+}
+
 fn owns_window() -> bool {
     WINDOW.with(|window| window.borrow().is_some())
 }
@@ -697,6 +827,8 @@ fn owns_window() -> bool {
 fn on_ui<T: Send + 'static>(
     job: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
+    // Without its window the step must not open a prompt of its own.
+    anyhow::ensure!(!commit().cancelled, "sign-in cancelled");
     let jobs = UI_JOBS.lock().ok().and_then(|jobs| jobs.clone());
     let Some(jobs) = jobs.filter(|_| !owns_window()) else {
         return job();
@@ -705,10 +837,9 @@ fn on_ui<T: Send + 'static>(
     let job: UiJob = Box::new(move || {
         let _ = reply.send(job());
     });
-    if let Err(std::sync::mpsc::SendError(job)) = jobs.send(job) {
-        job();
-    }
-    // The window's thread drops the job when the sign-in was cancelled.
+    // The window's thread drops the job, or does not take it any more, when
+    // the sign-in was cancelled.
+    let _ = jobs.send(job);
     answer
         .recv()
         .unwrap_or_else(|_| Err(anyhow::anyhow!("sign-in cancelled")))
@@ -717,12 +848,17 @@ fn on_ui<T: Send + 'static>(
 /// Run a blocking step (the agent, the vault, the password check) on another
 /// thread, so the window keeps drawing and answering meanwhile and runs the
 /// prompts the step asks for. Without a window, runs it here.
+///
+/// Closing the window ends the step: its next prompt or write fails. One that
+/// is already writing to the vault is waited for and its result returned, for
+/// the caller to undo.
 fn off_ui<T: Send + 'static>(
     step: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     if !owns_window() {
         return step();
     }
+    commit().saving = false;
     let (jobs, queue) = std::sync::mpsc::channel::<UiJob>();
     if let Ok(mut slot) = UI_JOBS.lock() {
         *slot = Some(jobs);
@@ -745,10 +881,18 @@ fn off_ui<T: Send + 'static>(
                 .is_none_or(|window| window.tick().is_ok())
         });
         if !open {
-            // The step goes on alone until the process ends; nothing it
-            // does reaches the other device any more.
             USER_CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
-            break Err(anyhow::anyhow!("sign-in cancelled"));
+            let saving = commit().cancel();
+            if let Ok(mut slot) = UI_JOBS.lock() {
+                *slot = None;
+            }
+            drop(queue);
+            if saving {
+                break worker.join().unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!("sign-in step failed"))
+                });
+            }
+            return Err(anyhow::anyhow!("sign-in cancelled"));
         }
         std::thread::sleep(Duration::from_millis(16));
     };
@@ -854,6 +998,10 @@ fn flush_notices() {
     }
 }
 
+/// Set when this run found the vault locked and the user unlocked it with the
+/// master password or a finger: just proven, so the approval does not ask
+/// again. An unlock nobody was asked for (`unlock.files`, a credential source,
+/// the keyring, the agent's environment) does not count.
 static JUST_UNLOCKED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -1197,6 +1345,10 @@ impl UiCallback for Progress {
 
     fn dismiss_qr_code(&self) {}
 
+    fn cable_response_sent(&self) {
+        ANSWERED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
     fn cable_status_update(&self, state: CableState) {
         let text = match state {
             CableState::ConnectingToTunnelServer => {
@@ -1340,25 +1492,29 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
     // short while for the answer, and a locked vault fails the request.
     let was_locked = crate::commands::unlocked().is_err();
     step(Step::Unlock, None);
-    if was_locked && owns_window() {
-        // Ask here, in the window; the agent's unlock (key derivation,
-        // maybe a sync) runs elsewhere while the window shows it.
+    if was_locked {
+        // Ask here, in the window if there is one, and so know that the user
+        // was asked; the agent's unlock (key derivation, maybe a sync) runs
+        // elsewhere while the window shows it.
         let (password, totp) = crate::commands::unlock_credentials()?;
         step(
             Step::Unlock,
             Some("Deriving the key and synchronizing the vault\u{2026}"),
         );
-        if password.is_some() {
+        if password.is_some() && owns_window() {
             off_ui(move || crate::commands::unlock(password, totp))?;
         } else {
-            crate::commands::unlock(None, totp)?;
+            crate::commands::unlock(password, totp)?;
         }
     } else {
         crate::commands::unlock(None, None)?;
     }
     step_detail(Step::Unlock, (!was_locked).then_some("Already unlocked"));
-    // Having just unlocked is the proof the approval would ask for again.
-    JUST_UNLOCKED.store(was_locked, std::sync::atomic::Ordering::SeqCst);
+    // The password or finger is the proof the approval would ask for again.
+    JUST_UNLOCKED.store(
+        was_locked && crate::commands::take_user_proof(),
+        std::sync::atomic::Ordering::SeqCst,
+    );
     // The upstream transport traces protocol frames and QR-derived state.
     // Do not let RUST_LOG expose an active hybrid session.
     log::set_max_level(log::LevelFilter::Off);
@@ -1433,8 +1589,14 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
         track.details[Step::Scan.index()] = Some(capitalized(&about));
         track.current = Some(Step::Connect);
     });
+    let mut vault = Vault {
+        args: find_args,
+        handled: false,
+        failed: false,
+        made: None,
+    };
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         let mut advertiser = Bluez {
             session: bluer::Session::new().await?,
             handle: None,
@@ -1444,37 +1606,71 @@ fn run_request(find_args: FindArgs, source: Source) -> anyhow::Result<()> {
             aaguid: Some(uuid::Uuid::nil()),
             ..Default::default()
         };
-        let mut vault = Vault {
-            args: find_args,
-            handled: false,
-            failed: false,
-        };
-        let result = tokio::select! {
-            result = tokio::time::timeout(
-                Duration::from_secs(120),
-                share_cable_authenticator(
-                    &mut vault,
-                    info,
-                    url.trim(),
-                    &mut advertiser,
-                    &Progress,
-                    ShareCableAuthenticatorOptions::default(),
-                ),
-            ) => result.context("hybrid request timed out")?,
-            () = keep_window_alive() => {
-                anyhow::bail!("sign-in cancelled")
+        set_deadline(CONNECT_TIMEOUT);
+        tokio::select! {
+            // The answer first: it may be out when the time is up as well.
+            biased;
+            result = share_cable_authenticator(
+                &mut vault,
+                info,
+                url.trim(),
+                &mut advertiser,
+                &Progress,
+                ShareCableAuthenticatorOptions::default(),
+            ) => result.context("hybrid request failed"),
+            () = deadline_passed() => {
+                Err(anyhow::anyhow!("hybrid request timed out"))
             }
-        };
-        result.context("hybrid request failed")?;
-        anyhow::ensure!(
-            vault.handled,
-            "the other device did not send a sign-in request"
+            () = keep_window_alive() => {
+                Err(anyhow::anyhow!("sign-in cancelled"))
+            }
+        }
+    });
+    let answered = ANSWERED.load(std::sync::atomic::Ordering::SeqCst);
+    if vault.failed || !answered {
+        if let Some(made) = vault.made.take() {
+            take_back(&made)?;
+        }
+    }
+    // Once the other device has its answer, how the connection ends does not
+    // matter.
+    if !answered {
+        result?;
+    }
+    anyhow::ensure!(
+        vault.handled,
+        "the other device did not send a sign-in request"
+    );
+    anyhow::ensure!(
+        !vault.failed,
+        "the sign-in request could not be answered"
+    );
+    Ok(())
+}
+
+/// Remove a passkey the other device never got from the vault.
+fn take_back(made: &Made) -> anyhow::Result<()> {
+    signing("Removing the unused passkey from the vault\u{2026}");
+    crate::browser::passkeys::discard_for_cli(
+        &made.rp,
+        &made.credential,
+        made.new_login,
+    )
+    .inspect(|()| {
+        eprintln!(
+            "The other device did not get the new passkey, so it was \
+             removed from the vault again."
         );
-        anyhow::ensure!(
-            !vault.failed,
-            "the sign-in request could not be answered"
-        );
-        Ok(())
+    })
+    .with_context(|| {
+        // To be told in any case, even with the window closed.
+        USER_CANCELLED.store(false, std::sync::atomic::Ordering::SeqCst);
+        SHOWN.store(false, std::sync::atomic::Ordering::SeqCst);
+        format!(
+            "the other device did not get the new passkey for {}, and it \
+             could not be removed from the vault: delete it yourself",
+            shorten_site(&made.rp, 60)
+        )
     })
 }
 
@@ -1601,6 +1797,76 @@ mod tests {
         let bare =
             super::approval_title_as(false, "example.org", "Entry", None);
         assert_eq!(bare, "Approve passkey for example.org \u{b7} Entry");
+    }
+
+    #[test]
+    fn titles_never_hide_the_end_of_the_domain() {
+        let long = "x".repeat(300);
+        let padded =
+            format!("accounts.google.com.{}.evil.example", "a".repeat(60));
+        for create in [false, true] {
+            let title =
+                super::approval_title_as(create, &padded, &long, Some(&long));
+            assert!(title.chars().count() <= 100, "{title}");
+            assert!(title.contains(".evil.example \u{b7} x"), "{title}");
+            assert!(!title.contains("google"), "{title}");
+            assert!(title.ends_with("\u{2026})"), "{title}");
+        }
+        // Subdomains go first, then the middle of the registrable domain.
+        assert_eq!(
+            super::shorten_site("login.accounts.example.co.uk", 16),
+            "\u{2026}s.example.co.uk"
+        );
+        let registrable = format!("paypal-com-{}.com", "b".repeat(50));
+        let site = super::shorten_site(&format!("www.{registrable}"), 40);
+        assert_eq!(site.chars().count(), 40);
+        assert!(site.starts_with("paypal-com-"), "{site}");
+        assert!(site.ends_with("bbb.com"), "{site}");
+        assert!(site.contains('\u{2026}'), "{site}");
+        assert_eq!(super::shorten_site("example.org", 11), "example.org");
+    }
+
+    #[test]
+    fn a_short_account_name_leaves_its_space_to_the_entry() {
+        let title = super::approval_title_as(
+            false,
+            "example.org",
+            &"n".repeat(300),
+            Some("al"),
+        );
+        assert_eq!(title.chars().count(), 100, "{title}");
+        assert!(title.ends_with("n\u{2026} (al)"), "{title}");
+    }
+
+    #[test]
+    fn an_ended_request_is_not_written_and_a_begun_write_is_waited_for() {
+        let mut commit = super::Commit {
+            cancelled: false,
+            saving: false,
+        };
+        assert!(!commit.cancel(), "nothing to wait for");
+        assert!(commit.begin().is_err());
+        assert!(!commit.saving);
+
+        let mut commit = super::Commit {
+            cancelled: false,
+            saving: false,
+        };
+        commit.begin().unwrap();
+        assert!(commit.cancel(), "the write has begun");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_deadline_moves_while_it_is_waited_for() {
+        use std::time::Duration;
+        let start = tokio::time::Instant::now();
+        super::set_deadline(Duration::from_secs(120));
+        let waiting = tokio::spawn(super::deadline_passed());
+        tokio::time::sleep(Duration::from_secs(119)).await;
+        // The approval ended after 119 s: the answer gets its own time.
+        super::set_deadline(Duration::from_secs(30));
+        waiting.await.unwrap();
+        assert_eq!(start.elapsed().as_secs(), 149);
     }
 
     use super::{display_text, valid_relying_party};

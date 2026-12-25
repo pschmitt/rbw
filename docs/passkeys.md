@@ -32,8 +32,11 @@ devices must be nearby; the rbw device needs a powered Bluetooth LE adapter
 available through BlueZ, permission to advertise, and internet access. Before
 signing, rbw asks for the master password in the same dialog as `rbw unlock`
 (`unlockUi`: GTK, terminal or pinentry), showing the relying party and the
-account. When the vault was locked and rbw unlocked it for this run, that
-prompt is skipped: the password was just entered. `passkeyRemoteSkipPassword`
+account. When the vault was locked and you unlocked it for this run with the
+master password or a fingerprint, that prompt is skipped. An unlock nobody was
+asked for (`unlock.files`, a credential source, the keyring) does not count.
+If a new passkey was stored but the other device did not get it (you cancelled,
+or the connection broke), rbw removes it again. `passkeyRemoteSkipPassword`
 (`rbw config set passkeyRemoteSkipPassword true`; Home Manager:
 `programs.rbw.settings.passkeyRemoteSkipPassword`) skips it always; it is off
 by default. The `rbw-gtk` package installs a launcher entry, "Passkey via QR

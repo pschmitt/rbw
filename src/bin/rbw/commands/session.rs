@@ -207,9 +207,14 @@ pub(super) fn unlock_impl(
         |password| Ok((Some(password), totp)),
     )?;
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    let password = match password {
-        Some(password) => Some(password),
-        None => resolve_password_dialog()?,
+    let password = if password.is_some() {
+        password
+    } else {
+        let password = resolve_password_dialog()?;
+        if password.is_some() && visited.is_empty() {
+            note_user_proof();
+        }
+        password
     };
     #[cfg(any(target_os = "linux", target_os = "android"))]
     let ui = if password.is_none() {
@@ -395,6 +400,24 @@ pub fn set_unlock_ui(mode: Option<rbw::config::UnlockUi>, no_echo: bool) {
     UNLOCK_UI_OVERRIDE.with(|value| value.set(mode));
 }
 
+// Set when the user proved themselves to unlock the account asked for: typed
+// its master password or scanned a finger. Not for a password that came from
+// a file, a credential source, the keyring or the agent, and not for the
+// account of a credential source.
+static USER_PROOF: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn note_user_proof() {
+    USER_PROOF.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether the user typed the master password or scanned a finger to unlock
+/// the account since the last call.
+#[cfg(all(target_os = "linux", feature = "hybrid-passkey"))]
+pub fn take_user_proof() -> bool {
+    USER_PROOF.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 pub(super) fn resolve_unlock_credentials(
     visited: &mut Vec<String>,
 ) -> anyhow::Result<(Option<String>, Option<String>)> {
@@ -466,6 +489,9 @@ pub(super) fn resolve_unlock_credentials(
                 #[cfg(not(target_os = "linux"))]
                 unreachable!()
             };
+            if visited.is_empty() {
+                note_user_proof();
+            }
             return Ok((Some(password), None));
         }
         return Ok((Some(rbw::desktop::unlock(desktop)?), None));
@@ -519,10 +545,71 @@ fn unlock_dialog_options(
 pub fn unlock_credentials() -> anyhow::Result<(Option<String>, Option<String>)>
 {
     let (password, totp) = resolve_unlock_credentials(&mut Vec::new())?;
-    Ok(match password {
-        Some(password) => (Some(password), totp),
-        None => (resolve_password_dialog()?, totp),
-    })
+    if password.is_some() {
+        return Ok((password, totp));
+    }
+    let password = match resolve_password_dialog()? {
+        Some(password) => Some(password),
+        None => resolve_password_pinentry()?,
+    };
+    if password.is_some() {
+        note_user_proof();
+    }
+    Ok((password, totp))
+}
+
+/// The master password from pinentry, asked for here instead of by the agent:
+/// the agent does not say whether it asked anyone. `None` when the agent has
+/// to do it: another interface is set, there is nothing to check the password
+/// against yet, or it comes from the environment.
+#[cfg(all(target_os = "linux", feature = "hybrid-passkey"))]
+fn resolve_password_pinentry() -> anyhow::Result<Option<String>> {
+    let account = active_account()?;
+    let Ok(db) = load_db() else {
+        return Ok(None);
+    };
+    let config = rbw::config::Config::load()?;
+    if db.needs_login()
+        || db.protected_private_key.is_none()
+        || std::env::var_os("BW_ACCOUNT_PASSWORD")
+            .is_some_and(|password| !password.is_empty())
+        || unlock_dialog_options(&config)?.mode
+            != rbw::config::UnlockUi::Pinentry
+    {
+        return Ok(None);
+    }
+    let description = format!("Unlock account '{}'", account.name);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let mut error = None;
+    for attempt in 1_u8..=3 {
+        let password = runtime
+            .block_on(rbw::pinentry::getpin(
+                &config.pinentry.command,
+                "Master Password",
+                &description,
+                error.as_deref(),
+                &crate::actions::get_environment(),
+                true,
+                None,
+                config.pinentry.timeout,
+            ))
+            .context("failed to read password from pinentry")?;
+        match verify_cached_password(&account, &db, &password) {
+            Ok(()) => {
+                return std::str::from_utf8(password.password())
+                    .map(|password| Some(password.to_owned()))
+                    .context("password is not UTF-8");
+            }
+            Err(failure) if attempt == 3 => return Err(failure),
+            Err(failure) => {
+                error =
+                    Some(format!("{failure} (attempt {}/3)", attempt + 1));
+            }
+        }
+    }
+    unreachable!("the last attempt returns")
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
