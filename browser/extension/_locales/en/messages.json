@@ -3565,5 +3565,89 @@
   },
   "referenceReadWhereUsed": {
     "message": "read where it is used"
+  },
+  "bankAccount": {
+    "message": "Bank account"
+  },
+  "bankAccounts": {
+    "message": "Bank accounts"
+  },
+  "favoriteBankAccounts": {
+    "message": "Favorite bank accounts"
+  },
+  "driversLicense": {
+    "message": "Driver's license"
+  },
+  "driversLicenses": {
+    "message": "Driver's licenses"
+  },
+  "favoriteDriversLicenses": {
+    "message": "Favorite driver's licenses"
+  },
+  "passport": {
+    "message": "Passport"
+  },
+  "passports": {
+    "message": "Passports"
+  },
+  "favoritePassports": {
+    "message": "Favorite passports"
+  },
+  "fieldLabelBankName": {
+    "message": "Bank"
+  },
+  "fieldLabelNameOnAccount": {
+    "message": "Name on account"
+  },
+  "fieldLabelAccountType": {
+    "message": "Account type"
+  },
+  "fieldLabelAccountNumber": {
+    "message": "Account number"
+  },
+  "fieldLabelRoutingNumber": {
+    "message": "Routing number"
+  },
+  "fieldLabelBranchNumber": {
+    "message": "Branch number"
+  },
+  "fieldLabelBankContactPhone": {
+    "message": "Bank phone"
+  },
+  "fieldLabelDateOfBirth": {
+    "message": "Date of birth"
+  },
+  "fieldLabelSex": {
+    "message": "Sex"
+  },
+  "fieldLabelBirthPlace": {
+    "message": "Place of birth"
+  },
+  "fieldLabelNationality": {
+    "message": "Nationality"
+  },
+  "fieldLabelPassportType": {
+    "message": "Passport type"
+  },
+  "fieldLabelNationalId": {
+    "message": "National ID number"
+  },
+  "fieldLabelIssuingCountry": {
+    "message": "Issuing country"
+  },
+  "fieldLabelIssuingState": {
+    "message": "Issuing state"
+  },
+  "fieldLabelIssuingAuthority": {
+    "message": "Issuing authority"
+  },
+  "fieldLabelIssueDate": {
+    "message": "Issue date"
+  },
+  "fieldLabelExpirationDate": {
+    "message": "Expiration date"
+  },
+  "fieldLabelLicenseClass": {
+    "message": "License class"
   }
 }

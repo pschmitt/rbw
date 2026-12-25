@@ -168,7 +168,10 @@ pub const fn item_type(
         DecryptedData::Identity { .. } => ItemType::Identity,
         DecryptedData::SecureNote => ItemType::SecureNote,
         DecryptedData::SshKey { .. } => ItemType::SshKey,
-        DecryptedData::Unknown { .. } => ItemType::Other,
+        DecryptedData::BankAccount(_)
+        | DecryptedData::DriversLicense(_)
+        | DecryptedData::Passport(_)
+        | DecryptedData::Unknown { .. } => ItemType::Other,
     }
 }
 
@@ -686,7 +689,10 @@ impl<'a> DataEdit<'a> {
             EditableData::Identity { .. } => ItemType::Identity,
             EditableData::SecureNote => ItemType::SecureNote,
             EditableData::SshKey { .. } => ItemType::SshKey,
-            EditableData::Unknown { .. } => ItemType::Other,
+            EditableData::BankAccount(_)
+            | EditableData::DriversLicense(_)
+            | EditableData::Passport(_)
+            | EditableData::Unknown { .. } => ItemType::Other,
         };
         let fields = editable
             .fields

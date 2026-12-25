@@ -198,9 +198,13 @@ pub(super) fn incomplete_entry(
     };
     let name = Some(decrypted.name.as_str());
     if let rbw::db::EntryData::Unknown { cipher_type } = &entry.data {
-        // 1 to 5 are the types rbw knows: one of them that is still
-        // `Unknown`, like 0, is an item that couldn't be opened.
-        return if *cipher_type > 5 {
+        // 1 to 5 are types rbw knows: one of them that is still `Unknown`,
+        // like 0, is an item that couldn't be opened. So is a document that
+        // came sealed; one that didn't was synced by an older rbw, or the
+        // server left its data out.
+        let document =
+            rbw::document::Kind::from_number(*cipher_type).is_some();
+        return if *cipher_type > 5 && !(document && entry.blob.is_some()) {
             incomplete(
                 IncompleteKind::Unsupported,
                 name,

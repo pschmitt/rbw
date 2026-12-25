@@ -719,15 +719,22 @@ pub(super) fn resolve_inject_value(
             }
         },
         Some(field) => cipher
-            .fields
-            .iter()
-            .find(|custom| {
-                custom
-                    .name
-                    .as_deref()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(field))
+            .document_field(field)
+            .and_then(|known| {
+                let (_, values) = cipher.data.document()?;
+                values.get(known.name).map(str::to_string)
             })
-            .and_then(|custom| custom.value.clone())
+            .or_else(|| {
+                cipher
+                    .fields
+                    .iter()
+                    .find(|custom| {
+                        custom.name.as_deref().is_some_and(|name| {
+                            name.eq_ignore_ascii_case(field)
+                        })
+                    })
+                    .and_then(|custom| custom.value.clone())
+            })
             .with_context(|| {
                 format!(
                     "entry '{}' has no field named '{}'",

@@ -3565,5 +3565,89 @@
   },
   "referenceReadWhereUsed": {
     "message": "wird dort gelesen, wo er gebraucht wird"
+  },
+  "bankAccount": {
+    "message": "Bankkonto"
+  },
+  "bankAccounts": {
+    "message": "Bankkonten"
+  },
+  "favoriteBankAccounts": {
+    "message": "Favorisierte Bankkonten"
+  },
+  "driversLicense": {
+    "message": "Führerschein"
+  },
+  "driversLicenses": {
+    "message": "Führerscheine"
+  },
+  "favoriteDriversLicenses": {
+    "message": "Favorisierte Führerscheine"
+  },
+  "passport": {
+    "message": "Reisepass"
+  },
+  "passports": {
+    "message": "Reisepässe"
+  },
+  "favoritePassports": {
+    "message": "Favorisierte Reisepässe"
+  },
+  "fieldLabelBankName": {
+    "message": "Bank"
+  },
+  "fieldLabelNameOnAccount": {
+    "message": "Kontoinhaber"
+  },
+  "fieldLabelAccountType": {
+    "message": "Kontoart"
+  },
+  "fieldLabelAccountNumber": {
+    "message": "Kontonummer"
+  },
+  "fieldLabelRoutingNumber": {
+    "message": "Bankleitzahl"
+  },
+  "fieldLabelBranchNumber": {
+    "message": "Filialnummer"
+  },
+  "fieldLabelBankContactPhone": {
+    "message": "Telefon der Bank"
+  },
+  "fieldLabelDateOfBirth": {
+    "message": "Geburtsdatum"
+  },
+  "fieldLabelSex": {
+    "message": "Geschlecht"
+  },
+  "fieldLabelBirthPlace": {
+    "message": "Geburtsort"
+  },
+  "fieldLabelNationality": {
+    "message": "Staatsangehörigkeit"
+  },
+  "fieldLabelPassportType": {
+    "message": "Passart"
+  },
+  "fieldLabelNationalId": {
+    "message": "Nationale Ausweisnummer"
+  },
+  "fieldLabelIssuingCountry": {
+    "message": "Ausstellungsland"
+  },
+  "fieldLabelIssuingState": {
+    "message": "Ausstellendes Bundesland"
+  },
+  "fieldLabelIssuingAuthority": {
+    "message": "Ausstellende Behörde"
+  },
+  "fieldLabelIssueDate": {
+    "message": "Ausstellungsdatum"
+  },
+  "fieldLabelExpirationDate": {
+    "message": "Ablaufdatum"
+  },
+  "fieldLabelLicenseClass": {
+    "message": "Führerscheinklasse"
   }
 }

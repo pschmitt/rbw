@@ -121,6 +121,15 @@ fn reprompt_hashes(
                 insert(ssn.as_deref());
                 insert(passport_number.as_deref());
             }
+            rbw::db::EntryData::BankAccount(_)
+            | rbw::db::EntryData::DriversLicense(_)
+            | rbw::db::EntryData::Passport(_) => {
+                if let Some((kind, values)) = entry.data.document() {
+                    for value in values.secrets(kind) {
+                        insert(Some(value));
+                    }
+                }
+            }
             rbw::db::EntryData::SecureNote
             | rbw::db::EntryData::Unknown { .. } => {}
             rbw::db::EntryData::SshKey { private_key, .. } => {

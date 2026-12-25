@@ -45,7 +45,7 @@ the client can read. This is a distinct mode from the local `rbw mcp` server.
 | `list`, `search` | Entry summaries (id, name, type, user, folder, URIs); `search` also finds the logins for a page `url` |
 | `get` | One entry as JSON, or one `field` |
 | `history`, `history_restore` | Password history, and making an old password current again |
-| `create` | A login, secure note, card, identity or SSH key; `generate` makes its password |
+| `create` | A login, secure note, card, identity, SSH key, bank account, driver's license or passport; `generate` makes its password |
 | `update` | `rbw set`: name, username, password, notes (or `notes_file`), URIs, TOTP, custom fields (set, `remove_fields`, `field_types`), attachments, `if_revision` |
 | `edit` | A JSON merge patch against the `rbw edit --json` form (`rbw edit --patch`), for any field of any type; the patch is `patch` or a JSON file `patch_file` |
 | `delete`, `restore` | To the trash and back; `permanent` deletes for good |

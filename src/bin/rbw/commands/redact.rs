@@ -61,6 +61,9 @@ fn mask(value: &mut Option<String>) {
 impl DecryptedCipher {
     // Whether `get --field NAME` would print secret material.
     pub(super) fn field_is_secret(&self, field: &str) -> bool {
+        if let Some(field) = self.document_field(field) {
+            return field.secret;
+        }
         if let Ok(field) = field.to_lowercase().parse::<Field>() {
             return field.is_secret();
         }
@@ -135,6 +138,17 @@ impl DecryptedCipher {
                 mask(passport_number);
             }
             DecryptedData::SshKey { private_key, .. } => mask(private_key),
+            DecryptedData::BankAccount(values)
+            | DecryptedData::DriversLicense(values)
+            | DecryptedData::Passport(values) => {
+                if let Some((kind, _)) = self.data.document() {
+                    for (field, _) in values.clone().fields(kind) {
+                        if field.secret {
+                            values.set(field.name, MASKED_SECRET.to_string());
+                        }
+                    }
+                }
+            }
             DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
         }
         cipher

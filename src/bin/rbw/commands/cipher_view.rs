@@ -172,6 +172,23 @@ impl DecryptedCipher {
                     |public_key| val_display_or_store(clipboard, public_key),
                 )
             }
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_) => {
+                let value =
+                    self.data.document().and_then(|(kind, values)| {
+                        kind.main_fields()
+                            .iter()
+                            .find_map(|name| values.get(name))
+                    });
+                value.map_or_else(
+                    || {
+                        eprintln!("entry for '{desc}' had no number");
+                        false
+                    },
+                    |value| val_display_or_store(clipboard, value),
+                )
+            }
             DecryptedData::Unknown { cipher_type } => {
                 eprintln!(
                     "entry for '{desc}' is of a type rbw doesn't support \
@@ -180,6 +197,19 @@ impl DecryptedCipher {
                 false
             }
         }
+    }
+
+    // The field of a bank account, driver's license or passport called
+    // `name`; `number` is the one the item is about.
+    pub(super) fn document_field(
+        &self,
+        name: &str,
+    ) -> Option<&'static rbw::document::Field> {
+        let (kind, _) = self.data.document()?;
+        if name.eq_ignore_ascii_case("number") {
+            return kind.main_fields().last().and_then(|n| kind.field(n));
+        }
+        kind.field(name)
     }
 
     pub(super) fn display_field(
@@ -470,6 +500,32 @@ impl DecryptedCipher {
                     }
                 }
             },
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_) => {
+                let custom = || {
+                    self.fields
+                        .iter()
+                        .find(|f| {
+                            f.name.as_ref().is_some_and(|name| {
+                                name.to_lowercase().contains(field)
+                            })
+                        })
+                        .map(|f| f.value.as_deref().unwrap_or(""))
+                };
+                let value = match (self.document_field(field), field.parse())
+                {
+                    (Some(known), _) => self
+                        .data
+                        .document()
+                        .and_then(|(_, values)| values.get(known.name)),
+                    (None, Ok(Field::Notes)) => self.notes.as_deref(),
+                    (None, _) => custom(),
+                };
+                if let Some(value) = value {
+                    val_display_or_store(clipboard, value);
+                }
+            }
             DecryptedData::Unknown { .. } => {
                 self.display_short(desc, clipboard);
             }
@@ -595,6 +651,15 @@ impl DecryptedCipher {
                 }
             }
 
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_) => {
+                if let Some((kind, values)) = self.data.document() {
+                    for (field, _) in values.fields(kind) {
+                        println!("{}", field.name);
+                    }
+                }
+            }
             DecryptedData::SecureNote | DecryptedData::Unknown { .. } => (), // handled at the end
             DecryptedData::SshKey {
                 fingerprint,
@@ -761,6 +826,11 @@ impl DecryptedCipher {
             DecryptedData::Identity { .. } => "identity",
             DecryptedData::SecureNote => "secure_note",
             DecryptedData::SshKey { .. } => "ssh_key",
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_) => {
+                self.data.document().map_or("", |(kind, _)| kind.name())
+            }
             DecryptedData::Unknown { .. } => "unsupported",
         };
         println!("{} {}", lbl("Type"), style::entry_type(type_name, c));
@@ -946,6 +1016,23 @@ impl DecryptedCipher {
                 }
                 if let Some(pk) = private_key {
                     println!("{} {}", lbl("Private key"), secret(pk));
+                }
+            }
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_) => {
+                if let Some((kind, values)) = self.data.document() {
+                    for (field, value) in values.fields(kind) {
+                        if field.secret {
+                            println!(
+                                "{} {}",
+                                lbl(field.label),
+                                secret(value)
+                            );
+                        } else {
+                            println!("{} {value}", lbl(field.label));
+                        }
+                    }
                 }
             }
             DecryptedData::Unknown { cipher_type } => {

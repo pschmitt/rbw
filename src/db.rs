@@ -330,13 +330,18 @@ pub enum EntryData {
         public_key: Option<String>,
         fingerprint: Option<String>,
     },
-    // A cipher type newer than this rbw (bank account, passport, ...): it
+    BankAccount(crate::document::Values),
+    DriversLicense(crate::document::Values),
+    Passport(crate::document::Values),
+    // A cipher type newer than this rbw: it
     // shows up in lists by name and is read-only, because rewriting it
     // from what rbw understands of it would destroy the rest.
     Unknown {
         cipher_type: u32,
     },
 }
+
+crate::document_variants!(EntryData);
 
 #[derive(
     serde::Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq,

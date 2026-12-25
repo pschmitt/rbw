@@ -972,6 +972,9 @@ fn type_name(ty: &str) -> &str {
         "Identity" => "identity",
         "SecureNote" => "secure_note",
         "SshKey" => "ssh_key",
+        "BankAccount" => "bank_account",
+        "DriversLicense" => "drivers_license",
+        "Passport" => "passport",
         other => other,
     }
 }
@@ -1549,7 +1552,8 @@ static TOOLS: &[Tool] = &[
     Tool {
         name: "create",
         description: "Create an entry: a login (default), secure_note, \
-            card, identity or ssh_key. Pass secrets directly, read the \
+            card, identity, ssh_key, bank_account, drivers_license or \
+            passport. Pass secrets directly, read the \
             password from `password_file`, or `generate` one that is never \
             returned. Returns the new entry (masked).",
         kind: Kind::Write,
@@ -1560,7 +1564,7 @@ static TOOLS: &[Tool] = &[
                     "type",
                     json!({
                         "type": "string",
-                        "enum": ["login", "secure_note", "card", "identity", "ssh_key"],
+                        "enum": ["login", "secure_note", "card", "identity", "ssh_key", "bank_account", "drivers_license", "passport"],
                         "description": "Entry type (default login)",
                     }),
                 ),
@@ -1620,6 +1624,21 @@ static TOOLS: &[Tool] = &[
                             license_number, passport_number, username, \
                             company}, \
                             ssh_key {private_key, public_key, fingerprint}, \
+                            bank_account {bank_name, name_on_account, \
+                            account_type, account_number, routing_number, \
+                            branch_number, pin, swift_code, iban, \
+                            bank_contact_phone}, \
+                            drivers_license {first_name, middle_name, \
+                            last_name, date_of_birth, license_number, \
+                            issuing_country, issuing_state, issue_date, \
+                            expiration_date, issuing_authority, \
+                            license_class}, \
+                            passport {surname, given_name, date_of_birth, \
+                            sex, birth_place, nationality, \
+                            issuing_country, passport_number, \
+                            passport_type, national_identification_number, \
+                            issuing_authority, issue_date, \
+                            expiration_date} (dates as YYYY-MM-DD), \
                             login uris as [{uri, match_type}]",
                     }),
                 ),

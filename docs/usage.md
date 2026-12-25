@@ -81,8 +81,8 @@ master password; press `q` to quit.
 TUI keys for items (all rebindable under `tui.keys`, see
 [configuration.md](configuration.md); `?` shows the full list):
 
-* `a` adds an item: pick login, card, identity, secure note or SSH key, then
-  fill the form. In a form, Tab/Shift-Tab move between fields, Ctrl-G
+* `a` adds an item: pick its type (login, card, identity, secure note, SSH
+  key, bank account, driver's license or passport), then fill the form. In a form, Tab/Shift-Tab move between fields, Ctrl-G
   generates a password with the configured policy, and Alt-Enter or Ctrl-J
   inserts a line break in the multi-line notes field (a bracketed paste works
   too). Esc or Ctrl-C on a changed form asks before discarding it; an agent
@@ -323,7 +323,8 @@ driving rbw:
   forms), the `set` confirmation diff and the TUI show `••••••••` in place of
   passwords, TOTP seeds, card numbers and security codes, SSH private keys,
   passkey keys, hidden custom fields, the identity SSN, license and passport
-  numbers, previous passwords and notes (notes often hold secrets too).
+  numbers, a bank account's numbers and PIN, the numbers of a driver's license
+  or passport, previous passwords and notes (notes often hold secrets too).
   Structured output (`--json`, `--yaml`) is masked the same way.
 * `get` without `--field`, or with a secret field (`password`, `totp`,
   `notes`, ...), refuses; `get --field username` still works, as does
@@ -535,11 +536,29 @@ format, the one `rbw add --json` and `rbw edit --json` (or `--yaml`) take. It
 is not the Bitwarden CLI's format: keys are snake_case, the folder is given by
 name and the item type is `data.type`. `TYPE` is `item` (a login),
 `item.login`, `item.card`, `item.identity`, `item.securenote`, `item.sshkey`,
+`item.bankaccount`, `item.driverslicense`, `item.passport`,
 `item.field`, `item.uri` or `folder`; `--yaml` prints YAML.
 
 ```sh
 rbw template item.login | jq '.name = "example"' | rbw add --json
 ```
+
+## Bank accounts, driver's licenses and passports
+
+These newer Bitwarden item types work like the others. Create one from its
+template (or in the TUI or the browser extension), and read a field by the
+name the template has for it:
+
+```sh
+rbw template item.bankaccount |
+  jq '.name = "Savings" | .data.iban = "DE00 ..."' | rbw add --json
+rbw get Savings                       # the IBAN, else the account number
+rbw get --field swift_code Savings
+```
+
+`rbw get` prints the license or passport number of the other two. Dates are
+written `YYYY-MM-DD`, as the Bitwarden apps do. The server has to know these
+types (Vaultwarden 1.38 does), and Bitwarden's own apps may not show them yet.
 
 ## Opening a Send
 

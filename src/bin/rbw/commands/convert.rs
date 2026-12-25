@@ -340,6 +340,15 @@ pub fn decrypted_to_editable(decrypted: &DecryptedCipher) -> EditableCipher {
             public_key: public_key.clone(),
             fingerprint: fingerprint.clone(),
         },
+        DecryptedData::BankAccount(values) => {
+            EditableData::BankAccount(values.clone())
+        }
+        DecryptedData::DriversLicense(values) => {
+            EditableData::DriversLicense(values.clone())
+        }
+        DecryptedData::Passport(values) => {
+            EditableData::Passport(values.clone())
+        }
         DecryptedData::Unknown { cipher_type } => EditableData::Unknown {
             cipher_type: *cipher_type,
         },
@@ -520,6 +529,37 @@ pub(super) fn editable_to_encrypted(
                 fingerprint: enc(fingerprint)?,
             }
         }
+        EditableData::BankAccount(values)
+        | EditableData::DriversLicense(values)
+        | EditableData::Passport(values) => {
+            let kind = editable
+                .data
+                .document()
+                .map(|(kind, _)| kind)
+                .context("not a document")?;
+            if let Some(name) = values.unknown_field(kind) {
+                anyhow::bail!(
+                    "a {} has no field '{name}' (it has: {})",
+                    kind.name(),
+                    kind.fields()
+                        .iter()
+                        .map(|field| field.name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            let values = values
+                .without_empty()
+                .iter()
+                .map(|(name, value)| {
+                    Ok((
+                        name.to_string(),
+                        crate::actions::encrypt(value, entry_key, org_id)?,
+                    ))
+                })
+                .collect::<anyhow::Result<_>>()?;
+            rbw::db::EntryData::from_document(kind, values)
+        }
         EditableData::Unknown { cipher_type } => {
             return Err(rbw::error::Error::UnsupportedCipherType {
                 ty: *cipher_type,
@@ -681,6 +721,15 @@ pub(super) fn editable_to_decrypted(
             public_key: unset_if_empty(public_key),
             fingerprint: unset_if_empty(fingerprint),
         },
+        EditableData::BankAccount(values) => {
+            DecryptedData::BankAccount(values.without_empty())
+        }
+        EditableData::DriversLicense(values) => {
+            DecryptedData::DriversLicense(values.without_empty())
+        }
+        EditableData::Passport(values) => {
+            DecryptedData::Passport(values.without_empty())
+        }
         EditableData::Unknown { cipher_type } => DecryptedData::Unknown {
             cipher_type: *cipher_type,
         },

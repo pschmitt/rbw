@@ -2301,6 +2301,9 @@ fn test_mirror_round_trip_carries_fido2_credentials() {
         card: None,
         identity: None,
         ssh_key: None,
+        bank_account: None,
+        drivers_license: None,
+        passport: None,
         fields: vec![],
         password_history: vec![],
         collection_ids: vec![],
@@ -5311,6 +5314,7 @@ fn test_incomplete_entries_are_told_apart() {
         (0, IncompleteKind::Undecryptable),
         (1, IncompleteKind::Undecryptable),
         (6, IncompleteKind::Unsupported),
+        (9, IncompleteKind::Unsupported),
     ] {
         entry.data = rbw::db::EntryData::Unknown { cipher_type };
         let plain = plain_cipher(DecryptedData::Unknown { cipher_type });
@@ -5844,4 +5848,111 @@ fn test_write_new_file_refuses_to_overwrite() {
     let err = write_new_file(&path, b"second").unwrap_err();
     assert!(err.to_string().contains("refusing to overwrite"));
     assert_eq!(std::fs::read(&path).unwrap(), b"first");
+}
+
+// Every field of `kind`, each with a value of its own.
+fn full_document(kind: rbw::document::Kind) -> rbw::document::Values {
+    kind.fields()
+        .iter()
+        .map(|field| (field.name.to_string(), format!("<{}>", field.name)))
+        .collect()
+}
+
+#[test]
+fn documents_survive_every_export_format() {
+    for kind in rbw::document::Kind::ALL {
+        let values = full_document(kind);
+        let data = DecryptedData::from_document(kind, values.clone());
+
+        // rbw's own export, where the fields are among the item's others
+        let mut exported = serde_json::to_value(&data).unwrap();
+        for (name, value) in [
+            ("id", "1".into()),
+            ("name", "n".into()),
+            ("revision_date", "2026-01-01T00:00:00Z".into()),
+            ("fields", serde_json::json!([])),
+            ("history", serde_json::json!([])),
+            ("of_a_later_version", true.into()),
+        ] {
+            exported[name] = value;
+        }
+        let imported: ImportedEntry =
+            serde_json::from_value(exported).unwrap();
+        assert_eq!(imported.data.document(), Some((kind, &values)));
+
+        // Bitwarden's
+        let (ty, ..) = bw_data_from_decrypted(&data);
+        assert_eq!(u32::from(ty), kind.number());
+        let item: crate::import_bitwarden::BwItem =
+            serde_json::from_value(serde_json::json!({
+                "id": null, "type": ty, "name": "n",
+                kind.wire(): values.to_wire(kind),
+            }))
+            .unwrap();
+        let imported = bw_item_data(&item).unwrap();
+        assert_eq!(imported.document(), Some((kind, &values)));
+
+        // `rbw edit --json`, there and back
+        let editable = decrypted_to_editable(&plain_cipher(data));
+        let json = serde_json::to_value(&editable).unwrap();
+        assert_eq!(json["data"]["type"], kind.name());
+        let editable: EditableCipher = serde_json::from_value(json).unwrap();
+        let (data, _, _) = editable_to_decrypted(&editable);
+        assert_eq!(data.document(), Some((kind, &values)));
+    }
+}
+
+#[test]
+fn a_document_with_a_mistyped_field_is_refused() {
+    let editable: EditableCipher =
+        serde_json::from_value(serde_json::json!({
+            "name": "n",
+            "data": {"type": "bank_account", "ibann": "x", "pin": null},
+        }))
+        .unwrap();
+    let error = editable_to_encrypted(&editable, None, None).unwrap_err();
+    assert!(error.to_string().contains("no field 'ibann'"), "{error}");
+}
+
+#[test]
+fn redacted_documents_only_show_what_is_not_secret() {
+    for kind in rbw::document::Kind::ALL {
+        let values = full_document(kind);
+        let cipher =
+            plain_cipher(DecryptedData::from_document(kind, values.clone()));
+        let redacted = cipher.redacted();
+        let (_, shown) = redacted.data.document().unwrap();
+        for field in kind.fields() {
+            assert_eq!(cipher.field_is_secret(field.name), field.secret);
+            assert_eq!(cipher.field_is_secret(field.wire), field.secret);
+            let expected = if field.secret {
+                MASKED_SECRET
+            } else {
+                values.get(field.name).unwrap()
+            };
+            assert_eq!(shown.get(field.name), Some(expected));
+        }
+        assert!(cipher.field_is_secret("number"));
+    }
+}
+
+#[test]
+fn a_backup_takes_documents_for_complete_only_if_they_are() {
+    for kind in rbw::document::Kind::ALL {
+        let values = full_document(kind);
+        let mut entry = stored_login(None, None);
+        entry.data = rbw::db::EntryData::from_document(kind, values.clone());
+        let plain =
+            |values| plain_cipher(DecryptedData::from_document(kind, values));
+        assert_eq!(
+            incomplete_entry(&entry, Some(&plain(values.clone()))),
+            None
+        );
+        let mut lost = values;
+        lost.set(kind.main_fields()[0], String::new());
+        assert_eq!(
+            incomplete_entry(&entry, Some(&plain(lost))).unwrap().kind,
+            IncompleteKind::Undecryptable
+        );
+    }
 }

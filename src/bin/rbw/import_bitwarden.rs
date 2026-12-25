@@ -258,6 +258,20 @@ pub struct BwIdentity {
     pub company: Option<String>,
 }
 
+impl BwItem {
+    pub const fn document(
+        &self,
+        kind: rbw::document::Kind,
+    ) -> Option<&serde_json::Value> {
+        match kind {
+            rbw::document::Kind::BankAccount => &self.bank_account,
+            rbw::document::Kind::DriversLicense => &self.drivers_license,
+            rbw::document::Kind::Passport => &self.passport,
+        }
+        .as_ref()
+    }
+}
+
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct BwSshKey {
     #[serde(rename = "privateKey", default)]
@@ -341,6 +355,25 @@ pub struct BwItem {
     pub identity: Option<BwIdentity>,
     #[serde(rename = "sshKey", default)]
     pub ssh_key: Option<BwSshKey>,
+    // Read and written by `rbw::document`.
+    #[serde(
+        rename = "bankAccount",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bank_account: Option<serde_json::Value>,
+    #[serde(
+        rename = "driversLicense",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub drivers_license: Option<serde_json::Value>,
+    #[serde(
+        rename = "passport",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub passport: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub fields: Vec<BwField>,
     #[serde(
@@ -1171,6 +1204,9 @@ mod test {
                     card: None,
                     identity: None,
                     ssh_key: None,
+                    bank_account: None,
+                    drivers_license: None,
+                    passport: None,
                     fields: vec![BwField {
                         name: Some("custom".to_string()),
                         value: Some("val".to_string()),
@@ -1197,6 +1233,9 @@ mod test {
                     card: None,
                     identity: None,
                     ssh_key: None,
+                    bank_account: None,
+                    drivers_license: None,
+                    passport: None,
                     fields: vec![],
                     password_history: vec![],
                     collection_ids: vec![],

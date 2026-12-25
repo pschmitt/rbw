@@ -479,6 +479,67 @@ assert breached and breached[0]['count'] > 0, findings
 " "$output"
 }
 
+@test "bank accounts, driver's licenses and passports must keep every field" {
+    # Every field gets a value of its own.
+    for TYPE in bankaccount driverslicense passport; do
+        "$RBW" template "item.$TYPE" | python3 -c "
+import json, sys
+item = json.load(sys.stdin)
+item['name'] = 'e2e-$TYPE'
+item['fields'] = []
+for name in item['data']:
+    if name != 'type':
+        item['data'][name] = 'value of ' + name
+json.dump(item, sys.stdout)
+" >"$BATS_TEST_TMPDIR/$TYPE.json"
+        "$RBW" add --json <"$BATS_TEST_TMPDIR/$TYPE.json"
+    done
+    "$RBW" sync
+
+    check() {
+        python3 - "$BATS_TEST_TMPDIR/$1.json" "$("$RBW" get --json "e2e-$1")" <<'PYEOF'
+import json, sys
+wanted = json.load(open(sys.argv[1]))["data"]
+found = json.loads(sys.argv[2])["data"]
+wanted.pop("type"), found.pop("type")
+assert found == wanted, (found, wanted)
+PYEOF
+    }
+    for TYPE in bankaccount driverslicense passport; do check "$TYPE"; done
+    [ "$("$RBW" get --field iban e2e-bankaccount)" = "value of iban" ]
+    [ "$("$RBW" get e2e-passport)" = "value of passport_number" ]
+
+    # Changing one field leaves the others alone.
+    echo '{"data": {"surname": "changed"}}' | "$RBW" edit --patch e2e-passport
+    "$RBW" sync
+    [ "$("$RBW" get --field surname e2e-passport)" = "changed" ]
+    [ "$("$RBW" get --field given_name e2e-passport)" = "value of given_name" ]
+    echo '{"data": {"surname": "value of surname"}}' | "$RBW" edit --patch e2e-passport
+
+    # A backup holds them completely, in both formats.
+    "$RBW" backup "$BATS_TEST_TMPDIR/backups"
+    [ -e "$BATS_TEST_TMPDIR/backups/LAST_BACKUP" ]
+    for FORMAT in rbw bitwarden-json; do
+        "$RBW" export --format "$FORMAT" --output "$BATS_TEST_TMPDIR/$FORMAT"
+        python3 - "$BATS_TEST_TMPDIR/$FORMAT" <<'PYEOF'
+import json, sys
+path = sys.argv[1]
+vault = json.load(open(path))
+names = {"e2e-bankaccount", "e2e-driverslicense", "e2e-passport"}
+key = "items" if "items" in vault else "entries"
+vault[key] = [item for item in vault[key] if item["name"] in names]
+assert len(vault[key]) == 3, vault[key]
+json.dump(vault, open(path, "w"))
+PYEOF
+        for TYPE in bankaccount driverslicense passport; do
+            "$RBW" remove --force -y "e2e-$TYPE"
+        done
+        "$RBW" import --format "$FORMAT" "$BATS_TEST_TMPDIR/$FORMAT"
+        "$RBW" sync
+        for TYPE in bankaccount driverslicense passport; do check "$TYPE"; done
+    done
+}
+
 @test "export -> purge-vault -> import must restore an equivalent vault" {
     "$RBW" sync
     EXPORT_FILE="$(mktemp)"

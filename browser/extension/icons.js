@@ -69,6 +69,9 @@ function icon(name) {
     // Android robot: head with antennae and eyes over its body.
     android: ['M5 12a7 7 0 0 1 14 0Z', 'm7.5 6.2-1.5-2.2m10.5 2.2 1.5-2.2', 'circle:9.3,9.3,.6', 'circle:14.7,9.3,.6', 'M5 14h14v4.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z'],
     identity: ['circle:12,8,4', 'M4 21v-2a8 8 0 0 1 16 0v2'],
+    bank: ['m3 9 9-6 9 6Z', 'M5 9v9M10 9v9M14 9v9M19 9v9', 'M3 21h18'],
+    license: ['rect:2,4,20,16,2', 'circle:8,10.5,2', 'M5 16a3 3 0 0 1 6 0', 'M14 9h5M14 12.5h5M14 16h3'],
+    passport: ['rect:4,2,16,20,2', 'circle:12,10,4', 'M8 10h8M12 6v8', 'M9 18h6'],
     terminal: ['rect:3,3,18,18,2', 'm7 8 4 4-4 4m6 0h4'],
     generator: ['M20 7v5h-5M4 17v-5h5', 'M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6'],
     send: ['m22 2-7 20-4-9-9-4Z', 'M22 2 11 13'],

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+* Bank accounts, driver's licenses and passports, the item types Bitwarden
+  added in 2026: `rbw get`, `show`, `add`, `edit`, `inject`, the TUI, the MCP
+  server and the browser extension show, create and change them, and exports,
+  backups, `rbw mirror`, `move` and `copy` carry their contents.
+  `rbw template item.bankaccount` (or `item.driverslicense`, `item.passport`)
+  prints the fields. Run `rbw sync` once if you already have such items.
+
 ## [2.60.0] - 2026-12-25
 
 ### Changed

@@ -259,6 +259,8 @@ struct SyncResCipher {
     secure_note: Option<CipherSecureNote>,
     #[serde(rename = "SshKey", alias = "sshKey")]
     ssh_key: Option<CipherSshKey>,
+    #[serde(flatten)]
+    documents: CipherDocuments,
     #[serde(rename = "Notes", alias = "notes")]
     notes: Option<String>,
     #[serde(rename = "PasswordHistory", alias = "passwordHistory")]
@@ -344,6 +346,22 @@ impl SyncResCipher {
             crate::db::EntryData::Unknown {
                 cipher_type: self.ty.unwrap_or_default(),
             }
+        } else if let Some(kind) =
+            self.ty.and_then(crate::document::Kind::from_number)
+        {
+            // Without its data the item can't be shown or written back, but
+            // it is still there: list it, and let a backup report it.
+            self.documents.get(kind).map_or_else(
+                || crate::db::EntryData::Unknown {
+                    cipher_type: kind.number(),
+                },
+                |data| {
+                    crate::db::EntryData::from_document(
+                        kind,
+                        crate::document::Values::from_wire(kind, data),
+                    )
+                },
+            )
         } else if let Some(n) = self.ty.filter(|n| !(1..=5).contains(n)) {
             crate::db::EntryData::Unknown { cipher_type: n }
         } else if let Some(login) = &self.login {
@@ -720,6 +738,7 @@ mod tests {
             fields: Vec::new(),
             secure_note: None,
             ssh_key: None,
+            documents: CipherDocuments::default(),
             reprompt: reprompt.then_some(CipherRepromptType::Password),
             encrypted_for: None,
         };
@@ -744,6 +763,7 @@ mod tests {
                 fields: Vec::new(),
                 secure_note: None,
                 ssh_key: None,
+                documents: CipherDocuments::default(),
                 reprompt: None,
                 encrypted_for: None,
             },
@@ -917,6 +937,63 @@ mod tests {
     }
 
     #[test]
+    fn documents_are_written_back_as_the_server_sent_them() {
+        for kind in crate::document::Kind::ALL {
+            let data: serde_json::Value = kind
+                .fields()
+                .iter()
+                .map(|f| (f.wire.to_string(), format!("2.{}", f.name).into()))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+            let mut json = serde_json::json!({
+                "id": "id", "type": kind.number(), "name": "2.name",
+                "reprompt": 0, "login": null, "bankAccount": null,
+                "driversLicense": null, "passport": null,
+            });
+            let sync = |json: &serde_json::Value| {
+                serde_json::from_value::<SyncResCipher>(json.clone())
+                    .unwrap()
+                    .to_entry(&[])
+                    .unwrap()
+            };
+            // The type without its data can't be shown, but is not dropped.
+            assert_eq!(
+                sync(&json).data,
+                crate::db::EntryData::Unknown {
+                    cipher_type: kind.number()
+                }
+            );
+            json[kind.wire()] = data.clone();
+            let entry = sync(&json);
+            // It has to survive the local database, too.
+            let entry: crate::db::Entry =
+                serde_json::from_value(serde_json::to_value(&entry).unwrap())
+                    .unwrap();
+            let request = cipher_put_req(
+                "",
+                None,
+                None,
+                &entry.name,
+                &entry.data,
+                &[],
+                None,
+                None,
+                &[],
+                &entry.cipher_write_meta(),
+            )
+            .unwrap();
+            let request = serde_json::to_value(request).unwrap();
+            assert_eq!(request["type"], kind.number());
+            assert_eq!(request[kind.wire()], data);
+            let others = crate::document::Kind::ALL
+                .into_iter()
+                .filter(|other| *other != kind)
+                .filter(|other| request.get(other.wire()).is_some());
+            assert_eq!(others.count(), 0);
+        }
+    }
+
+    #[test]
     fn unknown_cipher_types_are_listed_but_not_writable() {
         let cipher: SyncResCipher =
             serde_json::from_value(serde_json::json!({
@@ -1035,6 +1112,7 @@ mod tests {
             fields: Vec::new(),
             secure_note: None,
             ssh_key: Some(test_ssh_key()),
+            documents: CipherDocuments::default(),
             reprompt: None,
             encrypted_for: None,
         };
@@ -1135,6 +1213,7 @@ mod tests {
             identity: None,
             secure_note: None,
             ssh_key: Some(test_ssh_key()),
+            documents: CipherDocuments::default(),
             fields: Vec::new(),
             password_history: Vec::new(),
             key: None,
@@ -1426,6 +1505,65 @@ struct CipherSshKey {
     fingerprint: Option<String>,
 }
 
+// The types of `crate::document`; at most one is there. Their objects are
+// built and read by its table of fields. In requests a type an item isn't of
+// is left out, so that other items are sent as before.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
+struct CipherDocuments {
+    #[serde(
+        rename = "bankAccount",
+        alias = "BankAccount",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    bank_account: Option<serde_json::Value>,
+    #[serde(
+        rename = "driversLicense",
+        alias = "DriversLicense",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    drivers_license: Option<serde_json::Value>,
+    #[serde(
+        rename = "passport",
+        alias = "Passport",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    passport: Option<serde_json::Value>,
+}
+
+impl CipherDocuments {
+    const fn get(
+        &self,
+        kind: crate::document::Kind,
+    ) -> Option<&serde_json::Value> {
+        match kind {
+            crate::document::Kind::BankAccount => &self.bank_account,
+            crate::document::Kind::DriversLicense => &self.drivers_license,
+            crate::document::Kind::Passport => &self.passport,
+        }
+        .as_ref()
+    }
+
+    fn of(data: &crate::db::EntryData) -> Self {
+        let mut documents = Self::default();
+        if let Some((kind, values)) = data.document() {
+            let slot = match kind {
+                crate::document::Kind::BankAccount => {
+                    &mut documents.bank_account
+                }
+                crate::document::Kind::DriversLicense => {
+                    &mut documents.drivers_license
+                }
+                crate::document::Kind::Passport => &mut documents.passport,
+            };
+            *slot = Some(values.to_wire(kind));
+        }
+        documents
+    }
+}
+
 types::lenient_repr_enum! {
     pub enum FieldType {
         Text = 0,
@@ -1577,6 +1715,7 @@ fn cipher_type_and_fields(
     Option<CipherIdentity>,
     Option<CipherSecureNote>,
     Option<CipherSshKey>,
+    CipherDocuments,
 )> {
     let ty = match data {
         crate::db::EntryData::Login { .. } => 1,
@@ -1584,6 +1723,12 @@ fn cipher_type_and_fields(
         crate::db::EntryData::Card { .. } => 3,
         crate::db::EntryData::Identity { .. } => 4,
         crate::db::EntryData::SshKey { .. } => 5,
+        crate::db::EntryData::BankAccount(_)
+        | crate::db::EntryData::DriversLicense(_)
+        | crate::db::EntryData::Passport(_) => {
+            // the numbers after the types above
+            data.document().map_or(0, |(kind, _)| kind.number())
+        }
         crate::db::EntryData::Unknown { cipher_type } => {
             return Err(Error::UnsupportedCipherType { ty: *cipher_type });
         }
@@ -1722,9 +1867,13 @@ fn cipher_type_and_fields(
                 fingerprint: fingerprint.clone(),
             });
         }
-        crate::db::EntryData::Unknown { .. } => {}
+        crate::db::EntryData::BankAccount(_)
+        | crate::db::EntryData::DriversLicense(_)
+        | crate::db::EntryData::Passport(_)
+        | crate::db::EntryData::Unknown { .. } => {}
     }
-    Ok((ty, login, card, identity, secure_note, ssh_key))
+    let documents = CipherDocuments::of(data);
+    Ok((ty, login, card, identity, secure_note, ssh_key, documents))
 }
 
 // The user id is the `sub` claim of the (JWT) access token, so it doesn't
@@ -1762,6 +1911,8 @@ struct CiphersPostReq {
     secure_note: Option<CipherSecureNote>,
     #[serde(rename = "sshKey")]
     ssh_key: Option<CipherSshKey>,
+    #[serde(flatten)]
+    documents: CipherDocuments,
     // Only sent when the new item asks for master password reprompt.
     #[serde(skip_serializing_if = "Option::is_none")]
     reprompt: Option<CipherRepromptType>,
@@ -1793,6 +1944,8 @@ struct CiphersPutReq {
     secure_note: Option<CipherSecureNote>,
     #[serde(rename = "sshKey")]
     ssh_key: Option<CipherSshKey>,
+    #[serde(flatten)]
+    documents: CipherDocuments,
     #[serde(rename = "passwordHistory")]
     password_history: Vec<CiphersPutReqHistory>,
     reprompt: CipherRepromptType,
@@ -1862,7 +2015,7 @@ fn cipher_put_req(
     history: &[crate::db::HistoryEntry],
     meta: &crate::db::CipherWriteMeta<'_>,
 ) -> Result<CiphersPutReq> {
-    let (ty, login, card, identity, secure_note, ssh_key) =
+    let (ty, login, card, identity, secure_note, ssh_key, documents) =
         cipher_type_and_fields(data)?;
     Ok(CiphersPutReq {
         ty,
@@ -1876,6 +2029,7 @@ fn cipher_put_req(
         identity,
         secure_note,
         ssh_key,
+        documents,
         fields: fields
             .iter()
             .map(|field| CipherField {
@@ -1978,6 +2132,8 @@ struct ImportCipherReq {
     secure_note: Option<CipherSecureNote>,
     #[serde(rename = "sshKey")]
     ssh_key: Option<CipherSshKey>,
+    #[serde(flatten)]
+    documents: CipherDocuments,
     #[serde(rename = "passwordHistory")]
     password_history: Vec<CiphersPutReqHistory>,
     // Only sent when the entry asks for master password reprompt / is a
@@ -3013,7 +3169,7 @@ impl Client {
         reprompt: bool,
         organization: Option<(&str, &[String])>,
     ) -> Result<String> {
-        let (ty, login, card, identity, secure_note, ssh_key) =
+        let (ty, login, card, identity, secure_note, ssh_key, documents) =
             cipher_type_and_fields(data)?;
         let req = CiphersPostReq {
             ty,
@@ -3036,6 +3192,7 @@ impl Client {
                 .collect(),
             secure_note,
             ssh_key,
+            documents,
             reprompt: reprompt.then_some(CipherRepromptType::Password),
             encrypted_for: user_id_from_access_token(access_token),
         };
@@ -3089,7 +3246,7 @@ impl Client {
         folder_id: Option<String>,
         encrypted_for: Option<String>,
     ) -> Result<ImportCipherReq> {
-        let (ty, login, card, identity, secure_note, ssh_key) =
+        let (ty, login, card, identity, secure_note, ssh_key, documents) =
             cipher_type_and_fields(&entry.data)?;
         Ok(ImportCipherReq {
             ty,
@@ -3112,6 +3269,7 @@ impl Client {
                 .collect(),
             secure_note,
             ssh_key,
+            documents,
             password_history: entry
                 .history
                 .iter()

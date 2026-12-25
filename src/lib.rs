@@ -9,6 +9,7 @@ pub mod cose;
 pub mod db;
 pub mod desktop;
 pub mod dirs;
+pub mod document;
 pub mod edit;
 pub mod error;
 pub mod gpg;

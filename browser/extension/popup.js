@@ -5,8 +5,8 @@ for (const label of document.querySelectorAll("[data-extension-version]")) {
   label.textContent = `v${api?.runtime?.getManifest?.()?.version || "0.2.27"}`;
   label.title = t("extensionVersionTitle");
 }
-const labels = { login: t("login"), card: t("card"), identity: t("identity"), secure_note: t("secureNote"), ssh_key: t("sshKey") };
-const icons = { login: "key", card: "card", identity: "identity", secure_note: "note", ssh_key: "terminal" };
+const labels = { login: t("login"), card: t("card"), identity: t("identity"), secure_note: t("secureNote"), ssh_key: t("sshKey"), bank_account: t("bankAccount"), drivers_license: t("driversLicense"), passport: t("passport") };
+const icons = { login: "key", card: "card", identity: "identity", secure_note: "note", ssh_key: "terminal", bank_account: "bank", drivers_license: "license", passport: "passport" };
 const cardFieldOrder = ["cardholder_name", "brand", "number", "exp_month", "exp_year", "code"];
 const cardFieldLabels = {
   cardholder_name: t("cardholder"),
@@ -24,6 +24,11 @@ const fieldNames = {
   city: t("fieldLabelCity"), state: t("fieldLabelState"), postal_code: t("fieldLabelPostalCode"), country: t("fieldLabelCountry"), phone: t("fieldLabelPhone"), email: t("fieldLabelEmail"),
   ssn: t("fieldLabelSsn"), license_number: t("fieldLabelLicenseNumber"), passport_number: t("fieldLabelPassportNumber"),
   public_key: t("fieldLabelPublicKey"), fingerprint: t("fingerprint"), private_key: t("fieldLabelPrivateKey"),
+  bank_name: t("fieldLabelBankName"), name_on_account: t("fieldLabelNameOnAccount"), account_type: t("fieldLabelAccountType"), account_number: t("fieldLabelAccountNumber"),
+  routing_number: t("fieldLabelRoutingNumber"), branch_number: t("fieldLabelBranchNumber"), pin: "PIN", swift_code: "SWIFT/BIC", iban: "IBAN", bank_contact_phone: t("fieldLabelBankContactPhone"),
+  given_name: t("fieldLabelFirstName"), surname: t("fieldLabelLastName"), date_of_birth: t("fieldLabelDateOfBirth"), sex: t("fieldLabelSex"), birth_place: t("fieldLabelBirthPlace"), nationality: t("fieldLabelNationality"),
+  passport_type: t("fieldLabelPassportType"), national_identification_number: t("fieldLabelNationalId"), issuing_country: t("fieldLabelIssuingCountry"), issuing_state: t("fieldLabelIssuingState"),
+  issuing_authority: t("fieldLabelIssuingAuthority"), issue_date: t("fieldLabelIssueDate"), expiration_date: t("fieldLabelExpirationDate"), license_class: t("fieldLabelLicenseClass"),
 };
 const fieldLabel = (type, name) => name === "totp" ? "TOTP" : (type === "card" ? cardFieldLabels[name] : null) || fieldNames[name] || pretty(name);
 function getCardBrandIcon(brand, name = "") {
@@ -39,8 +44,13 @@ const schema = {
   card: cardFieldOrder,
   identity: ["title", "first_name", "middle_name", "last_name", "company", "address1", "address2", "address3", "city", "state", "postal_code", "country", "phone", "email", "username", "ssn", "license_number", "passport_number"],
   secure_note: [], ssh_key: ["public_key", "fingerprint", "private_key"],
+  // As in src/document.rs.
+  bank_account: ["bank_name", "name_on_account", "account_type", "account_number", "routing_number", "branch_number", "pin", "swift_code", "iban", "bank_contact_phone"],
+  drivers_license: ["first_name", "middle_name", "last_name", "date_of_birth", "license_number", "issuing_country", "issuing_state", "issue_date", "expiration_date", "issuing_authority", "license_class"],
+  passport: ["surname", "given_name", "date_of_birth", "sex", "birth_place", "nationality", "issuing_country", "passport_number", "passport_type", "national_identification_number", "issuing_authority", "issue_date", "expiration_date"],
 };
-const secret = name => ["password", "totp", "code", "number", "ssn", "license_number", "passport_number", "private_key"].includes(name);
+const isoDates = ["date_of_birth", "issue_date", "expiration_date"];
+const secret = name => ["password", "totp", "code", "number", "ssn", "license_number", "passport_number", "private_key", "account_number", "pin", "swift_code", "iban", "national_identification_number"].includes(name);
 let sendId = null;
 let totpTimer;
 function stopTotp() { clearTimeout(totpTimer); }
@@ -298,7 +308,7 @@ function clearVault() {
 // others: the account narrows the folders and collections to its own.
 const VIEW_ICONS = { home: "home", vault: "grid", favorites: "star", archive: "archive", trash: "trash" };
 const VIEWS = [["home", t("favoritesAndSuggestions")], ["vault", t("allItems")], ["favorites", t("favorites")], ["archive", t("archiveView")], ["trash", t("trash")]];
-const KINDS = [["", t("allTypes")], ["login", t("login")], ["passkey", t("passkey")], ["card", t("card")], ["identity", t("identity")], ["secure_note", t("secureNote")], ["ssh_key", t("sshKey")]];
+const KINDS = [["", t("allTypes")], ["login", t("login")], ["passkey", t("passkey")], ["card", t("card")], ["identity", t("identity")], ["secure_note", t("secureNote")], ["ssh_key", t("sshKey")], ["bank_account", t("bankAccount")], ["drivers_license", t("driversLicense")], ["passport", t("passport")]];
 const filterInput = { view: "view", account: "account-filter", collection: "collection", folder: "folder", kind: "kind" };
 const filterTitle = { view: t("viewFilter"), account: t("accountFilter"), collection: t("collectionFilter"), folder: t("folderFilter"), kind: t("typeFilter") };
 const filterDefaults = { view: "home", account: "", collection: "", folder: "", kind: "" };
@@ -742,6 +752,7 @@ function renderSearch(result, preview = false) {
   const sections = [
     ["suggestions", t("autofillSuggestions"), t("autofillSuggestions")], ["card", t("cards"), t("favoriteCards")], ["login", t("logins"), t("favoriteLogins")],
     ["secure_note", t("secureNotes"), t("favoriteSecureNotes")], ["identity", t("identities"), t("favoriteIdentities")], ["ssh_key", t("sshKeys"), t("favoriteSshKeys")],
+    ["bank_account", t("bankAccounts"), t("favoriteBankAccounts")], ["drivers_license", t("driversLicenses"), t("favoriteDriversLicenses")], ["passport", t("passports"), t("favoritePassports")],
   ];
   // Outside the Archive and Trash views, archived and trashed hits go below
   // the live ones, in a section that starts collapsed.
@@ -928,7 +939,7 @@ function itemRow(item, from) {
     actionButton(t("deletePermanently"), "trash", async () => { if (await purgeItem(item.id, item.name)) await search(); }, "danger"));
   else {
     if (!autofillExcluded && (item.matched || ["card", "identity"].includes(item.type))) { const fill = actionButton(t("fill"), "fill", async () => { try { await request("fill", { item: item.id, type: item.type }); flashCopied(fill, "", "ok"); } catch (_) { flashCopied(fill, "", "error"); } }); fill.title = t("fill"); fill.classList.add("item-fill"); fill.setAttribute("aria-label", t("fillItem", item.name)); actions.append(fill); }
-    const field = item.type === "login" ? "password" : item.type === "card" ? "number" : item.type === "identity" ? "email" : item.type === "ssh_key" ? "public_key" : "notes";
+    const field = item.type === "login" ? "password" : item.type === "card" ? "number" : item.type === "identity" ? "email" : ({ ssh_key: "public_key", bank_account: "iban", drivers_license: "license_number", passport: "passport_number" })[item.type] || "notes";
     const copy = actionButton(t("copy"), "copy", () => copyField(item.id, field, true, copy)); copy.title = t("copy"); copy.setAttribute("aria-label", t("copyValueLabel", copyNames[field] || t("fieldGeneric"))); actions.append(copy);
     const menu = element("details", null, "menu"); const summary = element("summary"); summary.append(icon("more")); summary.setAttribute("aria-label", t("actionsFor", item.name)); menu.append(summary);
     const entries = element("div");
@@ -978,7 +989,7 @@ function itemRow(item, from) {
   row.append(actions); return row;
 }
 if (typeof window !== "undefined") window.itemRow = itemRow;
-const copyNames = { password: t("fieldPassword"), username: t("fieldUsername"), totp: "TOTP", number: t("fieldCardNumber"), email: t("fieldEmail"), public_key: t("fieldPublicKey"), notes: t("fieldNotes") };
+const copyNames = { password: t("fieldPassword"), username: t("fieldUsername"), totp: "TOTP", number: t("fieldCardNumber"), email: t("fieldEmail"), public_key: t("fieldPublicKey"), iban: "IBAN", license_number: t("fieldLabelLicenseNumber"), passport_number: t("fieldLabelPassportNumber"), notes: t("fieldNotes") };
 // A copy button confirms in place (feedback.js); a toast is only used where
 // there is no button to change, like the row's menu.
 function flashCopied(trigger, text, kind = "ok") {
@@ -1009,6 +1020,10 @@ async function copyField(item, field, allowFallback = false, trigger = null) {
           return;
         } catch (_) {}
       }
+    } else if (field === "iban") {
+      try { await copyValue(item, "account_number"); } catch (_) { throw err; }
+      flashCopied(trigger, t("copiedValue", t("fieldLabelAccountNumber")));
+      return;
     }
     throw err;
   }
@@ -1234,7 +1249,7 @@ async function openDetail(item, trashed = false, from) {
     : data.type === "card"
       ? cardFieldOrder.map(name => entries.find(([field]) => field === name)).filter(Boolean)
         .concat(entries.filter(([field]) => !cardFieldOrder.includes(field)))
-      : entries;
+      : schema[data.type] ? [...entries].sort(([a], [b]) => schema[data.type].indexOf(a) - schema[data.type].indexOf(b)) : entries;
   for (const [field, value] of orderedEntries) {
     if (["type", "uris", "fido2_credentials", "totp"].includes(field) || value == null || value === "") continue;
     const label = fieldLabel(data.type, field);
@@ -1501,6 +1516,7 @@ function renderEditFields(data = {}) {
   for (const name of schema[type]) {
     const label = element("label", fieldLabel(type, name)); const input = element(name === "private_key" || name === "public_key" ? "textarea" : "input");
     input.id = `field-${name}`; putText(input, data[name]); input.autocomplete = "off"; input.spellcheck = false;
+    if (isoDates.includes(name)) input.placeholder = "YYYY-MM-DD";
     if (input.tagName === "INPUT") input.type = secret(name) ? "password" : "text";
     else if (secret(name)) input.classList.add("is-masked"); // a textarea has no password type: CSS hides the text
     if (input.type === "password" || input.classList.contains("is-masked")) {
@@ -1747,7 +1763,7 @@ async function renderNewCollections(chosen = []) {
 $("edit-account").addEventListener("change", () => { renderAccountPicker(); updatePlacementSummary(); if (!currentItem) renderNewCollections(); });
 // The type as tiles above the name: it decides which fields follow. The
 // hidden select stays the source of truth.
-const TYPE_TILES = [["login", "login", "key"], ["card", "card", "card"], ["identity", "identity", "identity"], ["secure_note", "secureNote", "note"], ["ssh_key", "sshKey", "terminal"]];
+const TYPE_TILES = [["login", "login", "key"], ["card", "card", "card"], ["identity", "identity", "identity"], ["secure_note", "secureNote", "note"], ["ssh_key", "sshKey", "terminal"], ["bank_account", "bankAccount", "bank"], ["drivers_license", "driversLicense", "license"], ["passport", "passport", "passport"]];
 function renderTypeTiles() {
   const select = $("edit-type");
   $("edit-type-tiles").replaceChildren(...TYPE_TILES.map(([value, key, name]) => {

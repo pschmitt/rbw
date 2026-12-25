@@ -3943,6 +3943,8 @@ pub enum FieldKind {
     SshPrivateKey,
     SshPublicKey,
     SshFingerprint,
+    // A field of a bank account, driver's license or passport, by name.
+    Document(&'static str),
 }
 
 // The types of item the add form can create.
@@ -3953,15 +3955,21 @@ pub enum NewItemKind {
     Identity,
     SecureNote,
     SshKey,
+    BankAccount,
+    DriversLicense,
+    Passport,
 }
 
 impl NewItemKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Login,
         Self::Card,
         Self::Identity,
         Self::SecureNote,
         Self::SshKey,
+        Self::BankAccount,
+        Self::DriversLicense,
+        Self::Passport,
     ];
 
     pub fn label(self) -> &'static str {
@@ -3971,6 +3979,11 @@ impl NewItemKind {
             Self::Identity => "Identity",
             Self::SecureNote => "Secure note",
             Self::SshKey => "SSH key",
+            Self::BankAccount => rbw::document::Kind::BankAccount.label(),
+            Self::DriversLicense => {
+                rbw::document::Kind::DriversLicense.label()
+            }
+            Self::Passport => rbw::document::Kind::Passport.label(),
         }
     }
 
@@ -4018,6 +4031,15 @@ impl NewItemKind {
                 public_key: None,
                 fingerprint: None,
             },
+            Self::BankAccount => {
+                EditableData::BankAccount(rbw::document::Values::default())
+            }
+            Self::DriversLicense => {
+                EditableData::DriversLicense(rbw::document::Values::default())
+            }
+            Self::Passport => {
+                EditableData::Passport(rbw::document::Values::default())
+            }
         };
         EditableCipher {
             name: String::new(),
@@ -4340,7 +4362,25 @@ fn build_fields(base: &EditableCipher) -> Vec<FormField> {
                 opt(fingerprint),
             ));
         }
-        EditableData::SecureNote | EditableData::Unknown { .. } => {}
+        EditableData::BankAccount(_)
+        | EditableData::DriversLicense(_)
+        | EditableData::Passport(_)
+        | EditableData::SecureNote
+        | EditableData::Unknown { .. } => {}
+    }
+    if let Some((kind, values)) = base.data.document() {
+        f.extend(kind.fields().iter().map(|field| {
+            let new = if field.secret {
+                FormField::secret
+            } else {
+                FormField::text
+            };
+            new(
+                field.label,
+                FieldKind::Document(field.name),
+                values.get(field.name).unwrap_or(""),
+            )
+        }));
     }
     f.push(FormField::text(
         "Folder",
@@ -4440,6 +4480,14 @@ fn apply_field(base: &mut EditableCipher, kind: FieldKind, v: String) {
         return;
     }
     match kind {
+        FieldKind::Document(name) => {
+            if let EditableData::BankAccount(values)
+            | EditableData::DriversLicense(values)
+            | EditableData::Passport(values) = &mut base.data
+            {
+                values.set(name, v);
+            }
+        }
         FieldKind::Name => base.name = v,
         FieldKind::Folder => base.folder = non_empty(v),
         FieldKind::Notes => base.notes = non_empty(v),
@@ -5019,6 +5067,20 @@ fn copy_targets(detail: &DecryptedCipher) -> Vec<CopyTarget> {
                 passport_number.as_deref(),
                 true,
             );
+        }
+        DecryptedData::BankAccount(_)
+        | DecryptedData::DriversLicense(_)
+        | DecryptedData::Passport(_) => {
+            if let Some((kind, values)) = detail.data.document() {
+                for (field, value) in values.fields(kind) {
+                    push_target(
+                        &mut out,
+                        field.label,
+                        Some(value),
+                        field.secret,
+                    );
+                }
+            }
         }
         DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
         DecryptedData::SshKey {
@@ -6140,6 +6202,15 @@ mod test {
                     | (NewItemKind::Identity, EditableData::Identity { .. })
                     | (NewItemKind::SecureNote, EditableData::SecureNote)
                     | (NewItemKind::SshKey, EditableData::SshKey { .. })
+                    | (
+                        NewItemKind::BankAccount,
+                        EditableData::BankAccount(_)
+                    )
+                    | (
+                        NewItemKind::DriversLicense,
+                        EditableData::DriversLicense(_)
+                    )
+                    | (NewItemKind::Passport, EditableData::Passport(_))
             );
             assert!(same_type, "{kind:?}: wrong item type");
         }

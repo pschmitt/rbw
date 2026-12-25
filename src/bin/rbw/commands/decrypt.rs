@@ -37,6 +37,29 @@ impl BatchRequests {
     }
 }
 
+// The values that can be decrypted; `lost_fields` finds the others.
+fn decrypt_values(
+    values: &rbw::document::Values,
+    entry: &rbw::db::Entry,
+) -> rbw::document::Values {
+    values
+        .iter()
+        .filter_map(|(name, value)| {
+            match crate::actions::decrypt(
+                value,
+                entry.key.as_deref(),
+                entry.org_id.as_deref(),
+            ) {
+                Ok(value) => Some((name.to_string(), value)),
+                Err(e) => {
+                    log::warn!("failed to decrypt {name}: {e}");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
 pub(super) fn entry_type_name(data: &rbw::db::EntryData) -> &'static str {
     match data {
         rbw::db::EntryData::Login { .. } => "Login",
@@ -44,6 +67,9 @@ pub(super) fn entry_type_name(data: &rbw::db::EntryData) -> &'static str {
         rbw::db::EntryData::SshKey { .. } => "SSH Key",
         rbw::db::EntryData::SecureNote => "Note",
         rbw::db::EntryData::Card { .. } => "Card",
+        rbw::db::EntryData::BankAccount(_) => "Bank account",
+        rbw::db::EntryData::DriversLicense(_) => "Driver's license",
+        rbw::db::EntryData::Passport(_) => "Passport",
         rbw::db::EntryData::Unknown { .. } => "Unsupported",
     }
 }
@@ -60,6 +86,9 @@ pub(super) fn decrypted_entry_type_name(
         DecryptedData::SshKey { .. } => "SSH Key",
         DecryptedData::SecureNote => "Note",
         DecryptedData::Card { .. } => "Card",
+        DecryptedData::BankAccount(_) => "Bank account",
+        DecryptedData::DriversLicense(_) => "Driver's license",
+        DecryptedData::Passport(_) => "Passport",
         DecryptedData::Unknown { .. } => "Unsupported",
     }
 }
@@ -393,8 +422,20 @@ impl SearchCipherPlan {
                 sensitive_fields
                     .extend(push_opt(private_key.as_ref(), requests));
             }
-            rbw::db::EntryData::SecureNote
+            rbw::db::EntryData::BankAccount(_)
+            | rbw::db::EntryData::DriversLicense(_)
+            | rbw::db::EntryData::Passport(_)
+            | rbw::db::EntryData::SecureNote
             | rbw::db::EntryData::Unknown { .. } => {}
+        }
+        if let Some((kind, values)) = entry.data.document() {
+            for value in values.secrets(kind) {
+                sensitive_fields.push(requests.push(
+                    value,
+                    entry.key.as_deref(),
+                    entry.org_id.as_deref(),
+                ));
+            }
         }
         for field in &entry.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -596,8 +637,16 @@ pub(super) fn decrypt_search_cipher(
             rbw::db::EntryData::SshKey { private_key, .. } => {
                 sf.extend(decrypt_opt(private_key.as_ref()));
             }
-            rbw::db::EntryData::SecureNote
+            rbw::db::EntryData::BankAccount(_)
+            | rbw::db::EntryData::DriversLicense(_)
+            | rbw::db::EntryData::Passport(_)
+            | rbw::db::EntryData::SecureNote
             | rbw::db::EntryData::Unknown { .. } => {}
+        }
+        if let Some((kind, values)) = entry.data.document() {
+            for value in values.secrets(kind) {
+                sf.extend(decrypt_opt(Some(&value.to_string())));
+            }
         }
         for field in &entry.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -683,7 +732,14 @@ pub(super) fn decrypted_cipher_to_search(
             DecryptedData::SshKey { private_key, .. } => {
                 sf.extend(private_key.clone());
             }
-            DecryptedData::SecureNote | DecryptedData::Unknown { .. } => {}
+            DecryptedData::BankAccount(_)
+            | DecryptedData::DriversLicense(_)
+            | DecryptedData::Passport(_)
+            | DecryptedData::SecureNote
+            | DecryptedData::Unknown { .. } => {}
+        }
+        if let Some((kind, values)) = decrypted.data.document() {
+            sf.extend(values.secrets(kind).map(str::to_string));
         }
         for field in &decrypted.fields {
             if field.ty == Some(rbw::api::FieldType::Hidden) {
@@ -1147,6 +1203,15 @@ pub fn decrypt_cipher(
                 entry.org_id.as_deref(),
             ),
         },
+        rbw::db::EntryData::BankAccount(values) => {
+            DecryptedData::BankAccount(decrypt_values(values, entry))
+        }
+        rbw::db::EntryData::DriversLicense(values) => {
+            DecryptedData::DriversLicense(decrypt_values(values, entry))
+        }
+        rbw::db::EntryData::Passport(values) => {
+            DecryptedData::Passport(decrypt_values(values, entry))
+        }
         rbw::db::EntryData::Unknown { cipher_type } => {
             DecryptedData::Unknown {
                 cipher_type: *cipher_type,

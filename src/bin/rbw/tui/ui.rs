@@ -962,6 +962,27 @@ fn detail_lines_with_scope(
                 }
             }
         }
+        DecryptedData::BankAccount(_)
+        | DecryptedData::DriversLicense(_)
+        | DecryptedData::Passport(_) => {
+            if let Some((kind, values)) = detail.data.document() {
+                for (field, value) in values.fields(kind) {
+                    let label = field.label.to_lowercase();
+                    if field.secret {
+                        lines.push(secret_row(
+                            &label,
+                            value,
+                            reveal,
+                            query,
+                            commands::SearchField::Secret,
+                            "",
+                        ));
+                    } else {
+                        lines.push(row(&label, value.to_string()));
+                    }
+                }
+            }
+        }
         DecryptedData::SecureNote => {}
         DecryptedData::Unknown { cipher_type } => {
             lines.push(row(
@@ -1153,6 +1174,9 @@ fn type_name(data: &DecryptedData) -> &'static str {
         DecryptedData::Identity { .. } => "Identity",
         DecryptedData::SecureNote => "Secure note",
         DecryptedData::SshKey { .. } => "SSH key",
+        DecryptedData::BankAccount(_) => "Bank account",
+        DecryptedData::DriversLicense(_) => "Driver's license",
+        DecryptedData::Passport(_) => "Passport",
         DecryptedData::Unknown { .. } => "Unsupported",
     }
 }

@@ -1423,6 +1423,13 @@ fn dispatch(
                             rbw::db::EntryData::Identity { .. } => "identity",
                             rbw::db::EntryData::SecureNote => "secure_note",
                             rbw::db::EntryData::SshKey { .. } => "ssh_key",
+                            rbw::db::EntryData::BankAccount(_) => {
+                                "bank_account"
+                            }
+                            rbw::db::EntryData::DriversLicense(_) => {
+                                "drivers_license"
+                            }
+                            rbw::db::EntryData::Passport(_) => "passport",
                             rbw::db::EntryData::Unknown { .. } => {
                                 "unsupported"
                             }
@@ -1501,7 +1508,18 @@ fn dispatch(
                                 false,
                                 0,
                             ),
-                            _ => (folder_name.clone(), false, 0),
+                            data => (
+                                data.document()
+                                    .and_then(|(kind, values)| {
+                                        kind.subtitle(|name| {
+                                            decrypt(entry, values.get(name)?)
+                                                .ok()
+                                        })
+                                    })
+                                    .or_else(|| folder_name.clone()),
+                                false,
+                                0,
+                            ),
                         };
                         if (site_only && !matched)
                             || (view.as_deref() == Some("home")
@@ -1752,7 +1770,10 @@ fn dispatch(
                                 "fingerprint",
                                 "private_key"
                             ]
-                            .contains(&field.as_str()),
+                            .contains(&field.as_str())
+                                || rbw::document::Kind::ALL
+                                    .iter()
+                                    .any(|kind| kind.field(&field).is_some()),
                             "unsupported field"
                         );
                         let encrypted = serde_json::to_value(&entry.data)?;
@@ -2686,6 +2707,9 @@ fn search_metadata(
             rbw::db::EntryData::Identity { .. } => "identity",
             rbw::db::EntryData::SecureNote => "secure_note",
             rbw::db::EntryData::SshKey { .. } => "ssh_key",
+            rbw::db::EntryData::BankAccount(_) => "bank_account",
+            rbw::db::EntryData::DriversLicense(_) => "drivers_license",
+            rbw::db::EntryData::Passport(_) => "passport",
             rbw::db::EntryData::Unknown { .. } => "unsupported",
         };
         if kind.is_some_and(|k| k != ty && !(k == "passkey" && matches!(&entry.data, rbw::db::EntryData::Login { fido2_credentials, .. } if !fido2_credentials.is_empty()))) { continue; }
@@ -2733,7 +2757,17 @@ fn search_metadata(
                     push(value, key, org);
                 }
             }
-            _ => {}
+            data => {
+                if let Some((kind, values)) = data.document() {
+                    for value in kind
+                        .subtitle_fields()
+                        .iter()
+                        .filter_map(|name| values.get(name))
+                    {
+                        push(value, key, org);
+                    }
+                }
+            }
         }
     }
     let count = requests.len();

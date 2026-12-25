@@ -19,6 +19,12 @@ pub enum TemplateKind {
     SecureNote,
     #[value(name = "item.sshkey")]
     SshKey,
+    #[value(name = "item.bankaccount")]
+    BankAccount,
+    #[value(name = "item.driverslicense")]
+    DriversLicense,
+    #[value(name = "item.passport")]
+    Passport,
     #[value(name = "item.field")]
     Field,
     #[value(name = "item.uri")]
@@ -60,6 +66,16 @@ fn field() -> EditableCustomField {
         ty: Some("text".to_string()),
         linked: None,
     }
+}
+
+fn document(kind: rbw::document::Kind) -> EditableData {
+    EditableData::from_document(
+        kind,
+        kind.fields()
+            .iter()
+            .map(|field| (field.name.to_string(), String::new()))
+            .collect(),
+    )
 }
 
 fn identity() -> EditableData {
@@ -122,6 +138,15 @@ pub fn template_value(
             public_key: some(),
             fingerprint: some(),
         }),
+        TemplateKind::BankAccount => {
+            cipher(document(rbw::document::Kind::BankAccount))
+        }
+        TemplateKind::DriversLicense => {
+            cipher(document(rbw::document::Kind::DriversLicense))
+        }
+        TemplateKind::Passport => {
+            cipher(document(rbw::document::Kind::Passport))
+        }
         TemplateKind::Field => Ok(serde_json::to_value(field())?),
         TemplateKind::Uri => Ok(serde_json::to_value(uri())?),
         TemplateKind::Folder => Ok(serde_json::json!({ "name": "" })),
@@ -160,6 +185,9 @@ mod tests {
             TemplateKind::Identity,
             TemplateKind::SecureNote,
             TemplateKind::SshKey,
+            TemplateKind::BankAccount,
+            TemplateKind::DriversLicense,
+            TemplateKind::Passport,
         ] {
             let value = template_value(kind).unwrap();
             let cipher: EditableCipher = serde_json::from_value(value)
@@ -181,6 +209,9 @@ mod tests {
         assert_eq!(ty(TemplateKind::Identity), "identity");
         assert_eq!(ty(TemplateKind::SecureNote), "secure_note");
         assert_eq!(ty(TemplateKind::SshKey), "ssh_key");
+        assert_eq!(ty(TemplateKind::BankAccount), "bank_account");
+        assert_eq!(ty(TemplateKind::DriversLicense), "drivers_license");
+        assert_eq!(ty(TemplateKind::Passport), "passport");
     }
 
     #[test]

@@ -132,7 +132,7 @@ details.menu button:hover { background:var(--panel); }
 
 .actions { display:flex; gap:10px; flex-wrap:wrap; margin:10px 0; }
 .actions button { margin:0; }
-button + button:not(.header-group button, .title-dropdown button, .field-actions button, .item-actions button, .actions button, .passkey-alternatives button, .passkey-choices button) { margin-left:8px; }
+button + button:not(.header-group button, .type-tiles button, .title-dropdown button, .field-actions button, .item-actions button, .actions button, .passkey-alternatives button, .passkey-choices button) { margin-left:8px; }
 .hint { font-size:12px; color:var(--muted); }
 .empty { padding:35px 15px; text-align:center; color:var(--muted); }
 .origin { padding:12px; background:var(--raised); border:1px solid var(--accent); border-radius:8px; overflow-wrap:anywhere; font-weight:600; color:var(--accent); }
@@ -1001,7 +1001,7 @@ html[data-page=locked] button.avatar { animation:rage-shake 1.8s linear infinite
 .follow-picker button { margin:0; }
 /* The editor's type tiles, and the collapsible card with account,
    collections and folder; its summary repeats them as chips. */
-.type-tiles { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin:4px 0 10px; }
+.type-tiles { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin:4px 0 10px; }
 .type-tile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:56px; padding:6px 2px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:11px; line-height:1.2; text-align:center; }
 .type-tile .svg-icon { width:19px; height:19px; }
 .type-tile:hover:not(:disabled) { color:var(--text); border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); }

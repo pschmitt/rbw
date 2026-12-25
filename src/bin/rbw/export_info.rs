@@ -45,6 +45,9 @@ pub struct Info {
     pub cards: usize,
     pub identities: usize,
     pub ssh_keys: usize,
+    pub bank_accounts: usize,
+    pub drivers_licenses: usize,
+    pub passports: usize,
     pub other_entries: usize,
     pub entries_with_notes: usize,
     pub passkeys: usize,
@@ -73,6 +76,11 @@ impl Info {
             "Card" | "card" => self.cards += 1,
             "Identity" | "identity" => self.identities += 1,
             "SshKey" | "sshKey" | "ssh_key" => self.ssh_keys += 1,
+            "BankAccount" | "bank_account" => self.bank_accounts += 1,
+            "DriversLicense" | "drivers_license" => {
+                self.drivers_licenses += 1;
+            }
+            "Passport" | "passport" => self.passports += 1,
             _ => self.other_entries += 1,
         }
     }
@@ -291,7 +299,8 @@ fn summarize_bitwarden(
             3 => "Card",
             4 => "Identity",
             5 => "SshKey",
-            _ => "",
+            number => rbw::document::Kind::from_number(number.into())
+                .map_or("", rbw::document::Kind::pascal),
         });
         if has_text(item.notes.as_deref()) {
             info.entries_with_notes += 1;
@@ -403,6 +412,9 @@ fn print_human(info: &Info) {
     println!("  cards: {}", info.cards);
     println!("  identities: {}", info.identities);
     println!("  SSH keys: {}", info.ssh_keys);
+    println!("  bank accounts: {}", info.bank_accounts);
+    println!("  driver's licenses: {}", info.drivers_licenses);
+    println!("  passports: {}", info.passports);
     println!("  other entries: {}", info.other_entries);
     println!("entries with notes: {}", info.entries_with_notes);
     println!("passkeys: {}", info.passkeys);

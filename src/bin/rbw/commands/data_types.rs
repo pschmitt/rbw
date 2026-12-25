@@ -44,12 +44,17 @@ pub enum DecryptedData {
         fingerprint: Option<String>,
         private_key: Option<String>,
     },
-    /// A cipher type newer than rbw (bank account, passport, ...): listed by
+    BankAccount(rbw::document::Values),
+    DriversLicense(rbw::document::Values),
+    Passport(rbw::document::Values),
+    /// A cipher type newer than rbw: listed by
     /// name, nothing more.
     Unknown {
         cipher_type: u32,
     },
 }
+
+rbw::document_variants!(DecryptedData);
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(test, derive(Eq, PartialEq))]
@@ -218,12 +223,17 @@ pub enum EditableData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fingerprint: Option<String>,
     },
+    BankAccount(rbw::document::Values),
+    DriversLicense(rbw::document::Values),
+    Passport(rbw::document::Values),
     // Never editable: it only stands in for a cipher type rbw doesn't know,
     // so that listing, showing and a refused edit can say so.
     Unknown {
         cipher_type: u32,
     },
 }
+
+rbw::document_variants!(EditableData);
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct EditableUri {

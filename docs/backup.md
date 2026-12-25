@@ -90,9 +90,9 @@ A backup that is missing something says so and names the items:
 - **Items that can't be decrypted**, wholly or in part: the backup is
   written, but the command fails, and `LAST_BACKUP` and `bw-export-latest`
   stay at the last good one.
-- **Items of a type rbw doesn't support** (bank account, passport, driver's
-  licence): the backup only has their names. The command still succeeds; back
-  these items up with another client.
+- **Items of a type rbw doesn't support** (one that Bitwarden added after
+  this version of rbw): the backup only has their names. The command still
+  succeeds; back these items up with another client.
 
 In both cases no old backup is deleted, whatever `--retention-days` says, as
 an older one may have what this one lacks. With an item of an unsupported type
@@ -119,7 +119,7 @@ specific one:
   the passphrase handling note further down).
 * `bitwarden-zip` -- Bitwarden's "zip (with attachments)" export.
 * `bitwarden-csv` -- Bitwarden's CSV export. Only Login and Secure Note
-  items have CSV columns upstream, so Card/Identity/SSH-key items are
+  items have CSV columns upstream, so items of any other type are
   skipped on export (with a warning) and can't round-trip through this
   format at all.
 

@@ -143,7 +143,21 @@ pub(super) enum ImportedData {
         #[serde(default)]
         private_key: Option<String>,
     },
+    BankAccount(
+        #[serde(deserialize_with = "rbw::document::deserialize_flattened")]
+        rbw::document::Values,
+    ),
+    DriversLicense(
+        #[serde(deserialize_with = "rbw::document::deserialize_flattened")]
+        rbw::document::Values,
+    ),
+    Passport(
+        #[serde(deserialize_with = "rbw::document::deserialize_flattened")]
+        rbw::document::Values,
+    ),
 }
+
+rbw::document_variants!(ImportedData);
 
 // Mirrors the (still-unlanded, as of this writing) `ExportedAttachment`
 // shape from `rbw export --attachments`. Kept as raw `serde_json::Value`s on
@@ -240,7 +254,7 @@ where
 fn test_import_skips_items_the_export_could_not_read() {
     let vault: ImportedVault = serde_json::from_str(
         r#"{"entries": [
-            {"id": "1", "name": "a", "type": "Unknown", "cipher_type": 6, "fields": [], "history": []},
+            {"id": "1", "name": "a", "type": "Unknown", "cipher_type": 9, "fields": [], "history": []},
             {"id": "2", "name": "b", "type": "SecureNote", "fields": [], "history": []}
         ]}"#,
     )
@@ -471,7 +485,15 @@ pub(super) fn bw_item_data(
                 private_key: ssh_key.and_then(|k| k.private_key.clone()),
             })
         }
-        _ => None,
+        number => {
+            let kind = rbw::document::Kind::from_number(number.into())?;
+            let values = item
+                .document(kind)
+                .map_or_else(rbw::document::Values::default, |value| {
+                    rbw::document::Values::from_wire(kind, value)
+                });
+            Some(ImportedData::from_document(kind, values))
+        }
     }
 }
 
@@ -582,7 +604,20 @@ pub(super) fn exported_vault_to_bw(
             let (ty, login, card, identity, ssh_key) =
                 bw_data_from_decrypted(&entry.data);
 
+            let document = |kind| {
+                entry
+                    .data
+                    .document()
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, values)| values.to_wire(kind))
+            };
+
             crate::import_bitwarden::BwItem {
+                bank_account: document(rbw::document::Kind::BankAccount),
+                drivers_license: document(
+                    rbw::document::Kind::DriversLicense,
+                ),
+                passport: document(rbw::document::Kind::Passport),
                 id: Some(entry.id.clone()),
                 organization_id: entry.org_id.clone(),
                 folder_id: entry
@@ -773,6 +808,15 @@ pub(super) fn bw_data_from_decrypted(
         ),
         DecryptedData::SecureNote => (2, None, None, None, None),
         // never exported (see the filter in `exported_vault_to_bw`)
+        DecryptedData::BankAccount(_)
+        | DecryptedData::DriversLicense(_)
+        | DecryptedData::Passport(_) => {
+            // The caller adds the data.
+            let number = data.document().map_or(0, |(kind, _)| {
+                u16::try_from(kind.number()).unwrap_or(0)
+            });
+            (number, None, None, None, None)
+        }
         DecryptedData::Unknown { .. } => (0, None, None, None, None),
         DecryptedData::SshKey {
             public_key,
@@ -891,6 +935,15 @@ pub(super) fn imported_data_to_editable(data: &ImportedData) -> EditableData {
             company: company.clone(),
         },
         ImportedData::SecureNote => EditableData::SecureNote,
+        ImportedData::BankAccount(values) => {
+            EditableData::BankAccount(values.clone())
+        }
+        ImportedData::DriversLicense(values) => {
+            EditableData::DriversLicense(values.clone())
+        }
+        ImportedData::Passport(values) => {
+            EditableData::Passport(values.clone())
+        }
         ImportedData::SshKey {
             public_key,
             fingerprint,
@@ -1026,6 +1079,15 @@ pub(super) fn imported_data_to_decrypted(
             company: company.clone(),
         },
         ImportedData::SecureNote => DecryptedData::SecureNote,
+        ImportedData::BankAccount(values) => {
+            DecryptedData::BankAccount(values.clone())
+        }
+        ImportedData::DriversLicense(values) => {
+            DecryptedData::DriversLicense(values.clone())
+        }
+        ImportedData::Passport(values) => {
+            DecryptedData::Passport(values.clone())
+        }
         ImportedData::SshKey {
             public_key,
             fingerprint,

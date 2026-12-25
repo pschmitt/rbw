@@ -762,4 +762,21 @@ mod tests {
         let mut unknown = json!({"type": 99, "name": enc(&user, "x")});
         assert!(!seal(&mut unknown, None, &user, &user).unwrap());
     }
+
+    #[test]
+    fn documents_have_the_fields_of_their_blobs() {
+        for kind in crate::document::Kind::ALL {
+            let blob = ITEM_TYPES
+                .iter()
+                .find(|ty| ty.number == u64::from(kind.number()))
+                .unwrap();
+            assert_eq!(blob.name, kind.wire());
+            let mut blob = blob.fields.to_vec();
+            let mut table: Vec<_> =
+                kind.fields().iter().map(|field| field.wire).collect();
+            blob.sort_unstable();
+            table.sort_unstable();
+            assert_eq!(blob, table);
+        }
+    }
 }
