@@ -264,6 +264,7 @@ pub(super) fn save_to_file(
     let vault = ExportedVault {
         entries,
         collections,
+        incomplete: Vec::new(),
     };
     match format {
         crate::import_bitwarden::DetectedFormat::Rbw => {

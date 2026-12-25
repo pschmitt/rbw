@@ -8,6 +8,12 @@ use super::*;
 //   DIR/bw-export-latest -> the newest export
 //   DIR/LAST_BACKUP          unix time of the last successful backup
 //
+// A backup that lacks the contents of some items never replaces older ones,
+// which may still have them: nothing is deleted then. Items that can't be
+// decrypted make the run fail as well (the backup is kept, but neither
+// `bw-export-latest` nor `LAST_BACKUP` moves on). Items of a type rbw
+// doesn't support don't: that would fail every run for good.
+//
 // The export is written under a temporary name and renamed into place, so a
 // failed run never leaves a truncated file behind that looks like a backup.
 const BACKUP_PREFIX: &str = "bw-export-";
@@ -50,7 +56,14 @@ pub fn backup(
     let path = dir.join(&name);
     let partial = dir.join(format!(".{name}.partial"));
 
-    let vault = build_exported_vault(attachments, None, None, false, false)?;
+    let vault = build_exported_vault(
+        attachments,
+        None,
+        None,
+        false,
+        false,
+        OnUndecryptable::Report,
+    )?;
     let db = load_db()?;
     let written = write_exported_vault(
         crate::import_bitwarden::ExportFormat::Rbw,
@@ -66,6 +79,27 @@ pub fn backup(
     std::fs::rename(&partial, &path).with_context(|| {
         format!("failed to move the backup into place at {}", path.display())
     })?;
+
+    let outcome = BackupOutcome::of(&vault.incomplete);
+    warn_incomplete(
+        &vault.incomplete,
+        IncompleteKind::Unsupported,
+        "item(s) are of a type rbw doesn't support; the backup only has \
+         their names, so back them up with another client",
+    );
+    warn_incomplete(
+        &vault.incomplete,
+        IncompleteKind::Undecryptable,
+        "item(s) couldn't be decrypted completely; the backup lacks (some \
+         of) their contents",
+    );
+    if outcome == BackupOutcome::Failed {
+        anyhow::bail!(
+            "wrote an incomplete backup to {}: some items couldn't be \
+             decrypted. Older backups are kept",
+            path.display()
+        );
+    }
 
     let latest = dir.join(BACKUP_LATEST);
     let latest_tmp = dir.join(format!(".{BACKUP_LATEST}.tmp"));
@@ -84,6 +118,16 @@ pub fn backup(
         vault.entries.len(),
     );
 
+    if outcome == BackupOutcome::KeepOld {
+        if retention_days > 0 {
+            eprintln!(
+                "{} not deleting old backups, because this one is missing \
+                 the contents of the items named above",
+                style::warning("Warning:", c),
+            );
+        }
+        return Ok(());
+    }
     let removed = prune_backups(dir, retention_days, &name, now)?;
     if removed > 0 {
         eprintln!(
@@ -92,6 +136,29 @@ pub fn backup(
         );
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BackupOutcome {
+    Complete,
+    // Successful, but older backups may have more: don't delete them.
+    KeepOld,
+    Failed,
+}
+
+impl BackupOutcome {
+    pub(super) fn of(incomplete: &[IncompleteEntry]) -> Self {
+        if incomplete.is_empty() {
+            Self::Complete
+        } else if incomplete
+            .iter()
+            .any(|entry| entry.kind == IncompleteKind::Undecryptable)
+        {
+            Self::Failed
+        } else {
+            Self::KeepOld
+        }
+    }
 }
 
 // Deletes the backups in `dir` older than `retention_days` days (0 keeps

@@ -216,6 +216,13 @@ PYEOF
         "$RBW" list --fields id,name | grep "$CORRUPT" | grep -q "can't be decrypted"
         run "$RBW" set -y --password overwritten "$CORRUPT"
         [ "$status" -ne 0 ]
+        # A backup says what it is missing, and doesn't count as a success.
+        run "$RBW" backup "$WORKDIR/backups"
+        [ "$status" -ne 0 ]
+        [[ "$output" == *"$CORRUPT"* ]]
+        ls "$WORKDIR/backups"/bw-export-*.json
+        [ ! -e "$WORKDIR/backups/LAST_BACKUP" ]
+        [ ! -e "$WORKDIR/backups/bw-export-latest" ]
         # A backup made now must stay usable: importing it leaves this one out.
         "$RBW" export --output "$WORKDIR/export.json"
         python3 - "$WORKDIR/export.json" "$CORRUPT" <<'PYEOF'
@@ -234,6 +241,8 @@ PYEOF
         "$RBW" sync
         [ "$("$RBW" list --fields id | wc -l)" -eq "$COUNT" ]
     fi
+    "$RBW" backup "$WORKDIR/backups"
+    [ -e "$WORKDIR/backups/LAST_BACKUP" ]
     "$RBW" get --json "$ID2" >/dev/null # must not error even though its history is now unreadable
     "$RBW" get --json "$ID1" >/dev/null # a totally unrelated entry must still work
     "$RBW" list e2e-entry-3 --fields id,name | grep -q e2e-entry-3

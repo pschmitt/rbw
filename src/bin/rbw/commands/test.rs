@@ -2357,6 +2357,7 @@ fn test_load_from_file_reads_plain_json_export() {
             }],
         }],
         collections: vec![],
+        incomplete: vec![],
     };
     let json = serde_json::to_string(&vault).unwrap();
     let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -3925,6 +3926,7 @@ fn test_gpg_symmetric_encrypt_round_trip() {
     let vault = ExportedVault {
         entries: vec![entry],
         collections: vec![],
+        incomplete: vec![],
     };
 
     let archive = build_export_tar_gz(&vault).unwrap();
@@ -3996,6 +3998,7 @@ fn test_gpg_encrypt_decrypt_round_trip_via_passphrase_fd() {
     let vault = ExportedVault {
         entries: vec![sample_exported_entry(vec![])],
         collections: vec![],
+        incomplete: vec![],
     };
     let passphrase = "correct horse battery staple";
 
@@ -4031,6 +4034,7 @@ fn test_gpg_round_trip_survives_payloads_larger_than_pipe_buffer() {
             data_base64: rbw::base64::encode(&attachment_bytes),
         }])],
         collections: vec![],
+        incomplete: vec![],
     };
     let passphrase = "correct horse battery staple";
 
@@ -4498,6 +4502,7 @@ fn test_exported_vault_to_bw_converts_rbw_export_shape() {
             org_id: "org1".to_string(),
             name: "Engineering".to_string(),
         }],
+        incomplete: vec![],
     };
 
     let (bw, attachments) = exported_vault_to_bw(&vault);
@@ -5077,7 +5082,7 @@ fn test_plan_mirror_matches_by_source_id_not_name() {
         mirror_dest("same", Some("v1:b:d2".to_string())),
         mirror_dest("same", Some("v1:a:old".to_string())),
     ];
-    let plan = plan_mirror(&sources, &dests);
+    let plan = plan_mirror(&sources, &dests, &[]);
     assert_eq!(
         plan.actions,
         vec![MirrorAction::Update(1), MirrorAction::Unchanged(0)]
@@ -5098,7 +5103,7 @@ fn test_plan_mirror_creates_missing_and_reports_stale() {
         // A second copy of "a" (e.g. an old duplicate) is stale too.
         mirror_dest("kept", Some("v1:a:d1".to_string())),
     ];
-    let plan = plan_mirror(&sources, &dests);
+    let plan = plan_mirror(&sources, &dests, &[]);
     assert_eq!(
         plan.actions,
         vec![MirrorAction::Unchanged(0), MirrorAction::Create]
@@ -5121,7 +5126,7 @@ fn test_plan_mirror_adopts_unmapped_copies_by_key_pairwise() {
         mirror_dest("other", None),
         mirror_dest("dup", None),
     ];
-    let plan = plan_mirror(&sources, &dests);
+    let plan = plan_mirror(&sources, &dests, &[]);
     assert_eq!(
         plan.actions,
         vec![
@@ -5138,7 +5143,7 @@ fn test_plan_mirror_never_reuses_copies_of_another_organization() {
     let sources = [mirror_source("a", "x", "d1")];
     let mut foreign = mirror_dest("x", Some("v1:a:d1".to_string()));
     foreign.org_ok = false;
-    let plan = plan_mirror(&sources, &[foreign]);
+    let plan = plan_mirror(&sources, &[foreign], &[]);
     assert_eq!(plan.actions, vec![MirrorAction::Create]);
     assert_eq!(plan.stale, vec![0]);
 }
@@ -5150,6 +5155,7 @@ fn test_plan_mirror_updates_when_attachment_count_differs() {
     let plan = plan_mirror(
         &[source],
         &[mirror_dest("x", Some("v1:a:d1".to_string()))],
+        &[],
     );
     assert_eq!(plan.actions, vec![MirrorAction::Update(0)]);
 
@@ -5159,8 +5165,218 @@ fn test_plan_mirror_updates_when_attachment_count_differs() {
     let mut dest = mirror_dest("x", Some("v1:a:d1".to_string()));
     dest.attachments = 3;
     assert_eq!(
-        plan_mirror(&[source], &[dest]).actions,
+        plan_mirror(&[source], &[dest], &[]).actions,
         vec![MirrorAction::Unchanged(0)]
+    );
+}
+
+fn held_source(id: &str, name: Option<&str>) -> IncompleteEntry {
+    IncompleteEntry {
+        id: id.to_string(),
+        org_id: None,
+        name: name.map(str::to_string),
+        key: name.map(|name| (name.to_string(), None)),
+        kind: IncompleteKind::Undecryptable,
+    }
+}
+
+#[test]
+fn test_plan_mirror_keeps_copies_of_unreadable_sources() {
+    let sources = [mirror_source("a", "kept", "d1")];
+    let dests = [
+        mirror_dest("kept", Some("v1:a:d1".to_string())),
+        mirror_dest("damaged", Some("v1:b:d2".to_string())),
+        mirror_dest("gone", Some("v1:c:d3".to_string())),
+        mirror_dest("unmapped", None),
+        mirror_dest("other", None),
+    ];
+    // Known by name: only its own copies stay.
+    let held = [
+        held_source("b", Some("damaged")),
+        held_source("d", Some("unmapped")),
+    ];
+    let plan = plan_mirror(&sources, &dests, &held);
+    assert_eq!(plan.actions, vec![MirrorAction::Unchanged(0)]);
+    assert_eq!(plan.held, vec![1, 3]);
+    assert_eq!(plan.stale, vec![2, 4]);
+    // Not even the name is known: any unmapped copy may be its copy.
+    let plan = plan_mirror(&sources, &dests, &[held_source("b", None)]);
+    assert_eq!(plan.held, vec![1, 3, 4]);
+    assert_eq!(plan.stale, vec![2]);
+}
+
+#[test]
+fn test_plan_mirror_never_adopts_the_copy_of_an_unreadable_source() {
+    let sources = [mirror_source("a", "same", "d1")];
+    let dests = [mirror_dest("same", None)];
+    let plan =
+        plan_mirror(&sources, &dests, &[held_source("b", Some("same"))]);
+    assert_eq!(plan.actions, vec![MirrorAction::Create]);
+    assert_eq!(plan.held, vec![0]);
+    assert_eq!(plan.stale, Vec::<usize>::new());
+}
+
+#[test]
+fn test_purge_dest_needs_a_complete_source() {
+    assert!(ensure_purge_is_safe("a", 1, &[]).is_ok());
+    assert!(ensure_purge_is_safe("a", 0, &[]).is_err());
+    let err = ensure_purge_is_safe("a", 1, &[held_source("b", Some("x"))])
+        .unwrap_err();
+    assert!(err.to_string().contains("'x' (b)"));
+}
+
+fn stored_login(
+    username: Option<&str>,
+    password: Option<&str>,
+) -> rbw::db::Entry {
+    let mut entry: rbw::db::Entry =
+        serde_json::from_value(serde_json::json!({
+            "id": "id", "org_id": null, "folder": null, "folder_id": null,
+            "name": "enc", "data": "SecureNote", "fields": [],
+            "notes": null, "history": [], "key": null,
+            "master_password_reprompt": 0,
+        }))
+        .unwrap();
+    entry.data = rbw::db::EntryData::Login {
+        username: username.map(str::to_string),
+        password: password.map(str::to_string),
+        totp: None,
+        uris: Vec::new(),
+        fido2_credentials: Vec::new(),
+        extras: rbw::db::LoginExtras::default(),
+    };
+    entry
+}
+
+fn plain_cipher(data: DecryptedData) -> DecryptedCipher {
+    DecryptedCipher {
+        id: "id".to_string(),
+        folder: None,
+        name: "name".to_string(),
+        data,
+        fields: Vec::new(),
+        notes: None,
+        history: Vec::new(),
+        attachments: Vec::new(),
+        attachment_metadata: AttachmentMetadata::new("id", 0),
+        archived: false,
+        deleted: false,
+        reprompt: false,
+        revision_date: None,
+        account: None,
+    }
+}
+
+fn plain_login(
+    username: Option<&str>,
+    password: Option<&str>,
+) -> DecryptedCipher {
+    plain_cipher(DecryptedData::Login {
+        username: username.map(str::to_string),
+        password: password.map(str::to_string),
+        totp: None,
+        uris: Some(Vec::new()),
+        fido2_credentials: Vec::new(),
+    })
+}
+
+#[test]
+fn test_incomplete_entries_are_told_apart() {
+    let entry = stored_login(Some("enc"), Some("enc"));
+    let complete = plain_login(Some("u"), Some("p"));
+    assert_eq!(incomplete_entry(&entry, Some(&complete)), None);
+
+    // A field that was there and couldn't be decrypted.
+    let lost = plain_login(Some("u"), None);
+    let found = incomplete_entry(&entry, Some(&lost)).unwrap();
+    assert_eq!(found.kind, IncompleteKind::Undecryptable);
+    assert_eq!(found.key, Some(("name".to_string(), Some("u".to_string()))));
+    let lost = plain_login(None, Some("p"));
+    assert_eq!(incomplete_entry(&entry, Some(&lost)).unwrap().key, None);
+    // One that never was isn't lost.
+    let entry = stored_login(None, Some("enc"));
+    assert_eq!(incomplete_entry(&entry, Some(&lost)), None);
+
+    let mut entry = stored_login(None, None);
+    entry.notes = Some("enc".to_string());
+    assert!(
+        incomplete_entry(&entry, Some(&plain_login(None, None))).is_some()
+    );
+
+    let found = incomplete_entry(&entry, None).unwrap();
+    assert_eq!(found.kind, IncompleteKind::Undecryptable);
+    assert_eq!(found.name, None);
+
+    for (cipher_type, kind) in [
+        (0, IncompleteKind::Undecryptable),
+        (1, IncompleteKind::Undecryptable),
+        (6, IncompleteKind::Unsupported),
+    ] {
+        entry.data = rbw::db::EntryData::Unknown { cipher_type };
+        let plain = plain_cipher(DecryptedData::Unknown { cipher_type });
+        assert_eq!(
+            incomplete_entry(&entry, Some(&plain)).unwrap().kind,
+            kind
+        );
+    }
+}
+
+// The check goes by field names: a card, an SSH key or a passkey must have
+// the same ones in the database and decrypted.
+#[test]
+fn test_lost_fields_are_found_in_every_item_type() {
+    let enc = || Some("enc".to_string());
+    let mut entry = stored_login(None, None);
+    entry.data = rbw::db::EntryData::Card {
+        cardholder_name: None,
+        number: enc(),
+        brand: None,
+        exp_month: None,
+        exp_year: None,
+        code: None,
+    };
+    let card = |number| {
+        plain_cipher(DecryptedData::Card {
+            cardholder_name: None,
+            number,
+            brand: None,
+            exp_month: None,
+            exp_year: None,
+            code: None,
+        })
+    };
+    assert!(incomplete_entry(&entry, Some(&card(None))).is_some());
+    assert_eq!(incomplete_entry(&entry, Some(&card(enc()))), None);
+
+    entry.data = rbw::db::EntryData::SshKey {
+        private_key: enc(),
+        public_key: None,
+        fingerprint: None,
+    };
+    let ssh = |private_key| {
+        plain_cipher(DecryptedData::SshKey {
+            public_key: None,
+            fingerprint: None,
+            private_key,
+        })
+    };
+    assert!(incomplete_entry(&entry, Some(&ssh(None))).is_some());
+    assert_eq!(incomplete_entry(&entry, Some(&ssh(enc()))), None);
+}
+
+#[test]
+fn test_backup_outcome() {
+    let mut unsupported = held_source("a", Some("bank"));
+    unsupported.kind = IncompleteKind::Unsupported;
+    let damaged = held_source("b", None);
+    assert_eq!(BackupOutcome::of(&[]), BackupOutcome::Complete);
+    assert_eq!(
+        BackupOutcome::of(std::slice::from_ref(&unsupported)),
+        BackupOutcome::KeepOld
+    );
+    assert_eq!(
+        BackupOutcome::of(&[unsupported, damaged]),
+        BackupOutcome::Failed
     );
 }
 
@@ -5190,13 +5406,20 @@ fn test_next_mirror_state_maps_results_and_only_unique_creations() {
         ("n2".to_string(), ("dup".to_string(), None)),
         ("n3".to_string(), ("dup".to_string(), None)),
     ];
-    let copies =
-        next_mirror_state(&sources, &actions, &dest_ids, &failed, &after);
-    let expected: std::collections::BTreeMap<String, String> =
-        [("x0", "v1:a:d1"), ("x1", "v1:b:retry"), ("n1", "v1:c:d3")]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+    let kept =
+        std::iter::once(("h".to_string(), "v1:z:d6".to_string())).collect();
+    let copies = next_mirror_state(
+        &sources, &actions, &dest_ids, &failed, &after, &kept,
+    );
+    let expected: std::collections::BTreeMap<String, String> = [
+        ("h", "v1:z:d6"),
+        ("x0", "v1:a:d1"),
+        ("x1", "v1:b:retry"),
+        ("n1", "v1:c:d3"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
     assert_eq!(copies, expected);
 }
 

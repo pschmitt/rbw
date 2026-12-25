@@ -51,6 +51,207 @@ pub struct ExportedCollection {
 pub(super) struct ExportedVault {
     pub(super) entries: Vec<ExportedEntry>,
     pub(super) collections: Vec<ExportedCollection>,
+    // What is not (completely) in here; see `IncompleteEntry`.
+    #[serde(skip)]
+    pub(super) incomplete: Vec<IncompleteEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IncompleteKind {
+    // An item type newer than rbw (bank account, passport, ...): only its
+    // name is known here.
+    Unsupported,
+    // Something of it couldn't be decrypted.
+    Undecryptable,
+}
+
+// A vault entry whose contents an `ExportedVault` lacks, wholly or in part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct IncompleteEntry {
+    pub(super) id: String,
+    pub(super) org_id: Option<String>,
+    // `None` when not even the name can be read.
+    pub(super) name: Option<String>,
+    // The (name, username) key, when both are known for sure.
+    pub(super) key: Option<(String, Option<String>)>,
+    pub(super) kind: IncompleteKind,
+}
+
+impl IncompleteEntry {
+    pub(super) fn label(&self) -> String {
+        self.name.as_ref().map_or_else(
+            || self.id.clone(),
+            |name| format!("'{name}' ({})", self.id),
+        )
+    }
+}
+
+// Names each incomplete entry of `kind` on stderr, under `what`.
+pub(super) fn warn_incomplete(
+    incomplete: &[IncompleteEntry],
+    kind: IncompleteKind,
+    what: &str,
+) {
+    let affected: Vec<&IncompleteEntry> = incomplete
+        .iter()
+        .filter(|entry| entry.kind == kind)
+        .collect();
+    if affected.is_empty() {
+        return;
+    }
+    eprintln!(
+        "{} {} {what}:",
+        style::warning("Warning:", stdout_supports_color()),
+        affected.len(),
+    );
+    for entry in affected {
+        eprintln!("  {}", entry.label());
+    }
+}
+
+// The names of the fields that `stored` has a value for and `decrypted`
+// doesn't: `decrypt_cipher` turns a field it can't decrypt into an empty
+// one. Password history is left out: one old damaged entry there is common
+// enough and shows up as such in the export.
+fn lost_fields(
+    stored: &rbw::db::Entry,
+    decrypted: &DecryptedCipher,
+) -> Vec<String> {
+    fn compare(
+        name: &str,
+        stored: &serde_json::Value,
+        decrypted: Option<&serde_json::Value>,
+        lost: &mut Vec<String>,
+    ) {
+        use serde_json::Value;
+        let decrypted = decrypted.filter(|value| !value.is_null());
+        match stored {
+            Value::String(value) if value.is_empty() => {}
+            Value::String(_) if decrypted.is_none() => {
+                lost.push(name.to_string());
+            }
+            Value::Array(items) if !items.is_empty() => {
+                let Some(Value::Array(decrypted)) = decrypted else {
+                    lost.push(name.to_string());
+                    return;
+                };
+                for (index, item) in items.iter().enumerate() {
+                    compare(name, item, decrypted.get(index), lost);
+                }
+            }
+            Value::Object(fields) => {
+                for (field, value) in fields {
+                    // Not part of what rbw decrypts.
+                    if field == "extras" || field == "match_type" {
+                        continue;
+                    }
+                    compare(
+                        field,
+                        value,
+                        decrypted.and_then(|value| value.get(field)),
+                        lost,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut lost = Vec::new();
+    if stored.notes.as_ref().is_some_and(|notes| !notes.is_empty())
+        && decrypted.notes.is_none()
+    {
+        lost.push("notes".to_string());
+    }
+    // `{"Login": {...}}` in the database, `{"type": "Login", ...}` here.
+    if let (Ok(serde_json::Value::Object(data)), Ok(plain)) = (
+        serde_json::to_value(&stored.data),
+        serde_json::to_value(&decrypted.data),
+    ) {
+        for fields in data.values() {
+            compare("data", fields, Some(&plain), &mut lost);
+        }
+    }
+    lost
+}
+
+// Whether, and how, `entry` is incomplete. `decrypted` is `None` when it
+// couldn't be decrypted at all.
+pub(super) fn incomplete_entry(
+    entry: &rbw::db::Entry,
+    decrypted: Option<&DecryptedCipher>,
+) -> Option<IncompleteEntry> {
+    let incomplete = |kind, name: Option<&str>, key| {
+        Some(IncompleteEntry {
+            id: entry.id.clone(),
+            org_id: entry.org_id.clone(),
+            name: name.map(str::to_string),
+            key,
+            kind,
+        })
+    };
+    let Some(decrypted) = decrypted else {
+        return incomplete(IncompleteKind::Undecryptable, None, None);
+    };
+    let name = Some(decrypted.name.as_str());
+    if let rbw::db::EntryData::Unknown { cipher_type } = &entry.data {
+        // 1 to 5 are the types rbw knows: one of them that is still
+        // `Unknown`, like 0, is an item that couldn't be opened.
+        return if *cipher_type > 5 {
+            incomplete(
+                IncompleteKind::Unsupported,
+                name,
+                Some((decrypted.name.clone(), None)),
+            )
+        } else {
+            incomplete(IncompleteKind::Undecryptable, None, None)
+        };
+    }
+    let lost = lost_fields(entry, decrypted);
+    if lost.is_empty() {
+        return None;
+    }
+    log::warn!("{}: can't decrypt {}", entry.id, lost.join(", "));
+    let key = (!lost.iter().any(|field| field == "username")).then(|| {
+        let username = match &decrypted.data {
+            DecryptedData::Login { username, .. } => username.clone(),
+            _ => None,
+        };
+        (decrypted.name.clone(), username)
+    });
+    incomplete(IncompleteKind::Undecryptable, name, key)
+}
+
+// Stands in for an entry that couldn't be decrypted, so the export at least
+// lists it. An import skips it.
+fn undecryptable_placeholder(entry: &rbw::db::Entry) -> ExportedEntry {
+    ExportedEntry {
+        id: entry.id.clone(),
+        org_id: entry.org_id.clone(),
+        folder: None,
+        name: "(item that can't be decrypted)".to_string(),
+        data: DecryptedData::Unknown { cipher_type: 0 },
+        fields: Vec::new(),
+        notes: None,
+        history: Vec::new(),
+        collection_ids: entry.collection_ids.clone(),
+        archived: entry.archived,
+        deleted: entry.deleted,
+        favorite: entry.favorite,
+        reprompt: entry.master_password_reprompt.is_set(),
+        archived_date: entry.archived_date.clone(),
+        revision_date: entry.revision_date.clone(),
+        attachments: Vec::new(),
+    }
+}
+
+// What `build_exported_vault_matching` does about an entry (or collection
+// name) that can't be decrypted at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OnUndecryptable {
+    Fail,
+    // List it in `ExportedVault::incomplete` and go on.
+    Report,
 }
 
 // Downloads and decrypts every attachment on `entry`, using the
@@ -180,6 +381,7 @@ pub(super) fn build_exported_vault(
     org: Option<&str>,
     skip_trash: bool,
     skip_archived: bool,
+    on_undecryptable: OnUndecryptable,
 ) -> anyhow::Result<ExportedVault> {
     build_exported_vault_matching(
         attachments,
@@ -188,6 +390,7 @@ pub(super) fn build_exported_vault(
         skip_trash,
         skip_archived,
         None,
+        on_undecryptable,
     )
 }
 
@@ -201,6 +404,7 @@ pub(super) fn build_exported_vault_matching(
     skip_trash: bool,
     skip_archived: bool,
     only_id: Option<&str>,
+    on_undecryptable: OnUndecryptable,
 ) -> anyhow::Result<ExportedVault> {
     let mut db = load_db()?;
 
@@ -230,12 +434,24 @@ pub(super) fn build_exported_vault_matching(
         .collect();
 
     let mut entries: Vec<ExportedEntry> = Vec::new();
+    let mut incomplete: Vec<IncompleteEntry> = Vec::new();
     let pb = item_progress_bar(
         u64::try_from(entries_snapshot.len()).unwrap_or(u64::MAX),
     );
     let _prefetched = prefetch_cipher_decrypts(&entries_snapshot);
     for entry in &entries_snapshot {
-        let decrypted = decrypt_cipher(entry)?;
+        let decrypted = match decrypt_cipher(entry) {
+            Ok(decrypted) => decrypted,
+            Err(e) if on_undecryptable == OnUndecryptable::Report => {
+                log::warn!("failed to decrypt {}: {e:#}", entry.id);
+                incomplete.extend(incomplete_entry(entry, None));
+                entries.push(undecryptable_placeholder(entry));
+                pb.inc(1);
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        incomplete.extend(incomplete_entry(entry, Some(&decrypted)));
         pb.set_message(fit_to_width(&decrypted.name, PROGRESS_MSG_WIDTH));
 
         let exported_attachments =
@@ -267,7 +483,8 @@ pub(super) fn build_exported_vault_matching(
     }
     pb.finish_and_clear();
 
-    let mut collections: Vec<ExportedCollection> = db
+    let mut collections: Vec<ExportedCollection> = Vec::new();
+    for c in db
         .collections
         .iter()
         .filter(|c| scope_org_id.as_deref().is_none_or(|oid| c.org_id == oid))
@@ -275,21 +492,32 @@ pub(super) fn build_exported_vault_matching(
             only_id.is_none()
                 || entries.iter().any(|e| e.collection_ids.contains(&c.id))
         })
-        .map(|c| {
-            let name =
-                crate::actions::decrypt(&c.name, None, Some(&c.org_id))?;
-            Ok(ExportedCollection {
+    {
+        match crate::actions::decrypt(&c.name, None, Some(&c.org_id)) {
+            Ok(name) => collections.push(ExportedCollection {
                 id: c.id.clone(),
                 org_id: c.org_id.clone(),
                 name,
-            })
-        })
-        .collect::<anyhow::Result<_>>()?;
+            }),
+            Err(e) if on_undecryptable == OnUndecryptable::Report => {
+                log::warn!("failed to decrypt collection {}: {e:#}", c.id);
+                incomplete.push(IncompleteEntry {
+                    id: format!("collection {}", c.id),
+                    org_id: Some(c.org_id.clone()),
+                    name: None,
+                    key: None,
+                    kind: IncompleteKind::Undecryptable,
+                });
+            }
+            Err(e) => return Err(e),
+        }
+    }
     collections.sort_by(|a, b| a.name.cmp(&b.name));
 
     Ok(ExportedVault {
         entries,
         collections,
+        incomplete,
     })
 }
 
@@ -348,7 +576,20 @@ pub fn export(
         org,
         skip_trash,
         skip_archived,
+        OnUndecryptable::Fail,
     )?;
+    warn_incomplete(
+        &vault.incomplete,
+        IncompleteKind::Undecryptable,
+        "item(s) couldn't be decrypted completely; the export lacks (some \
+         of) their contents",
+    );
+    warn_incomplete(
+        &vault.incomplete,
+        IncompleteKind::Unsupported,
+        "item(s) are of a type rbw doesn't support; the export only has \
+         their names",
+    );
     // Reloaded (rather than threaded through `build_exported_vault`) purely
     // for the KDF settings the `BitwardenEncryptedJson` branch below needs;
     // cheap, since it's just the local db.json cache, and none of those
@@ -429,6 +670,7 @@ pub(super) fn exported_vault_from_file(
     Ok(ExportedVault {
         entries,
         collections,
+        incomplete: Vec::new(),
     })
 }
 

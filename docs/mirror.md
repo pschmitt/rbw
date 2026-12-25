@@ -46,6 +46,13 @@ run pairs unmapped copies by name/username, rewrites them from their
 sources and records the pairing again. Nothing is stored on the machine
 running the mirror, and the source account is only ever read.
 
+Source entries that rbw can't read, because they can't be decrypted (wholly or
+in part) or are of a type it doesn't support, are named in a warning and not
+copied. Copies they already have are neither changed nor pruned. If not even
+the name can be read, copies without a recorded pairing are kept too, since
+one of them may be its copy. `--purge-dest` refuses to run when the source has
+such entries, or no entries at all.
+
 `--dry-run` prints the same plan (accounts, scope, entry/collection counts,
 flags) and exits without touching the destination or prompting -- useful for
 checking what a mirror run would do before committing to it.

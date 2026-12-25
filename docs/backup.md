@@ -85,6 +85,19 @@ written is always kept. A backup is written under a temporary name and moved
 into place when complete, so a failed run never leaves a partial file that
 looks like a backup.
 
+A backup that is missing something says so and names the items:
+
+- **Items that can't be decrypted**, wholly or in part: the backup is
+  written, but the command fails, and `LAST_BACKUP` and `bw-export-latest`
+  stay at the last good one.
+- **Items of a type rbw doesn't support** (bank account, passport, driver's
+  licence): the backup only has their names. The command still succeeds; back
+  these items up with another client.
+
+In both cases no old backup is deleted, whatever `--retention-days` says, as
+an older one may have what this one lacks. With an item of an unsupported type
+in the vault, clean up old backups yourself.
+
 ```shell
 rbw --account personal backup /srv/bw-backup --retention-days 30 \
   --passphrase-file /run/secrets/backup-passphrase

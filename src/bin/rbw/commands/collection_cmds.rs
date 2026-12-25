@@ -337,11 +337,26 @@ pub fn move_entry_by_id(
         true,
         false,
         Some(id),
+        OnUndecryptable::Fail,
     )?;
     anyhow::ensure!(
         vault.entries.len() == 1,
         "entry {id} is not a live entry of account '{from}'"
     );
+    // The copy would lack what can't be read, and the original may be
+    // deleted afterwards.
+    if let Some(entry) = vault.incomplete.first() {
+        anyhow::bail!(
+            "{} {}; it was left untouched in '{from}'",
+            entry.label(),
+            match entry.kind {
+                IncompleteKind::Unsupported =>
+                    "is of a type rbw doesn't support",
+                IncompleteKind::Undecryptable =>
+                    "can't be decrypted completely",
+            }
+        );
+    }
 
     crate::actions::set_active_account(Some(to.to_string()))?;
     unlock(None, None)?;
@@ -549,10 +564,21 @@ pub(super) fn mirror_vault_with_options(
         org_id,
         true,
         false,
+        OnUndecryptable::Report,
     )?;
     if personal_only {
         vault.entries.retain(|entry| entry.org_id.is_none());
+        vault.incomplete.retain(|entry| entry.org_id.is_none());
         vault.collections.clear();
+    }
+    // Entries that can't be read (completely) are never copied: that would
+    // replace a good copy with a damaged one. Their copies stay as they are.
+    let held = std::mem::take(&mut vault.incomplete);
+    vault
+        .entries
+        .retain(|entry| !held.iter().any(|held| held.id == entry.id));
+    if purge_dest {
+        ensure_purge_is_safe(from, vault.entries.len(), &held)?;
     }
     let attachment_ids: std::collections::HashMap<String, Vec<String>> = {
         let wanted: std::collections::HashSet<&str> =
@@ -615,6 +641,18 @@ pub(super) fn mirror_vault_with_options(
     if attachments {
         eprintln!("  attachments: included");
     }
+    warn_incomplete(
+        &held,
+        IncompleteKind::Undecryptable,
+        "source item(s) can't be decrypted completely; they are not \
+         copied, and existing copies are left alone",
+    );
+    warn_incomplete(
+        &held,
+        IncompleteKind::Unsupported,
+        "source item(s) are of a type rbw doesn't support; they are not \
+         copied, and existing copies are left alone",
+    );
     if dest_collection.is_some() {
         eprintln!(
             "  matching: by source id (kept in the destination's \
@@ -749,6 +787,7 @@ pub(super) fn mirror_vault_with_options(
     let mirror_sync = dest_collection.map(|_| {
         MirrorSync::from_vault(
             &vault,
+            &held,
             &attachment_ids,
             attachments,
             prune,
@@ -762,6 +801,31 @@ pub(super) fn mirror_vault_with_options(
         overwrite || mirror_sync.is_some(),
         mirror_sync.as_ref(),
     )
+}
+
+// `--purge-dest` deletes for good what the mirror then copies again: refuse
+// it unless the source has all of it, before anything is touched.
+pub(super) fn ensure_purge_is_safe(
+    from: &str,
+    entry_count: usize,
+    held: &[IncompleteEntry],
+) -> anyhow::Result<()> {
+    if !held.is_empty() {
+        let names: Vec<String> =
+            held.iter().map(IncompleteEntry::label).collect();
+        anyhow::bail!(
+            "refusing to purge the destination: '{from}' has items that \
+             can't be copied (damaged, or of a type rbw doesn't support): \
+             {}",
+            names.join(", ")
+        );
+    }
+    anyhow::ensure!(
+        entry_count > 0,
+        "refusing to purge the destination: there is nothing to copy from \
+         '{from}'"
+    );
+    Ok(())
 }
 
 // Downloads the attachments of the given source entries, switching to the

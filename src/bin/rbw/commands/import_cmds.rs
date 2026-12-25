@@ -1508,7 +1508,8 @@ pub(super) fn import_vault(
     let mut stale_entries: Vec<rbw::db::Entry> = Vec::new();
     let mut failed_updates: std::collections::HashSet<String> =
         std::collections::HashSet::new();
-    // (sources, actions, destination ids, previous state) of a mirror run,
+    // (sources, actions, destination ids, previous state, markers of the
+    // copies of unreadable sources) of a mirror run,
     // for writing the state back afterwards.
     let mut mirror_actions: Option<(Vec<MirrorAction>, Vec<rbw::db::Entry>)> =
         None;
@@ -1517,6 +1518,7 @@ pub(super) fn import_vault(
         Vec<MirrorAction>,
         Vec<String>,
         MirrorState,
+        std::collections::BTreeMap<String, String>,
     )> = None;
 
     let mirror_classified =
@@ -1549,7 +1551,7 @@ pub(super) fn import_vault(
                     }
                 })
                 .collect();
-            let plan = plan_mirror(&sources, &dests);
+            let plan = plan_mirror(&sources, &dests, &mirror.held);
 
             // Only entries that are created or rewritten need their source
             // attachments; unchanged ones are never downloaded.
@@ -1581,6 +1583,25 @@ pub(super) fn import_vault(
                 }
             }
 
+            if !plan.held.is_empty() {
+                eprintln!(
+                    "{} left {} destination entr{} alone: the source \
+                     exists, but can't be read",
+                    style::warning("Warning:", c),
+                    plan.held.len(),
+                    if plan.held.len() == 1 { "y" } else { "ies" },
+                );
+            }
+            let kept = plan
+                .held
+                .iter()
+                .filter_map(|&index| {
+                    Some((
+                        dest_entries[index].id.clone(),
+                        dests[index].marker.clone()?,
+                    ))
+                })
+                .collect();
             stale_entries = plan
                 .stale
                 .iter()
@@ -1593,6 +1614,7 @@ pub(super) fn import_vault(
                 plan.actions,
                 dest_entries.into_iter().map(|entry| entry.id).collect(),
                 state,
+                kept,
             ));
             true
         } else {
@@ -1796,7 +1818,7 @@ pub(super) fn import_vault(
     }
 
     if let (
-        Some((sources, actions, dest_ids, state)),
+        Some((sources, actions, dest_ids, state, kept)),
         Some((dest_id, dest_org_id)),
     ) = (mirror_run, &dest_collection)
     {
@@ -1820,6 +1842,7 @@ pub(super) fn import_vault(
             &dest_ids,
             &failed_updates,
             &after,
+            &kept,
         );
         if copies != state.copies {
             let next = MirrorState {

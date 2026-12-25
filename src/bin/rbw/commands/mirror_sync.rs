@@ -18,6 +18,10 @@ use super::*;
 // stale (and moved to the trash with `prune`). Nothing is stored on the
 // machine running the mirror, and the source account is only ever read.
 //
+// Source entries that exist but can't be read (damaged, or of a type rbw
+// doesn't support) are "held": their copies are neither touched nor stale,
+// and stay mapped for the day they can be read again.
+//
 // Losing the state is safe: unmapped copies are adopted by (name,
 // username) and rewritten from their source, which re-establishes the map.
 const MIRROR_MARKER_VERSION: &str = "v1";
@@ -45,6 +49,8 @@ pub(super) struct MirrorSync<'a> {
     // Downloads source attachments on demand: only entries that are
     // created or updated need their contents.
     pub(super) fetch_attachments: Option<&'a FetchAttachments<'a>>,
+    // Source entries that aren't copied because they can't be read.
+    pub(super) held: Vec<IncompleteEntry>,
 }
 
 impl<'a> MirrorSync<'a> {
@@ -52,6 +58,7 @@ impl<'a> MirrorSync<'a> {
     // lists each source entry's attachment ids instead.
     pub(super) fn from_vault(
         vault: &ExportedVault,
+        held: &[IncompleteEntry],
         attachment_ids: &std::collections::HashMap<String, Vec<String>>,
         attachments: bool,
         prune: bool,
@@ -74,6 +81,7 @@ impl<'a> MirrorSync<'a> {
             attachments,
             prune,
             fetch_attachments,
+            held: held.to_vec(),
         }
     }
 }
@@ -143,11 +151,14 @@ pub(super) struct MirrorPlan {
     pub(super) actions: Vec<MirrorAction>,
     // Destination copies that no source entry maps to.
     pub(super) stale: Vec<usize>,
+    // Copies left alone because their source is, or may be, a held entry.
+    pub(super) held: Vec<usize>,
 }
 
 pub(super) fn plan_mirror(
     sources: &[MirrorSource],
     dests: &[MirrorDest],
+    held: &[IncompleteEntry],
 ) -> MirrorPlan {
     let mut actions: Vec<Option<MirrorAction>> =
         sources.iter().map(|_| None).collect();
@@ -208,8 +219,16 @@ pub(super) fn plan_mirror(
             unmarked.entry(&dest.key).or_default().push_back(index);
         }
     }
+    let held_key = |key: &(String, Option<String>)| {
+        held.iter().any(|entry| entry.key.as_ref() == Some(key))
+    };
     for (source_index, source) in sources.iter().enumerate() {
         if actions[source_index].is_some() {
+            continue;
+        }
+        // The copy may be the held entry's instead.
+        if held_key(&source.key) {
+            actions[source_index] = Some(MirrorAction::Create);
             continue;
         }
         let adopted = unmarked
@@ -222,12 +241,32 @@ pub(super) fn plan_mirror(
             }));
     }
 
+    // 3. Of what is left, copies of held entries stay. A copy without a
+    //    marker can only be told by its key; when a held entry's key is
+    //    unknown, it may be any of them.
+    let held_ids: std::collections::HashSet<&str> =
+        held.iter().map(|entry| entry.id.as_str()).collect();
+    let any_unmarked = held.iter().any(|entry| entry.key.is_none());
+    let (held, stale) = (0..dests.len())
+        .filter(|&index| !used[index])
+        .partition(|&index| {
+            let dest = &dests[index];
+            dest.marker
+                .as_deref()
+                .and_then(mirror_marker_source_id)
+                .map_or_else(
+                    || any_unmarked || held_key(&dest.key),
+                    |id| held_ids.contains(id),
+                )
+        });
+
     MirrorPlan {
         actions: actions
             .into_iter()
             .map(|action| action.unwrap_or(MirrorAction::Create))
             .collect(),
-        stale: (0..dests.len()).filter(|&index| !used[index]).collect(),
+        stale,
+        held,
     }
 }
 
@@ -468,15 +507,17 @@ pub(super) fn save_mirror_state(
 // markers of copies whose update failed. Fresh copies are only mapped
 // when their (name, username) key is unique among this run's creations
 // and among the unmapped copies; any others are adopted (and rewritten)
-// by the next run instead of being paired by guesswork.
+// by the next run instead of being paired by guesswork. `kept` are the
+// markers of the copies of held entries, carried over as they are.
 pub(super) fn next_mirror_state(
     sources: &[MirrorSource],
     actions: &[MirrorAction],
     dest_ids: &[String],
     failed_updates: &std::collections::HashSet<String>,
     after: &[(String, (String, Option<String>))],
+    kept: &std::collections::BTreeMap<String, String>,
 ) -> std::collections::BTreeMap<String, String> {
-    let mut copies = std::collections::BTreeMap::new();
+    let mut copies = kept.clone();
     let mut created_keys: std::collections::HashMap<
         &(String, Option<String>),
         Vec<usize>,
