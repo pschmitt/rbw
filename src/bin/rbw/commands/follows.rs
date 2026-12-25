@@ -176,6 +176,30 @@ pub enum FollowStatus {
     Drifted,
     // The entry it follows is gone (deleted, or not in this account).
     MissingLeader,
+    // More people can see the follower than the entry it follows, so the
+    // password is not copied; see `password_may_follow`.
+    Refused,
+    // The entries follow each other, so none of them leads.
+    Loop,
+}
+
+// Whether `leader`'s password may be copied into `follower`: only if nobody
+// gets to see it who can't see the leader. Anyone who can edit a shared
+// entry can make it follow another one (it is a custom field), so without
+// this they could have a personal password sent to them.
+//
+// Into the personal vault is always fine. Into an organization, the leader
+// has to be in the same one, and in every collection the follower is in.
+pub fn password_may_follow(
+    leader: &rbw::db::Entry,
+    follower: &rbw::db::Entry,
+) -> bool {
+    follower.org_id.is_none()
+        || (leader.org_id == follower.org_id
+            && follower
+                .collection_ids
+                .iter()
+                .all(|id| leader.collection_ids.contains(id)))
 }
 
 impl std::fmt::Display for FollowStatus {
@@ -184,6 +208,8 @@ impl std::fmt::Display for FollowStatus {
             Self::InSync => "in sync",
             Self::Drifted => "drifted",
             Self::MissingLeader => "leader missing",
+            Self::Refused => "refused: shared more widely than its leader",
+            Self::Loop => "loop: follows itself through others",
         })
     }
 }
@@ -304,6 +330,12 @@ impl RelationIndex {
         let leader = self.node(leader_id);
         let status = match leader {
             None => FollowStatus::MissingLeader,
+            Some(leader)
+                if !password_may_follow(&leader.entry, &follower.entry) =>
+            {
+                FollowStatus::Refused
+            }
+            Some(_) if self.depth(follower).is_none() => FollowStatus::Loop,
             Some(leader) if leader.password == follower.password => {
                 FollowStatus::InSync
             }
@@ -315,6 +347,25 @@ impl RelationIndex {
             leader: leader.map(Node::entry_ref),
             status,
         }
+    }
+
+    // How many entries lead to `node` along the chain it follows; `None`
+    // when the chain runs in a circle through `node`.
+    fn depth(&self, node: &Node) -> Option<usize> {
+        let mut current = node;
+        for depth in 0..=self.nodes.len() {
+            let next = current
+                .follows
+                .as_deref()
+                .and_then(|leader| self.node(leader));
+            match next {
+                None => return Some(depth),
+                Some(next) if next.entry.id == node.entry.id => return None,
+                Some(next) => current = next,
+            }
+        }
+        // Behind a circle, but not part of it.
+        Some(self.nodes.len())
     }
 
     // Every follow relation of the vault.
@@ -427,6 +478,11 @@ impl RelationIndex {
             })
             .filter(|node| !node.entry.archived)
             .filter(|node| !roots_at(&node.entry.id))
+            .filter(|node| {
+                self.node(id).is_none_or(|follower| {
+                    password_may_follow(&node.entry, &follower.entry)
+                })
+            })
             .map(Node::entry_ref)
             .collect();
         candidates.sort_by(|a, b| {
@@ -445,66 +501,133 @@ pub fn entry_relations(db: &rbw::db::Db, id: &str) -> EntryRelations {
     RelationIndex::build(db).relations(id)
 }
 
+// What copying passwords into followers did.
+#[derive(Debug)]
+pub struct Propagation<T> {
+    pub updated: Vec<T>,
+    // The names of the followers that couldn't be written, with why.
+    pub failed: Vec<(String, anyhow::Error)>,
+    // The names of the followers skipped because more people can see them.
+    pub refused: Vec<String>,
+}
+
+impl<T> Default for Propagation<T> {
+    fn default() -> Self {
+        Self {
+            updated: Vec::new(),
+            failed: Vec::new(),
+            refused: Vec::new(),
+        }
+    }
+}
+
+impl<T> Propagation<T> {
+    // The updated followers, or an error naming every one that failed.
+    pub fn into_result(self) -> anyhow::Result<Vec<T>> {
+        failures_error(&self.failed).map_or(Ok(self.updated), Err)
+    }
+}
+
+fn failures_error(
+    failed: &[(String, anyhow::Error)],
+) -> Option<anyhow::Error> {
+    if failed.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = failed
+        .iter()
+        .map(|(name, e)| format!("{name} ({e:#})"))
+        .collect();
+    Some(anyhow::anyhow!(
+        "couldn't update {} of the followers: {}",
+        failed.len(),
+        list.join(", ")
+    ))
+}
+
+fn write_follower(
+    db: &mut rbw::db::Db,
+    follower: &Node,
+    password: &str,
+) -> anyhow::Result<()> {
+    // The writes before this one may have refreshed the db.
+    let entry = db
+        .entries
+        .iter()
+        .find(|entry| entry.id == follower.entry.id)
+        .cloned()
+        .context("the entry is gone")?;
+    write_entry_update(
+        db,
+        &entry,
+        None,
+        None,
+        Some(password),
+        None,
+        &[],
+        None,
+        &[],
+        true,
+        &[],
+    )?;
+    rbw::audit::note_item(None, &entry.id, Some(&follower.name));
+    Ok(())
+}
+
+// Give `wanted` (a password's digest) to every entry that follows
+// `leader_id`, and on to the ones following those, with `write`. One that
+// fails or is refused doesn't stop the others, only those that follow it.
+fn propagate_nodes(
+    index: &RelationIndex,
+    leader_id: &str,
+    wanted: [u8; 32],
+    write: &mut dyn FnMut(&Node) -> anyhow::Result<()>,
+) -> Propagation<String> {
+    let mut result = Propagation::default();
+    let mut visited = std::collections::HashSet::from([leader_id]);
+    let mut queue = std::collections::VecDeque::from([leader_id]);
+    while let Some(leader_id) = queue.pop_front() {
+        let Some(leader) = index.node(leader_id) else {
+            continue;
+        };
+        for node in &index.nodes {
+            if node.follows.as_deref() != Some(leader_id)
+                || !matches!(
+                    node.entry.data,
+                    rbw::db::EntryData::Login { .. }
+                )
+                || !visited.insert(&node.entry.id)
+            {
+                continue;
+            }
+            if !password_may_follow(&leader.entry, &node.entry) {
+                result.refused.push(node.name.clone());
+                continue;
+            }
+            if node.password != Some(wanted) {
+                if let Err(e) = write(node) {
+                    result.failed.push((node.name.clone(), e));
+                    continue;
+                }
+                result.updated.push(node.name.clone());
+            }
+            queue.push_back(&node.entry.id);
+        }
+    }
+    result
+}
+
 // Copy `password` into every entry that follows `leader_id` (and on, to the
-// entries following those). Returns the names of the entries it changed.
-// Followers that already have it are left alone.
+// entries following those). Followers that already have it are left alone.
 pub fn propagate_password(
     db: &mut rbw::db::Db,
     leader_id: &str,
     password: &str,
-) -> anyhow::Result<Vec<String>> {
-    let mut updated = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    visited.insert(leader_id.to_string());
-    let mut queue = std::collections::VecDeque::from([leader_id.to_string()]);
-    while let Some(leader) = queue.pop_front() {
-        let wanted = Some(digest(password));
-        let followers: Vec<(rbw::db::Entry, String, bool)> =
-            RelationIndex::build(db)
-                .nodes
-                .into_iter()
-                .filter(|node| {
-                    node.follows.as_deref() == Some(leader.as_str())
-                })
-                .filter(|node| {
-                    matches!(
-                        node.entry.data,
-                        rbw::db::EntryData::Login { .. }
-                    )
-                })
-                .map(|node| {
-                    let same = node.password == wanted;
-                    (node.entry, node.name, same)
-                })
-                .collect();
-        for (entry, name, same) in followers {
-            if !visited.insert(entry.id.clone()) {
-                continue;
-            }
-            if !same {
-                write_entry_update(
-                    db,
-                    &entry,
-                    None,
-                    None,
-                    Some(password),
-                    None,
-                    &[],
-                    None,
-                    &[],
-                    true,
-                    &[],
-                )
-                .with_context(|| {
-                    format!("couldn't update follower {name}")
-                })?;
-                rbw::audit::note_item(None, &entry.id, Some(&name));
-                updated.push(name);
-            }
-            queue.push_back(entry.id);
-        }
-    }
-    Ok(updated)
+) -> Propagation<String> {
+    let index = RelationIndex::build(db);
+    propagate_nodes(&index, leader_id, digest(password), &mut |node| {
+        write_follower(db, node, password)
+    })
 }
 
 // After rbw changed an entry's password: copy it to the followers and say
@@ -516,8 +639,8 @@ pub(super) fn after_password_change(
     password: &str,
     quiet: bool,
 ) -> anyhow::Result<Vec<String>> {
-    let updated = propagate_password(db, leader_id, password)
-        .map_err(write_committed_error)?;
+    let result = propagate_password(db, leader_id, password);
+    let updated = &result.updated;
     if !quiet && !updated.is_empty() {
         eprintln!(
             "Also updated the password of {}: {}",
@@ -529,39 +652,117 @@ pub(super) fn after_password_change(
             updated.join(", ")
         );
     }
-    Ok(updated)
+    if !quiet && !result.refused.is_empty() {
+        eprintln!(
+            "{} the password was not copied to {}: more people can see {} \
+             than the entry changed",
+            style::warning("Warning:", stdout_supports_color()),
+            result.refused.join(", "),
+            if result.refused.len() == 1 {
+                "it"
+            } else {
+                "them"
+            },
+        );
+    }
+    result.into_result().map_err(write_committed_error)
 }
 
-// Copy each drifted follower's leader password into it. Returns the
-// relations it fixed.
-pub fn sync_followers(
-    db: &mut rbw::db::Db,
-) -> anyhow::Result<Vec<FollowRelation>> {
-    let drifted: Vec<FollowRelation> = follow_relations(db)
-        .into_iter()
-        .filter(|relation| relation.status == FollowStatus::Drifted)
+// Bring every drifted follower in line with `write(leader, follower)`,
+// leaders first, so a password is only passed on from an entry that is up
+// to date itself. Entries in a loop are left alone: nothing tells which of
+// their passwords is the current one.
+fn sync_nodes(
+    index: &RelationIndex,
+    write: &mut dyn FnMut(&Node, &Node) -> anyhow::Result<()>,
+) -> Propagation<FollowRelation> {
+    let mut result = Propagation::default();
+    let mut passwords: std::collections::HashMap<&str, Option<[u8; 32]>> =
+        index
+            .nodes
+            .iter()
+            .map(|node| (node.entry.id.as_str(), node.password))
+            .collect();
+    // Followers that still have an old password.
+    let mut outdated = std::collections::HashSet::new();
+    let mut followers: Vec<(usize, &Node, &Node)> = index
+        .nodes
+        .iter()
+        .filter(|node| {
+            matches!(node.entry.data, rbw::db::EntryData::Login { .. })
+        })
+        .filter_map(|node| {
+            let leader = index.node(node.follows.as_deref()?)?;
+            Some((index.depth(node)?, leader, node))
+        })
         .collect();
-    let mut leaders: Vec<&str> =
-        drifted.iter().map(|r| r.leader_id.as_str()).collect();
-    leaders.sort_unstable();
-    leaders.dedup();
-    for leader_id in leaders {
+    followers.sort_by_key(|(depth, _, _)| *depth);
+    for (_, leader, node) in followers {
+        let relation = index.relation(node, &leader.entry.id);
+        if relation.status == FollowStatus::Refused {
+            result.refused.push(node.name.clone());
+            continue;
+        }
+        let id = node.entry.id.as_str();
+        if outdated.contains(leader.entry.id.as_str()) {
+            outdated.insert(id);
+            result.failed.push((
+                node.name.clone(),
+                anyhow::anyhow!("{} is out of date itself", leader.name),
+            ));
+            continue;
+        }
+        let Some(&Some(wanted)) = passwords.get(leader.entry.id.as_str())
+        else {
+            // The leader has no password to copy.
+            continue;
+        };
+        if passwords.get(id) == Some(&Some(wanted)) {
+            continue;
+        }
+        match write(leader, node) {
+            Ok(()) => {
+                passwords.insert(id, Some(wanted));
+                result.updated.push(relation);
+            }
+            Err(e) => {
+                outdated.insert(id);
+                result.failed.push((node.name.clone(), e));
+            }
+        }
+    }
+    result
+}
+
+// Copy each drifted follower's leader password into it.
+pub fn sync_followers_report(
+    db: &mut rbw::db::Db,
+) -> Propagation<FollowRelation> {
+    let index = RelationIndex::build(db);
+    sync_nodes(&index, &mut |leader, follower| {
         let entry = db
             .entries
             .iter()
-            .find(|entry| entry.id == leader_id)
+            .find(|entry| entry.id == leader.entry.id)
             .cloned()
-            .context("leader disappeared")?;
+            .context("the entry it follows is gone")?;
         let DecryptedData::Login {
             password: Some(password),
             ..
         } = decrypt_cipher(&entry)?.data
         else {
-            continue;
+            anyhow::bail!("the entry it follows has no password");
         };
-        propagate_password(db, leader_id, &password)?;
-    }
-    Ok(drifted)
+        write_follower(db, follower, &password)
+    })
+}
+
+// `sync_followers_report` for the UIs: the relations it fixed, or an error
+// naming the followers it couldn't update.
+pub fn sync_followers(
+    db: &mut rbw::db::Db,
+) -> anyhow::Result<Vec<FollowRelation>> {
+    sync_followers_report(db).into_result()
 }
 
 // Rewrite an entry's custom fields: drop its follows fields (rbw's and the
@@ -676,6 +877,12 @@ pub fn set_follows(
             matches!(leader.data, rbw::db::EntryData::Login { .. }),
             "only a login's password can be followed"
         );
+        anyhow::ensure!(
+            password_may_follow(leader, follower),
+            "more people can see this entry than the one it would follow; \
+             it can only follow an entry of the same organization that is \
+             in all of its collections"
+        );
         // Following must not close a loop (a follows b follows a).
         let nodes = RelationIndex::build(db).nodes;
         let mut current = Some(leader.id.clone());
@@ -726,6 +933,7 @@ pub fn set_follows(
         } = decrypt_cipher(&leader)?.data
         {
             propagate_password(db, &leader.id, &password)
+                .into_result()
                 .map_err(write_committed_error)?;
         }
     }
@@ -788,7 +996,36 @@ pub fn follows_list(output: OutputMode) -> anyhow::Result<()> {
     if drifted > 0 {
         eprintln!("{drifted} out of sync; `rbw follows sync` fixes that");
     }
+    warn_not_followed(&relations);
     Ok(())
+}
+
+// Says which followers never get their leader's password, and why.
+fn warn_not_followed(relations: &[FollowRelation]) {
+    for (status, why) in [
+        (
+            FollowStatus::Refused,
+            "more people can see them than the entry they follow, so its \
+             password is not copied into them",
+        ),
+        (
+            FollowStatus::Loop,
+            "the entries follow each other; `rbw follows unset` one of them",
+        ),
+    ] {
+        let names: Vec<&str> = relations
+            .iter()
+            .filter(|relation| relation.status == status)
+            .map(|relation| relation.follower.name.as_str())
+            .collect();
+        if !names.is_empty() {
+            eprintln!(
+                "{} {}: {why}",
+                style::warning("Not followed:", stdout_supports_color()),
+                names.join(", "),
+            );
+        }
+    }
 }
 
 // `rbw follows set`/`unset`: make the entry follow `leader`'s password, or
@@ -863,11 +1100,16 @@ pub fn follows_sync() -> anyhow::Result<()> {
     unlock(None, None)?;
     crate::actions::sync()?;
     let mut db = load_db()?;
-    let fixed = sync_followers(&mut db)?;
-    if fixed.is_empty() {
+    let report = sync_followers_report(&mut db);
+    let relations = follow_relations(&db);
+    if report.updated.is_empty()
+        && relations
+            .iter()
+            .all(|relation| relation.status == FollowStatus::InSync)
+    {
         eprintln!("All followers are in sync.");
     }
-    for relation in &fixed {
+    for relation in &report.updated {
         println!(
             "{}: copied the password of {}",
             relation.follower.name,
@@ -877,7 +1119,8 @@ pub fn follows_sync() -> anyhow::Result<()> {
                 .map_or(relation.leader_id.as_str(), |l| l.name.as_str())
         );
     }
-    let missing = follow_relations(&db)
+    warn_not_followed(&relations);
+    let missing = relations
         .iter()
         .filter(|r| r.status == FollowStatus::MissingLeader)
         .count();
@@ -886,7 +1129,13 @@ pub fn follows_sync() -> anyhow::Result<()> {
             "{missing} follow an entry that is gone; see `rbw follows list`"
         );
     }
-    Ok(())
+    failures_error(&report.failed).map_or(Ok(()), |e| {
+        Err(if report.updated.is_empty() {
+            e
+        } else {
+            write_committed_error(e)
+        })
+    })
 }
 
 #[cfg(test)]
@@ -904,6 +1153,168 @@ mod tests {
 
     const A: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
     const B: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+    fn node(
+        id: &str,
+        follows: Option<&str>,
+        password: &str,
+        owner: Option<(&str, &[&str])>,
+    ) -> Node {
+        let entry = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "org_id": owner.map(|(org, _)| org),
+            "folder": null, "folder_id": null, "name": "",
+            "data": {"Login": {
+                "username": null, "password": null, "totp": null,
+                "uris": [],
+            }},
+            "fields": [], "notes": null, "history": [], "key": null,
+            "master_password_reprompt": 0,
+            "collection_ids": owner.map_or(&[][..], |(_, ids)| ids),
+        }))
+        .unwrap();
+        Node {
+            entry,
+            name: id.to_string(),
+            user: None,
+            password: Some(digest(password)),
+            follows: follows.map(str::to_string),
+            links: Vec::new(),
+        }
+    }
+
+    fn status(index: &RelationIndex, id: &str) -> FollowStatus {
+        index.relations(id).follows.unwrap().status
+    }
+
+    #[test]
+    fn a_password_never_reaches_more_people() {
+        let entry = |owner| node("x", None, "", owner).entry;
+        let personal = entry(None);
+        let ab = entry(Some(("org", &["a", "b"])));
+        let a = entry(Some(("org", &["a"])));
+        let other = entry(Some(("other", &["a"])));
+        assert!(password_may_follow(&personal, &personal));
+        assert!(password_may_follow(&a, &personal));
+        assert!(password_may_follow(&ab, &a));
+        assert!(password_may_follow(&a, &a));
+        assert!(!password_may_follow(&a, &ab));
+        assert!(!password_may_follow(&personal, &a));
+        assert!(!password_may_follow(&other, &a));
+    }
+
+    #[test]
+    fn refused_followers_are_shown_and_skipped() {
+        let index = RelationIndex {
+            nodes: vec![
+                node("lead", None, "new", None),
+                node("shared", Some("lead"), "old", Some(("org", &["a"]))),
+                node("behind", Some("shared"), "old", None),
+                node("mine", Some("lead"), "old", None),
+            ],
+        };
+        assert_eq!(status(&index, "shared"), FollowStatus::Refused);
+        assert_eq!(
+            serde_json::to_value(FollowStatus::Refused).unwrap(),
+            "refused"
+        );
+        let mut written = Vec::new();
+        let result =
+            propagate_nodes(&index, "lead", digest("new"), &mut |node| {
+                written.push(node.name.clone());
+                Ok(())
+            });
+        assert_eq!(written, ["mine"]);
+        assert_eq!(result.refused, ["shared"]);
+        // Not offered as a leader either.
+        assert!(index
+            .leader_candidates("shared")
+            .iter()
+            .all(|entry| entry.id != "lead" && entry.id != "mine"));
+        let result = sync_nodes(&index, &mut |_, _| Ok(()));
+        assert_eq!(result.updated.len(), 1);
+        assert_eq!(result.updated[0].follower.id, "mine");
+    }
+
+    #[test]
+    fn one_failing_follower_does_not_stop_the_others() {
+        let index = RelationIndex {
+            nodes: vec![
+                node("lead", None, "new", None),
+                node("one", Some("lead"), "old", None),
+                node("two", Some("lead"), "old", None),
+                node("same", Some("lead"), "new", None),
+            ],
+        };
+        let result =
+            propagate_nodes(&index, "lead", digest("new"), &mut |node| {
+                anyhow::ensure!(node.name != "one", "no");
+                Ok(())
+            });
+        assert_eq!(result.updated, ["two"]);
+        let err = result.into_result().unwrap_err().to_string();
+        assert!(err.contains("one (no)"), "{err}");
+
+        let result = sync_nodes(&index, &mut |_, node| {
+            anyhow::ensure!(node.name != "one", "no");
+            Ok(())
+        });
+        let updated: Vec<&str> = result
+            .updated
+            .iter()
+            .map(|relation| relation.follower.id.as_str())
+            .collect();
+        assert_eq!(updated, ["two"]);
+        assert_eq!(result.failed.len(), 1);
+    }
+
+    #[test]
+    fn sync_goes_down_the_chain_and_never_passes_on_an_old_password() {
+        // Listed last to first.
+        let index = RelationIndex {
+            nodes: vec![
+                node("c", Some("b"), "new", None),
+                node("b", Some("a"), "old", None),
+                node("a", None, "new", None),
+            ],
+        };
+        let mut written = Vec::new();
+        let result = sync_nodes(&index, &mut |leader, node| {
+            written.push(format!("{}->{}", leader.name, node.name));
+            Ok(())
+        });
+        assert_eq!(written, ["a->b"]);
+        assert_eq!(result.updated.len(), 1);
+        // b keeps the old password: c must not get it.
+        let result =
+            sync_nodes(&index, &mut |_, _| Err(anyhow::anyhow!("no")));
+        assert!(result.updated.is_empty());
+        assert_eq!(result.failed.len(), 2);
+    }
+
+    #[test]
+    fn a_loop_is_reported_and_not_synced() {
+        let index = RelationIndex {
+            nodes: vec![
+                node("a", Some("b"), "new", None),
+                node("b", Some("a"), "old", None),
+                node("tail", Some("a"), "old", None),
+            ],
+        };
+        assert_eq!(status(&index, "a"), FollowStatus::Loop);
+        assert_eq!(status(&index, "b"), FollowStatus::Loop);
+        assert_eq!(status(&index, "tail"), FollowStatus::Drifted);
+        let mut written = Vec::new();
+        sync_nodes(&index, &mut |leader, node| {
+            written.push(format!("{}->{}", leader.name, node.name));
+            Ok(())
+        });
+        assert_eq!(written, ["a->tail"]);
+        // A change made in rbw is the newest one: it goes round once.
+        let result =
+            propagate_nodes(&index, "a", digest("x"), &mut |_| Ok(()));
+        assert_eq!(result.updated, ["b", "tail"]);
+    }
 
     #[test]
     fn cipher_uris_parse_like_keyguard() {

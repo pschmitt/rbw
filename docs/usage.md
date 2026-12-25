@@ -401,6 +401,19 @@ health page say which followers are out of sync, and `rbw follows sync` (or
 the extension's *Sync passwords*) fixes them. Followers don't count as reused
 passwords in `rbw audit` or the vault health page.
 
+A password is never copied to where more people can see it. An entry in your
+personal vault can follow any login, but one in an organization can only
+follow an entry of the same organization that is in all of its collections.
+`follows set` refuses anything else. A relation that exists anyway (anyone who
+can edit a shared entry can add the field, and entries get moved) is not
+followed: `rbw follows` lists it as *refused*, and `rbw audit` reports it.
+There is no way to allow it.
+
+If a follower can't be updated, the others still are, and the command fails
+and names the ones that weren't. Entries that follow each other in a circle
+are listed as a *loop* and left out of `rbw follows sync`, as nothing tells
+which password is the current one.
+
 The relation is stored in the follower as a plain text custom field,
 `dev.pschmitt.rbw.follows = <leader id>`, so it survives every Bitwarden
 client. `follows set` also links the two entries: a

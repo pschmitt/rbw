@@ -185,11 +185,22 @@ pub fn audit(
             None => issues.push(crate::audit::Issue::FollowsMissing {
                 follows: leader_id.clone(),
             }),
-            Some(_) => {
+            Some(leader_entry) => {
+                let refused = db
+                    .entries
+                    .iter()
+                    .find(|entry| entry.id == login.cipher.id)
+                    .is_some_and(|entry| {
+                        !password_may_follow(leader_entry, entry)
+                    });
                 if let Some(leader) =
                     logins.iter().find(|l| l.cipher.id == *leader_id)
                 {
-                    if leader.password != login.password {
+                    if refused {
+                        issues.push(crate::audit::Issue::FollowsRefused {
+                            follows: leader.cipher.name.clone(),
+                        });
+                    } else if leader.password != login.password {
                         issues.push(crate::audit::Issue::Drifted {
                             follows: leader.cipher.name.clone(),
                         });

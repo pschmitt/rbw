@@ -19,6 +19,9 @@ pub enum Issue {
     Drifted { follows: String },
     // Follows an entry that is gone.
     FollowsMissing { follows: String },
+    // Follows an entry that fewer people can see, so rbw doesn't copy its
+    // password.
+    FollowsRefused { follows: String },
 }
 
 impl std::fmt::Display for Issue {
@@ -37,6 +40,9 @@ impl std::fmt::Display for Issue {
             }
             Self::FollowsMissing { .. } => {
                 write!(f, "follows a missing entry")
+            }
+            Self::FollowsRefused { follows } => {
+                write!(f, "shared more widely than {follows}, not followed")
             }
         }
     }
