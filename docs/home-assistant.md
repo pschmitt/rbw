@@ -98,8 +98,8 @@ the calling integration may read: `id`, `name` (`None` while the vault is locked
 the granted `fields`, never a value. It is empty until access is allowed.
 
 `entry_id` is the rbw config-entry ID. `field_id` uses the API token syntax,
-such as `password`, `totp`, `uri/0`, `custom/Recovery code`, or
-`identity/first_name`. Path separators are encoded by the client. The result
+such as `password`, `totp`, `uri/0`, `custom/Recovery code`,
+`identity/first_name`, or `bank_account/iban`. Path separators are encoded by the client. The result
 has `field`, `value`, and `sensitive`; `value` can be `None` for an optional
 field without a stored value. A TOTP read returns the current code, never its
 seed or provisioning URI.

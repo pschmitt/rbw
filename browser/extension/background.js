@@ -370,13 +370,18 @@ function connectNativePort() {
       return;
     }
     const entry = nativeRequests.get(response.id); if (!entry || entry.port !== port) return;
+    // The passkey is being written: cancelling now takes it back afterwards.
+    if (response.progress) { entry.saving = true; return; }
     nativeRequests.delete(response.id);
     if (response.error) {
       const error = new Error(response.error);
       // Technical reason from the host, already sanitized there; shown behind "Details".
       if (typeof response.detail === "string") error.detail = response.detail.slice(0, 2000);
       entry.reject(error);
-    } else entry.resolve(response.result);
+    } else {
+      if (entry.undo) undoneSaves.add(response.result);
+      entry.resolve(response.result);
+    }
     closeIfRetired(port);
   });
   port.onDisconnect.addListener(() => {
@@ -454,12 +459,24 @@ async function nativeCall(request) {
 
 // The native host handles one request at a time, so a pending fingerprint
 // scan can only be stopped by closing the port: that ends rbw-browser and
-// fprintd releases the reader. The next request reconnects.
+// fprintd releases the reader. The next request reconnects. A new passkey that
+// is being written is not cut off (it, or the one it replaces, could get
+// lost): the host finishes, and the caller has it taken back.
+const undoneSaves = new WeakSet();
 function cancelNative(reason) {
   if (!nativePort) return;
+  const saves = [...nativeRequests.values()].filter(entry => entry.port === nativePort && entry.saving);
+  if (saves.length) { for (const entry of saves) entry.undo = true; return; }
   const port = nativePort; nativePort = null;
   port.disconnect();
   for (const [id, entry] of nativeRequests) if (entry.port === port) { nativeRequests.delete(id); entry.reject(new Error(reason)); }
+}
+
+// The site never got this new passkey: take it out of the vault again. Only
+// the host that made it can.
+async function discardPasskey(credential) {
+  try { await nativeSend({ action: "passkey_discard", credential }); }
+  catch (_) { throw new Error(t("passkeyNotRemoved")); }
 }
 
 // A popup holds an "rbw-fingerprint" port while its scan runs; closing the
@@ -1307,10 +1324,16 @@ async function handle(message) {
         // confirms the new counter after answering (see `passkeySyncFailure`).
         result = await approve({ action: "passkey_get", account, item: message.item || null, password: typeof message.password === "string" ? message.password : null, fingerprint, origin: p.origin, options: p.options });
       } else {
-        result = await approve({ action: "passkey_create", account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, fingerprint, origin: p.origin, options: p.options });
+        result = await approve({ action: "passkey_create", progress: true, account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, fingerprint, origin: p.origin, options: p.options });
       }
-      await checkDocument(p);
-      if (!pending.has(p.id)) throw new Error("The request was cancelled.");
+      try {
+        if (undoneSaves.has(result)) throw new Error("The request was cancelled.");
+        await checkDocument(p);
+        if (!pending.has(p.id)) throw new Error("The request was cancelled.");
+      } catch (error) {
+        if (p.method !== "get" && typeof result?.id === "string") await discardPasskey(result.id);
+        throw error;
+      }
       // The next steps of this sign-in (Authelia's password page after a
       // passkey) follow the login the passkey belongs to.
       if (p.method === "get" && typeof message.item === "string") rememberFill(p.tabId, account, message.item, p.url, true);

@@ -2186,6 +2186,9 @@
   "orDropItHereEncrypted": {
     "message": "oder hierher ziehen · wird vor dem Hochladen verschlüsselt"
   },
+  "passkeyNotRemoved": {
+    "message": "Die Anfrage wurde abgebrochen, aber der neue Passkey konnte nicht aus dem Tresor entfernt werden. Synchronisiere und lösche ihn im Eintrag."
+  },
   "personalVault": {
     "message": "Persönlicher Tresor"
   },

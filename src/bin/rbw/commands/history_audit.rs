@@ -186,16 +186,18 @@ pub fn audit(
                 follows: leader_id.clone(),
             }),
             Some(leader_entry) => {
-                let refused = db
-                    .entries
-                    .iter()
-                    .find(|entry| entry.id == login.cipher.id)
-                    .is_some_and(|entry| {
-                        !password_may_follow(leader_entry, entry)
-                    });
                 if let Some(leader) =
                     logins.iter().find(|l| l.cipher.id == *leader_id)
                 {
+                    let refused = !allowed_followers(&leader.cipher.fields)
+                        .contains(&login.cipher.id)
+                        && db
+                            .entries
+                            .iter()
+                            .find(|entry| entry.id == login.cipher.id)
+                            .is_some_and(|entry| {
+                                !password_may_follow(leader_entry, entry)
+                            });
                     if refused {
                         issues.push(crate::audit::Issue::FollowsRefused {
                             follows: leader.cipher.name.clone(),

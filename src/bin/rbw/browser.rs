@@ -175,9 +175,17 @@ enum Operation {
         password: Option<String>,
         #[serde(default)]
         fingerprint: bool,
+        // The extension understands `announce_saving`.
+        #[serde(default)]
+        progress: bool,
         item: Option<String>,
         origin: String,
         options: Value,
+    },
+    // Take back the passkey the last `passkey_create` made: the site did not
+    // get it.
+    PasskeyDiscard {
+        credential: String,
     },
     Detail {
         item: String,
@@ -328,6 +336,7 @@ impl Operation {
             Self::PasskeyGet { .. } => "browser.passkey_get",
             Self::PasskeyVerify { .. } => "browser.passkey_verify",
             Self::PasskeyCreate { .. } => "browser.passkey_create",
+            Self::PasskeyDiscard { .. } => "browser.passkey_discard",
             Self::Detail { .. } => "browser.detail",
             Self::Save { .. } => "browser.save",
             Self::Mutate { .. } => "browser.mutate",
@@ -502,6 +511,52 @@ thread_local! {
 
 pub fn after_response(work: impl FnOnce() + Send + 'static) {
     AFTER_RESPONSE.with(|queue| queue.borrow_mut().push(Box::new(work)));
+}
+
+// The id of the request being handled, when the extension wants to know that
+// its passkey is being saved.
+static PROGRESS_FOR: std::sync::Mutex<Option<Value>> =
+    std::sync::Mutex::new(None);
+
+fn progress_for() -> std::sync::MutexGuard<'static, Option<Value>> {
+    PROGRESS_FOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+// A passkey is about to be written to the vault. Until here the extension
+// cancels by closing the port; from here on it lets the request finish and
+// then takes the passkey back (`passkey_discard`). Fails, before anything is
+// written, when the port is closed already.
+fn announce_saving() -> anyhow::Result<()> {
+    let request = progress_for().take();
+    if let Some(id) = request {
+        write_response(
+            &mut std::io::stdout().lock(),
+            &json!({"id": id, "progress": "saving"}),
+        )?;
+    }
+    ensure!(!port_closed(), "the browser cancelled the request");
+    Ok(())
+}
+
+// Whether the browser has closed its end of the port.
+#[cfg(unix)]
+fn port_closed() -> bool {
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    let stdin = std::io::stdin();
+    let mut fds = [PollFd::new(&stdin, PollFlags::IN)];
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&now)).is_ok()
+        && fds[0].revents().intersects(PollFlags::HUP | PollFlags::ERR)
+}
+
+#[cfg(not(unix))]
+const fn port_closed() -> bool {
+    false
 }
 
 fn run_after_response() {
@@ -686,6 +741,7 @@ pub fn run(arguments: &[std::ffi::OsString]) -> anyhow::Result<()> {
         let client_name = authorize_or_report(arguments, &mut output)?;
         rbw::audit::clear_context();
         let parsed = serde_json::from_slice::<Request>(&bytes);
+        let mut created = None;
         let response = if let Ok(request) = parsed {
             let id = request.id;
             let operation = request.operation.audit_operation();
@@ -700,8 +756,18 @@ pub fn run(arguments: &[std::ffi::OsString]) -> anyhow::Result<()> {
                 }
             );
             let moving = matches!(&request.operation, Operation::Move { .. });
+            let creating =
+                matches!(&request.operation, Operation::PasskeyCreate { .. });
+            *progress_for() = matches!(
+                &request.operation,
+                Operation::PasskeyCreate { progress: true, .. }
+            )
+            .then(|| json!(id));
             // Backend errors can contain vault data; never forward them.
             let result = dispatch(request, &mut attachments);
+            if let (true, Ok(response)) = (creating, &result) {
+                created = response["id"].as_str().map(str::to_owned);
+            }
             record_browser_event(
                 &client_name,
                 operation,
@@ -732,7 +798,23 @@ pub fn run(arguments: &[std::ffi::OsString]) -> anyhow::Result<()> {
             );
             json!({"id": null, "error": "Invalid browser request"})
         };
-        write_response(&mut output, &response)?;
+        // A new passkey nobody gets to hear about must not stay in the
+        // vault. Checked before the answer: after it, a closed port can also
+        // mean that the browser has got it and quit.
+        let sent = if created.is_some() && port_closed() {
+            Err(anyhow::anyhow!("the browser is gone"))
+        } else {
+            write_response(&mut output, &response)
+        };
+        if let (Err(_), Some(credential)) = (&sent, &created) {
+            if let Err(error) = passkeys::discard_made(credential) {
+                eprintln!(
+                    "rbw-browser: could not take back the cancelled passkey"
+                );
+                log::warn!("{error:#}");
+            }
+        }
+        sent?;
         run_after_response();
     }
 }
@@ -1240,8 +1322,13 @@ fn dispatch(
             commands::unlock(password, None)?;
             Ok(json!(true))
         }
+        Operation::PasskeyDiscard { credential } => {
+            passkeys::discard_made(&credential)?;
+            Ok(json!(true))
+        }
         Operation::Lock => {
             transfers.clear();
+            passkeys::keep_made();
             commands::lock(false)?;
             Ok(json!(true))
         }
@@ -1851,6 +1938,7 @@ fn dispatch(
                     replace_credential,
                     password,
                     fingerprint,
+                    progress: _,
                     item,
                     origin,
                     options,
@@ -2229,6 +2317,7 @@ fn dispatch(
                         &mut db,
                         &follower,
                         leader.as_ref(),
+                        false,
                     )?;
                     Ok(json!(true))
                 }

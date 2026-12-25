@@ -94,7 +94,7 @@ fn policy_tool_schema() -> Value {
         "type": "object",
         "properties": {
             "item_id": string("Vault item UUID"),
-            "field": string("Field token granted by rbw policy: name, username, password, totp, notes, uri/0, custom/Exact name, card_number, identity/first_name, ssh_private_key, and related supported fields"),
+            "field": string("Field token granted by rbw policy: name, username, password, totp, notes, uri/0, custom/Exact name, card_number, identity/first_name, bank_account/iban, passport/passport_number, drivers_license/license_number, ssh_private_key, and related supported fields"),
             "reveal": boolean("Return a sensitive value in plain text (requires --allow-secrets); otherwise sensitive values are masked"),
         },
         "required": ["item_id", "field"],

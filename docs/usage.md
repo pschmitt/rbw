@@ -408,7 +408,12 @@ follow an entry of the same organization that is in all of its collections.
 `follows set` refuses anything else. A relation that exists anyway (anyone who
 can edit a shared entry can add the field, and entries get moved) is not
 followed: `rbw follows` lists it as *refused*, and `rbw audit` reports it.
-There is no way to allow it.
+
+If you do want it, `rbw follows set --allow-wider` allows it for that one
+follower: everyone who can see the follower then gets the leader's password,
+also after the follower moves to other collections. The permission is a field
+of the leader, `dev.pschmitt.rbw.follower.N = <follower id>`, so nobody can
+grant it by editing the shared entry. `rbw follows unset` removes it.
 
 If a follower can't be updated, the others still are, and the command fails
 and names the ones that weren't. Entries that follow each other in a circle

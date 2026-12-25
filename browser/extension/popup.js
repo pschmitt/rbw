@@ -1362,7 +1362,7 @@ function itemDataSections(itemData, item) {
 // Each only while its `features.*` switch is on.
 function isRelationField(field) {
   const name = field.name || "";
-  const honoured = (rbwFeatures.follows !== false && /^(dev\.pschmitt\.rbw\.follows|rbw\.follows)$/.test(name))
+  const honoured = (rbwFeatures.follows !== false && /^(dev\.pschmitt\.rbw\.(follows|follower\.[1-9]\d*)|rbw\.follows)$/.test(name))
     || (rbwFeatures.links !== false && /^dev\.pschmitt\.rbw\.link\.[1-9]\d*$/.test(name))
     || (rbwFeatures.links !== false && rbwFeatures.keyguardCompat?.enabled !== false && rbwFeatures.keyguardCompat?.links !== false && /^keyguard\.link\.[1-9]\d*$/.test(name));
   return (field.type === "text" || !field.type) && honoured
@@ -2078,7 +2078,7 @@ async function showApproval(id) {
     if (fingerprint) { fingerprintPort = api.runtime.connect({ name: "rbw-fingerprint" }); fingerprintCancelled = false; }
     setApprovalBusy(true, fingerprint ? t("touchSensor") : create ? t("savingPasskey") : row.dataset.username ? t("signingInAs", row.dataset.username) : t("signingIn"), fingerprint);
     try { await request("passkey_approve", { request: id, item, password, fingerprint, replaceCredential: replacement?.credential_id }); }
-    catch (err) { reset(row); if (fingerprint && fingerprintCancelled) return; throw err; }
+    catch (err) { reset(row); if (fingerprint && fingerprintCancelled && err.message !== t("passkeyNotRemoved")) return; throw err; }
     finally { if (fingerprint) { fingerprintPort.disconnect(); fingerprintPort = null; } }
     setApprovalBusy(true);
     row.classList.add("is-done"); state(row, icon("check"));

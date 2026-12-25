@@ -226,10 +226,19 @@ rbw api grant '<client-id>' --account '<account-name>' --item-id '<item-uuid>' -
 
 Field tokens include `name`, `username`, `password`, `totp`, `notes`,
 `uri/0` (zero-based URI index), `custom/<field-name>`, card field names,
-`identity/<field-name>`, and SSH key fields. Grant `totp` only when the client
+`identity/<field-name>`, `bank_account/<field-name>`,
+`drivers_license/<field-name>`, `passport/<field-name>`, and SSH key fields.
+The names are listed below. Agents before 2.62.1 cannot read a policy that grants
+fields of these three types: revoke those grants before downgrading. Grant `totp` only when the client
 needs current one-time codes. The API returns a current code, never the stored
 TOTP seed or its provisioning URI. Custom field names and identity field names
 are case-sensitive.
+
+| Prefix | Field names |
+| --- | --- |
+| `bank_account/` | `bank_name`, `name_on_account`, `account_type`, `account_number`, `routing_number`, `branch_number`, `pin`, `swift_code`, `iban`, `bank_contact_phone` |
+| `drivers_license/` | `first_name`, `middle_name`, `last_name`, `date_of_birth`, `license_number`, `issuing_country`, `issuing_state`, `issue_date`, `expiration_date`, `issuing_authority`, `license_class` |
+| `passport/` | `surname`, `given_name`, `date_of_birth`, `sex`, `birth_place`, `nationality`, `issuing_country`, `passport_number`, `passport_type`, `national_identification_number`, `issuing_authority`, `issue_date`, `expiration_date` |
 
 A `uri/N` grant also permits reading `uri_match/N`, the saved Bitwarden match
 type as a JSON integer encoded in the field value, or `null` for the default.

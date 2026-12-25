@@ -2542,6 +2542,10 @@ pub async fn read_remote_field(
         (FieldRef::Identity(name), rbw::db::EntryData::Identity { .. }) => {
             identity_value(&entry.data, name)
         }
+        (FieldRef::Document(kind, name), data) => match data.document() {
+            Some((actual, values)) if actual == *kind => values.get(name),
+            _ => return Err(ApiError::new(ErrorCode::NotFound)),
+        },
         (
             FieldRef::SshPrivateKey,
             rbw::db::EntryData::SshKey { private_key, .. },

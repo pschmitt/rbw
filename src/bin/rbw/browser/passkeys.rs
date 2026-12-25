@@ -386,6 +386,10 @@ pub(super) trait Vault {
     /// Takes back a registration that failed after `save` began: the site
     /// never learns of the passkey. Does nothing when it is not in the vault.
     fn discard(&mut self, undo: Undo) -> anyhow::Result<()>;
+    /// The item is about to be written: fails when the request has ended.
+    fn begin_save(&mut self) -> anyhow::Result<()>;
+    /// The passkey is in the vault, and `undo` would take it out again.
+    fn registered(&mut self, undo: Undo);
     fn aaguid(&mut self) -> anyhow::Result<[u8; 16]>;
     /// Whether an unlocked vault counts as user verification
     /// (`browser.passkeyAssumeVerified`).
@@ -508,6 +512,42 @@ struct LiveVault {
     /// The caller vouches for the user (`rbw passkey create`: the vault was
     /// unlocked by a person), whatever `browser.passkeyAssumeVerified` says.
     verified: bool,
+    /// For the browser extension, which can still take the passkey back
+    /// (see `discard_made`).
+    browser: bool,
+}
+
+/// The passkey the extension's last request made, and the account it is in.
+struct MadePasskey {
+    account: Option<String>,
+    undo: Undo,
+}
+
+static MADE: std::sync::Mutex<Option<MadePasskey>> =
+    std::sync::Mutex::new(None);
+
+/// How long a new passkey can be taken back. The undo may hold the private
+/// key of a passkey it replaced, so it does not stay around.
+const UNDO_TIME: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn made() -> std::sync::MutexGuard<'static, Option<MadePasskey>> {
+    MADE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Forget how to take back the last passkey: it is there to stay.
+pub fn keep_made() {
+    made().take();
+}
+
+/// Take back the passkey the last registration made (`credential` is its
+/// base64url id): the site never got it. A passkey it replaced is put back.
+pub fn discard_made(credential: &str) -> anyhow::Result<()> {
+    let taken = made()
+        .take_if(|made| B64.encode(made.undo.id.as_bytes()) == credential);
+    let made = taken.context("that passkey can no longer be taken back")?;
+    actions::set_active_account(made.account)?;
+    LiveVault::default().discard(made.undo)
 }
 
 impl Vault for LiveVault {
@@ -623,6 +663,31 @@ impl Vault for LiveVault {
         self.save(Some(holder), &editable)
     }
 
+    fn begin_save(&mut self) -> anyhow::Result<()> {
+        if self.browser {
+            return super::announce_saving();
+        }
+        // Not for a request the user ended meanwhile (`rbw passkey remote`).
+        #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
+        crate::hybrid_passkey::begin_save()?;
+        Ok(())
+    }
+
+    fn registered(&mut self, undo: Undo) {
+        if !self.browser {
+            return;
+        }
+        let id = undo.id;
+        *made() = Some(MadePasskey {
+            account: actions::current_account(),
+            undo,
+        });
+        std::thread::spawn(move || {
+            std::thread::sleep(UNDO_TIME);
+            made().take_if(|made| made.undo.id == id);
+        });
+    }
+
     fn aaguid(&mut self) -> anyhow::Result<[u8; 16]> {
         Ok(rbw::config::Config::load()?.browser.passkey_aaguid()?)
     }
@@ -715,8 +780,12 @@ pub fn register(
     options: &Value,
     password: Option<&str>,
 ) -> anyhow::Result<Value> {
+    keep_made();
     register_with(
-        &mut LiveVault::default(),
+        &mut LiveVault {
+            browser: true,
+            ..LiveVault::default()
+        },
         item,
         origin,
         options,
@@ -924,9 +993,7 @@ fn register_with(
     }
     let response = json!({"id": B64.encode(id.as_bytes()), "rawId": B64.encode(id.as_bytes()), "type": "public-key", "authenticatorAttachment": "platform", "clientExtensionResults": extensions, "response": {"clientDataJSON": B64.encode(client), "attestationObject": B64.encode(serde_cbor::to_vec(&attestation)?), "authenticatorData": B64.encode(auth), "publicKey": B64.encode(key.verifying_key().to_public_key_der()?.as_bytes()), "publicKeyAlgorithm": -7, "transports": ["internal"]}});
     // Persist and synchronize before returning a successful registration.
-    // Not for a request the user ended meanwhile (`rbw passkey remote`).
-    #[cfg(all(feature = "hybrid-passkey", target_os = "linux"))]
-    crate::hybrid_passkey::begin_save()?;
+    vault.begin_save()?;
     let stored = vault.save(item, &editable).and_then(|()| {
         ensure!(
             vault.persisted(origin, &rp, &options["challenge"], &id)?,
@@ -934,22 +1001,23 @@ fn register_with(
         );
         Ok(())
     });
+    let undo = Undo {
+        origin: origin.to_owned(),
+        rp,
+        id,
+        new_login: item.is_none(),
+        replaced,
+        replaced_prf,
+    };
     if let Err(error) = stored {
         // It may be in the vault all the same (only the synchronization
         // failed, say), and the site will never use it.
-        let undone = vault.discard(Undo {
-            origin: origin.to_owned(),
-            rp,
-            id,
-            new_login: item.is_none(),
-            replaced,
-            replaced_prf,
-        });
-        if let Err(undo) = undone {
+        if let Err(undo) = vault.discard(undo) {
             log::warn!("could not take back the failed passkey: {undo:#}");
         }
         return Err(error);
     }
+    vault.registered(undo);
     Ok(response)
 }
 
@@ -1056,6 +1124,9 @@ mod tests {
         skip_password: Vec<String>,
         saved: Vec<(Option<String>, serde_json::Value)>,
         discarded: Vec<Undo>,
+        registered: Vec<Undo>,
+        // The user ended the request before anything was saved.
+        ended: bool,
     }
 
     impl Vault for Fake {
@@ -1107,6 +1178,13 @@ mod tests {
             self.discarded.push(undo);
             Ok(())
         }
+        fn begin_save(&mut self) -> anyhow::Result<()> {
+            anyhow::ensure!(!self.ended, "the request has ended");
+            Ok(())
+        }
+        fn registered(&mut self, undo: Undo) {
+            self.registered.push(undo);
+        }
         fn aaguid(&mut self) -> anyhow::Result<[u8; 16]> {
             Ok(rbw::config::BITWARDEN_AAGUID)
         }
@@ -1120,6 +1198,30 @@ mod tests {
         ) -> anyhow::Result<bool> {
             Ok(self.skip_password.iter().any(|skip| skip == item))
         }
+    }
+
+    #[test]
+    fn an_ended_request_saves_nothing_and_a_saved_one_can_be_undone() {
+        let mut vault = Fake {
+            assume_verified: true,
+            persisted: true,
+            ended: true,
+            ..Fake::default()
+        };
+        register_with(&mut vault, None, ORIGIN, &stricknani(), None)
+            .unwrap_err();
+        assert_eq!(vault.saved.len(), 0);
+        assert!(vault.registered.is_empty());
+
+        vault.ended = false;
+        let response =
+            register_with(&mut vault, None, ORIGIN, &stricknani(), None)
+                .unwrap();
+        assert_eq!(vault.saved.len(), 1);
+        assert!(vault.discarded.is_empty());
+        let undo = &vault.registered[0];
+        assert!(undo.new_login);
+        assert_eq!(response["id"], B64.encode(undo.id.as_bytes()));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! everything that shows, edits, stores or sends them goes by that.
 
 /// The item types of this shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     BankAccount,
     DriversLicense,

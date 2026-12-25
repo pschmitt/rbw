@@ -811,10 +811,101 @@ assert detail["collection_ids"] == [collection], detail["collection_ids"]
 host.stdin.close()
 host.wait()
 PYEOF
+
+    # A passkey the extension takes back, or whose browser goes away while it
+    # is being saved, does not stay in the vault; one it replaced comes back.
+    python3 - "$RBW" "$PASSWORD" <<'PYEOF'
+import base64, json, struct, subprocess, sys
+rbw, password = sys.argv[1:]
+b64 = lambda data: base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+class Host:
+    def __init__(self):
+        self.process = subprocess.Popen([rbw, "native-messaging", "chrome-extension://e2e/"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def send(self, message):
+        data = json.dumps({"id": 1, **message}).encode()
+        self.process.stdin.write(struct.pack("@I", len(data)) + data)
+        self.process.stdin.flush()
+    def read(self):
+        return json.loads(self.process.stdout.read(struct.unpack("@I", self.process.stdout.read(4))[0]))
+    def call(self, message):
+        self.send(message)
+        reply = self.read()
+        assert "error" not in reply, reply
+        return reply["result"]
+    def close(self):
+        self.process.stdin.close()
+        self.process.wait(timeout=60)
+def create(**more):
+    return {"action": "passkey_create", "progress": True, "password": password, "origin": "https://passkey.e2e.example", "options": {
+        "rp": {"name": "e2e passkey", "id": "passkey.e2e.example"},
+        "user": {"id": b64(b"u" * 16), "name": "e2e-user", "displayName": "e2e"},
+        "challenge": b64(b"c" * 32),
+        "pubKeyCredParams": [{"type": "public-key", "alg": -7}],
+        "authenticatorSelection": {"userVerification": "preferred"}}, **more}
+def stored():
+    subprocess.run([rbw, "sync"], check=True)
+    host = Host()
+    found = host.call({"action": "passkey_candidates", "origin": "https://passkey.e2e.example", "options": {"rpId": "passkey.e2e.example", "challenge": b64(b"c" * 32)}})
+    host.close()
+    return sorted(entry["credential_id"] for entry in found["items"])
+def saved(host, message):
+    host.send(message)
+    assert host.read() == {"id": 1, "progress": "saving"}
+    reply = host.read()
+    assert "error" not in reply, reply
+    return reply["result"]["id"]
+assert stored() == []
+# Taken back.
+host = Host()
+new = saved(host, create())
+assert len(stored()) == 1
+assert host.call({"action": "passkey_discard", "credential": new}) is True
+host.send({"action": "passkey_discard", "credential": new})
+assert "error" in host.read()
+host.close()
+assert stored() == []
+# The browser goes away while it is saved.
+host = Host()
+host.send(create())
+assert host.read() == {"id": 1, "progress": "saving"}
+host.close()
+assert stored() == []
+# Kept, then replaced by one that is taken back.
+host = Host()
+saved(host, create())
+first = stored()
+assert len(first) == 1
+found = host.call({"action": "passkey_candidates", "origin": "https://passkey.e2e.example", "options": {"rpId": "passkey.e2e.example", "challenge": b64(b"c" * 32)}})["items"][0]
+second = saved(host, create(item=found["id"], replace_credential=found["credential_id"]))
+assert len(stored()) == 1 and stored() != first
+assert host.call({"action": "passkey_discard", "credential": second}) is True
+host.close()
+assert stored() == first
+PYEOF
     "$RBW" config unset browser.clients
     echo "$PASSWORD" | "$RBW" unlock --stdin
     "$RBW" sync
     [ "$("$RBW" get --collection e2e-collection e2e-share-browser)" = "b-pass" ]
+
+    # An entry more people can see only follows one that allows it.
+    echo '{"name":"e2e-leader","data":{"type":"login","username":"lead","password":"lead-1"}}' | "$RBW" add --json
+    "$RBW" sync
+    run "$RBW" follows set e2e-share-browser --leader e2e-leader
+    [ "$status" -ne 0 ]
+    [[ "$output" == *--allow-wider* ]]
+    [ "$("$RBW" get e2e-share-browser)" = "b-pass" ]
+    "$RBW" follows set e2e-share-browser --leader e2e-leader --allow-wider
+    "$RBW" sync
+    [ "$("$RBW" get e2e-share-browser)" = "lead-1" ]
+    echo '{"data":{"password":"lead-2"}}' | "$RBW" edit --patch e2e-leader
+    "$RBW" sync
+    [ "$("$RBW" get e2e-share-browser)" = "lead-2" ]
+    "$RBW" get --raw e2e-leader | grep -q dev.pschmitt.rbw.follower.1
+    "$RBW" follows unset e2e-share-browser
+    "$RBW" sync
+    ! "$RBW" get --raw e2e-leader | grep -q dev.pschmitt.rbw.follower
+    run "$RBW" follows set e2e-share-browser --leader e2e-leader
+    [ "$status" -ne 0 ]
 
     "$RBW" collection delete e2e-collection --org-id "$ORG_ID" -y
     "$RBW" sync

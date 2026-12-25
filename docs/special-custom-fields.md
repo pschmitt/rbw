@@ -49,6 +49,7 @@ at, not as raw fields.
 | Field | Switch | What it does |
 | --- | --- | --- |
 | `dev.pschmitt.rbw.follows` | `features.follows` | This login's password follows that item's: rbw copies the leader's new password into it whenever rbw changes it. Set it with `rbw follows set`, `F` in the TUI or the extension's *Related items*. See [Entries that share a password](usage.md#entries-that-share-a-password). |
+| `dev.pschmitt.rbw.follower.N` | `features.follows` | On the leader, numbered from 1: that item may follow this one although more people can see it. Set it with `rbw follows set --allow-wider`. |
 | `dev.pschmitt.rbw.link.N` | `features.links` | Linked items, numbered from 1. `rbw follows set` adds one to the leader. |
 
 rbw also reads the name it used before. When an item has both, the new name

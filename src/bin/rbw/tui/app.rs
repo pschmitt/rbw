@@ -1446,6 +1446,7 @@ impl App {
                 &mut self.vaults[owner].db,
                 &entry,
                 leader.as_ref(),
+                false,
             )
         });
         match result {

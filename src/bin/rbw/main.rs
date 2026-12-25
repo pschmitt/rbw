@@ -4855,6 +4855,12 @@ enum Follows {
             help = "The entry whose password to follow (name, URI or UUID)"
         )]
         leader: commands::Needle,
+        #[arg(
+            long,
+            help = "Copy the password although more people can see this \
+                entry than the leader: all of them get it"
+        )]
+        allow_wider: bool,
     },
     #[command(about = "Stop an entry from following another one's password")]
     Unset {
@@ -6804,7 +6810,11 @@ fn main() {
                 resolve_output_mode(output, raw, yaml)
                     .and_then(commands::follows_list)
             }
-            Follows::Set { find_args, leader } => commands::follows_set(
+            Follows::Set {
+                find_args,
+                leader,
+                allow_wider,
+            } => commands::follows_set(
                 find_args.needles,
                 find_args.user.as_deref(),
                 find_args.folder.as_deref(),
@@ -6813,6 +6823,7 @@ fn main() {
                 find_args.ignorecase,
                 find_args.exact,
                 Some(leader),
+                allow_wider,
             ),
             Follows::Unset { find_args } => commands::follows_set(
                 find_args.needles,
@@ -6823,6 +6834,7 @@ fn main() {
                 find_args.ignorecase,
                 find_args.exact,
                 None,
+                false,
             ),
             Follows::Sync => commands::follows_sync(),
         },

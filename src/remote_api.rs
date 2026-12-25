@@ -48,6 +48,8 @@ pub enum FieldRef {
     CardExpYear,
     CardCode,
     Identity(String),
+    /// A field of a bank account, driver's license or passport.
+    Document(crate::document::Kind, String),
     SshPrivateKey,
     SshPublicKey,
     SshFingerprint,
@@ -79,6 +81,7 @@ impl FieldRef {
                 | Self::CardNumber
                 | Self::CardCode
                 | Self::Identity(_)
+                | Self::Document(..)
                 | Self::SshPrivateKey
         )
     }
@@ -104,6 +107,7 @@ impl FieldRef {
             Self::CardExpYear => "card_exp_year".to_owned(),
             Self::CardCode => "card_code".to_owned(),
             Self::Identity(name) => format!("identity/{name}"),
+            Self::Document(kind, name) => format!("{}/{name}", kind.name()),
             Self::SshPrivateKey => "ssh_private_key".to_owned(),
             Self::SshPublicKey => "ssh_public_key".to_owned(),
             Self::SshFingerprint => "ssh_fingerprint".to_owned(),
@@ -154,7 +158,21 @@ impl FromStr for FieldRef {
                 }
                 Self::Identity(name.to_owned())
             }
-            _ => return Err(invalid()),
+            _ => {
+                let (kind, name) =
+                    token.split_once('/').ok_or_else(invalid)?;
+                crate::document::Kind::ALL
+                    .into_iter()
+                    .find(|known| known.name() == kind)
+                    .and_then(|kind| {
+                        let field = kind
+                            .fields()
+                            .iter()
+                            .find(|field| field.name == name)?;
+                        Some(Self::Document(kind, field.name.to_owned()))
+                    })
+                    .ok_or_else(invalid)?
+            }
         })
     }
 }
@@ -1984,7 +2002,16 @@ if errors:
     }
 
     #[test]
+    fn unknown_document_fields_are_rejected() {
+        for token in ["passport", "passport/", "passport/iban", "visa/number"]
+        {
+            assert!(token.parse::<FieldRef>().is_err(), "{token}");
+        }
+    }
+
+    #[test]
     fn field_tokens_round_trip_as_strings() {
+        use crate::document::Kind;
         for (token, field) in [
             ("name", FieldRef::Name),
             ("password", FieldRef::Password),
@@ -2000,6 +2027,21 @@ if errors:
             (
                 "identity/first_name",
                 FieldRef::Identity("first_name".into()),
+            ),
+            (
+                "bank_account/iban",
+                FieldRef::Document(Kind::BankAccount, "iban".into()),
+            ),
+            (
+                "drivers_license/license_number",
+                FieldRef::Document(
+                    Kind::DriversLicense,
+                    "license_number".into(),
+                ),
+            ),
+            (
+                "passport/passport_number",
+                FieldRef::Document(Kind::Passport, "passport_number".into()),
             ),
         ] {
             assert_eq!(token.parse::<FieldRef>().unwrap(), field);

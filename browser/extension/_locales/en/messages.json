@@ -2186,6 +2186,9 @@
   "orDropItHereEncrypted": {
     "message": "or drop it here · encrypted before upload"
   },
+  "passkeyNotRemoved": {
+    "message": "The request was cancelled, but the new passkey could not be removed from your vault. Sync, then delete it from the item."
+  },
   "personalVault": {
     "message": "Personal vault"
   },

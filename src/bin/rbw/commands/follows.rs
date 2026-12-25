@@ -6,6 +6,9 @@
 //   dev.pschmitt.rbw.link.N  = <uuid>   linked items
 //   dev.pschmitt.rbw.follows = <uuid>   this entry's password is a copy of
 //                                       that entry's one
+//   dev.pschmitt.rbw.follower.N = <uuid>   on the leader: that entry gets
+//                                       the password although more people
+//                                       can see it
 //
 // and the ones it also reads, with rbw's own taking precedence:
 //
@@ -24,6 +27,7 @@ use super::*;
 
 pub const FOLLOWS_FIELD: &str = "dev.pschmitt.rbw.follows";
 pub const LEGACY_FOLLOWS_FIELD: &str = "rbw.follows";
+pub const FOLLOWER_FIELD_PREFIX: &str = "dev.pschmitt.rbw.follower.";
 pub const LINK_FIELD_PREFIX: &str = "dev.pschmitt.rbw.link.";
 pub const KEYGUARD_LINK_PREFIX: &str = "keyguard.link.";
 pub const CIPHER_URI_PREFIX: &str = "keyguard://cipher/";
@@ -87,7 +91,9 @@ fn is_relation_field_with(
 ) -> bool {
     is_text(field)
         && field.name.as_deref().is_some_and(|name| {
-            let honoured = (features.follows && is_follows_name(name))
+            let honoured = (features.follows
+                && (is_follows_name(name)
+                    || indexed(name, FOLLOWER_FIELD_PREFIX).is_some()))
                 || (features.links
                     && indexed(name, LINK_FIELD_PREFIX).is_some())
                 || (features.keyguard_links()
@@ -121,6 +127,22 @@ fn follows_target_with(
                     field.value.as_deref().and_then(parse_reference)
                 })
         })
+}
+
+// The followers this entry's password may be copied into although more
+// people can see them (`rbw follows set --allow-wider`). It says so on the
+// leader: whoever can edit the shared follower can't grant it to themselves.
+pub fn allowed_followers(fields: &[DecryptedField]) -> Vec<String> {
+    fields
+        .iter()
+        .filter(|field| is_text(field))
+        .filter(|field| {
+            field.name.as_deref().is_some_and(|name| {
+                indexed(name, FOLLOWER_FIELD_PREFIX).is_some()
+            })
+        })
+        .filter_map(|field| parse_reference(field.value.as_deref()?))
+        .collect()
 }
 
 // The entries this one links to, in index order, without duplicates: rbw's
@@ -177,7 +199,8 @@ pub enum FollowStatus {
     // The entry it follows is gone (deleted, or not in this account).
     MissingLeader,
     // More people can see the follower than the entry it follows, so the
-    // password is not copied; see `password_may_follow`.
+    // password is not copied unless the leader allows it; see
+    // `password_may_follow`.
     Refused,
     // The entries follow each other, so none of them leads.
     Loop,
@@ -189,7 +212,8 @@ pub enum FollowStatus {
 // this they could have a personal password sent to them.
 //
 // Into the personal vault is always fine. Into an organization, the leader
-// has to be in the same one, and in every collection the follower is in.
+// has to be in the same one, and in every collection the follower is in, or
+// name the follower itself (`allowed_followers`).
 pub fn password_may_follow(
     leader: &rbw::db::Entry,
     follower: &rbw::db::Entry,
@@ -269,10 +293,17 @@ struct Node {
     user: Option<String>,
     password: Option<[u8; 32]>,
     follows: Option<String>,
+    allowed: Vec<String>,
     links: Vec<String>,
 }
 
 impl Node {
+    // Whether `follower` may have this entry's password.
+    fn may_lead(&self, follower: &Self) -> bool {
+        self.allowed.contains(&follower.entry.id)
+            || password_may_follow(&self.entry, &follower.entry)
+    }
+
     fn entry_ref(&self) -> EntryRef {
         EntryRef {
             id: self.entry.id.clone(),
@@ -312,6 +343,7 @@ impl RelationIndex {
                 Node {
                     entry: entry.clone(),
                     follows: follows_target(&cipher.fields),
+                    allowed: allowed_followers(&cipher.fields),
                     links: linked_ids(&cipher.fields),
                     name: cipher.name,
                     user,
@@ -330,9 +362,7 @@ impl RelationIndex {
         let leader = self.node(leader_id);
         let status = match leader {
             None => FollowStatus::MissingLeader,
-            Some(leader)
-                if !password_may_follow(&leader.entry, &follower.entry) =>
-            {
+            Some(leader) if !leader.may_lead(follower) => {
                 FollowStatus::Refused
             }
             Some(_) if self.depth(follower).is_none() => FollowStatus::Loop,
@@ -479,9 +509,7 @@ impl RelationIndex {
             .filter(|node| !node.entry.archived)
             .filter(|node| !roots_at(&node.entry.id))
             .filter(|node| {
-                self.node(id).is_none_or(|follower| {
-                    password_may_follow(&node.entry, &follower.entry)
-                })
+                self.node(id).is_none_or(|follower| node.may_lead(follower))
             })
             .map(Node::entry_ref)
             .collect();
@@ -600,7 +628,7 @@ fn propagate_nodes(
             {
                 continue;
             }
-            if !password_may_follow(&leader.entry, &node.entry) {
+            if !leader.may_lead(node) {
                 result.refused.push(node.name.clone());
                 continue;
             }
@@ -853,12 +881,88 @@ fn relation_fields(
     Ok(fields)
 }
 
+// An entry's custom fields with `follower` allowed to have its password
+// although more people can see it, or no longer allowed to.
+fn allowance_fields(
+    entry: &rbw::db::Entry,
+    follower_id: &str,
+    allow: bool,
+) -> anyhow::Result<Vec<rbw::db::Field>> {
+    let key = entry.key.as_deref();
+    let org_id = entry.org_id.as_deref();
+    let mut fields = Vec::new();
+    let mut last = 0;
+    for field in &entry.fields {
+        let name = field
+            .name
+            .as_deref()
+            .map(|name| crate::actions::decrypt(name, key, org_id))
+            .transpose()?;
+        if let Some(index) = name
+            .as_deref()
+            .and_then(|name| indexed(name, FOLLOWER_FIELD_PREFIX))
+        {
+            let value = field
+                .value
+                .as_deref()
+                .map(|value| crate::actions::decrypt(value, key, org_id))
+                .transpose()?;
+            if value.as_deref().and_then(parse_reference).as_deref()
+                == Some(follower_id)
+            {
+                continue;
+            }
+            last = last.max(index);
+        }
+        fields.push(field.clone());
+    }
+    if allow {
+        fields.push(rbw::db::Field {
+            ty: Some(rbw::api::FieldType::Text),
+            name: Some(crate::actions::encrypt(
+                &format!("{FOLLOWER_FIELD_PREFIX}{}", last + 1),
+                key,
+                org_id,
+            )?),
+            value: Some(crate::actions::encrypt(follower_id, key, org_id)?),
+            linked_id: None,
+        });
+    }
+    Ok(fields)
+}
+
+fn write_fields(
+    db: &mut rbw::db::Db,
+    entry: &rbw::db::Entry,
+    fields: &[rbw::db::Field],
+) -> anyhow::Result<()> {
+    let access_token = db.access_token.clone().context("not logged in")?;
+    let refresh_token = db.refresh_token.clone().context("not logged in")?;
+    let (tokens, ()) = rbw::actions::edit(
+        &access_token,
+        &refresh_token,
+        &entry.id,
+        entry.org_id.as_deref(),
+        entry.key.as_deref(),
+        &entry.name,
+        &entry.data,
+        fields,
+        entry.notes.as_deref(),
+        entry.folder_id.as_deref(),
+        &entry.history,
+        &entry.cipher_write_meta(),
+    )?;
+    after_server_write(db, tokens)
+}
+
 // Make `follower` follow `leader` (or, without one, stop following) and,
-// when following, give it the leader's password right away.
+// when following, give it the leader's password right away. `allow_wider`
+// has the leader allow a follower that more people can see.
 pub fn set_follows(
     db: &mut rbw::db::Db,
     follower: &rbw::db::Entry,
     leader: Option<&rbw::db::Entry>,
+    allow_wider: bool,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         matches!(follower.data, rbw::db::EntryData::Login { .. }),
@@ -868,6 +972,9 @@ pub fn set_follows(
         crate::item_settings::features().follows,
         "following is switched off (features.follows)"
     );
+    let nodes = RelationIndex::build(db).nodes;
+    // Has to be allowed by the new leader before anything follows it.
+    let mut allow = false;
     if let Some(leader) = leader {
         anyhow::ensure!(
             leader.id != follower.id,
@@ -877,14 +984,19 @@ pub fn set_follows(
             matches!(leader.data, rbw::db::EntryData::Login { .. }),
             "only a login's password can be followed"
         );
+        let allowed = password_may_follow(leader, follower)
+            || nodes.iter().any(|node| {
+                node.entry.id == leader.id
+                    && node.allowed.contains(&follower.id)
+            });
         anyhow::ensure!(
-            password_may_follow(leader, follower),
-            "more people can see this entry than the one it would follow; \
-             it can only follow an entry of the same organization that is \
-             in all of its collections"
+            allowed || allow_wider,
+            "more people can see this entry than the one it would follow. \
+             Everyone who can see it would get that password: if you want \
+             that, use `rbw follows set --allow-wider`"
         );
+        allow = !allowed;
         // Following must not close a loop (a follows b follows a).
-        let nodes = RelationIndex::build(db).nodes;
         let mut current = Some(leader.id.clone());
         let mut steps = 0;
         while let Some(id) = current {
@@ -903,23 +1015,23 @@ pub fn set_follows(
         }
     }
     let fields = relation_fields(follower, leader.map(|l| l.id.as_str()))?;
-    let access_token = db.access_token.clone().context("not logged in")?;
-    let refresh_token = db.refresh_token.clone().context("not logged in")?;
-    let (tokens, ()) = rbw::actions::edit(
-        &access_token,
-        &refresh_token,
-        &follower.id,
-        follower.org_id.as_deref(),
-        follower.key.as_deref(),
-        &follower.name,
-        &follower.data,
-        &fields,
-        follower.notes.as_deref(),
-        follower.folder_id.as_deref(),
-        &follower.history,
-        &follower.cipher_write_meta(),
-    )?;
-    after_server_write(db, tokens)?;
+    if let (Some(leader), true) = (leader, allow) {
+        let allowance = allowance_fields(leader, &follower.id, true)?;
+        write_fields(db, leader, &allowance)?;
+    }
+    write_fields(db, follower, &fields)?;
+    // Entries it no longer follows don't allow it any more.
+    for node in nodes.iter().filter(|node| {
+        node.allowed.contains(&follower.id)
+            && leader.is_none_or(|leader| leader.id != node.entry.id)
+    }) {
+        allowance_fields(&node.entry, &follower.id, false)
+            .and_then(|fields| write_fields(db, &node.entry, &fields))
+            .with_context(|| {
+                format!("couldn't withdraw what {} allowed", node.name)
+            })
+            .map_err(write_committed_error)?;
+    }
     if let Some(leader) = leader {
         let leader = db
             .entries
@@ -1006,7 +1118,8 @@ fn warn_not_followed(relations: &[FollowRelation]) {
         (
             FollowStatus::Refused,
             "more people can see them than the entry they follow, so its \
-             password is not copied into them",
+             password is not copied into them (`rbw follows set \
+             --allow-wider` allows it)",
         ),
         (
             FollowStatus::Loop,
@@ -1040,6 +1153,7 @@ pub fn follows_set(
     ignore_case: bool,
     force_exact: bool,
     leader: Option<Needle>,
+    allow_wider: bool,
 ) -> anyhow::Result<()> {
     unlock(None, None)?;
     crate::actions::sync()?;
@@ -1073,7 +1187,7 @@ pub fn follows_set(
         .transpose()?;
     let c = stdout_supports_color();
     if let Some((leader, leader_cipher)) = &leader {
-        set_follows(&mut db, &follower, Some(leader))?;
+        set_follows(&mut db, &follower, Some(leader), allow_wider)?;
         println!(
             "{} now follows the password of {}",
             style::name(&follower_cipher.name, c),
@@ -1085,7 +1199,7 @@ pub fn follows_set(
             "{} doesn't follow another entry",
             follower_cipher.name
         );
-        set_follows(&mut db, &follower, None)?;
+        set_follows(&mut db, &follower, None, false)?;
         println!(
             "{} no longer follows another entry's password",
             style::name(&follower_cipher.name, c)
@@ -1179,6 +1293,7 @@ mod tests {
             user: None,
             password: Some(digest(password)),
             follows: follows.map(str::to_string),
+            allowed: Vec::new(),
             links: Vec::new(),
         }
     }
@@ -1201,6 +1316,41 @@ mod tests {
         assert!(!password_may_follow(&a, &ab));
         assert!(!password_may_follow(&personal, &a));
         assert!(!password_may_follow(&other, &a));
+    }
+
+    #[test]
+    fn only_the_leader_can_allow_a_wider_follower() {
+        let mut lead = node("lead", None, "new", None);
+        lead.allowed = vec!["shared".to_string()];
+        let mut other =
+            node("other", Some("lead"), "old", Some(("org", &[])));
+        // Allowing itself is worth nothing.
+        other.allowed = vec!["other".to_string()];
+        let index = RelationIndex {
+            nodes: vec![
+                lead,
+                node("shared", Some("lead"), "old", Some(("org", &["a"]))),
+                node("wider", Some("shared"), "old", Some(("two", &["b"]))),
+                other,
+            ],
+        };
+        assert_eq!(status(&index, "shared"), FollowStatus::Drifted);
+        assert_eq!(status(&index, "other"), FollowStatus::Refused);
+        // Allowed for one step, not for the ones after it.
+        assert_eq!(status(&index, "wider"), FollowStatus::Refused);
+        let result =
+            propagate_nodes(&index, "lead", digest("new"), &mut |_| Ok(()));
+        assert_eq!(result.updated, ["shared"]);
+        assert_eq!(result.refused, ["other", "wider"]);
+        let result = sync_nodes(&index, &mut |_, _| Ok(()));
+        assert_eq!(result.updated.len(), 1);
+
+        let fields = [
+            field("dev.pschmitt.rbw.follower.1", A),
+            field("dev.pschmitt.rbw.follower.x", B),
+            field("dev.pschmitt.rbw.follower.2", "nobody"),
+        ];
+        assert_eq!(allowed_followers(&fields), [A]);
     }
 
     #[test]

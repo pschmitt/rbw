@@ -32,7 +32,7 @@ while True:
     if len(header) < 4: break
     request = json.loads(sys.stdin.buffer.read(struct.unpack("@I", header)[0]))
     action = request.get("action"); log.write(f"{action}:{request.get('item') or ''}\n"); log.flush()
-    if action in ("save", "save_in_collections", "sync_follows", "follow"):
+    if action in ("save", "save_in_collections", "sync_follows", "follow", "passkey_discard"):
         with open(log_path + ".requests", "a") as requests: requests.write(json.dumps(request) + "\n")
     if action == "set_collections": log.write(f"collections:{','.join(request.get('collections') or [])}\n"); log.flush()
     if action == "copy": log.write(f"copy-field:{request.get('field')}\n"); log.flush()
@@ -53,6 +53,10 @@ while True:
     elif action == "detail" and request.get("item") == "login-7": result = EDITED
     elif action == "collections": result = [{"id": "col-a1", "name": "Alpha One", "org_id": "org-a", "organization": "Org A"}, {"id": "col-b1", "name": "Beta One", "org_id": "org-b", "organization": "Org B"}]
     elif action == "save_in_collections": result = True
+    elif action == "passkey_create":
+        if request.get("progress"): reply({"id": request["id"], "progress": "saving"})
+        time.sleep(1)
+        result = {"id": "new-credential"}
     elif action == "sync_follows": result = {"updated": 1}
     elif action == "detail" and request.get("item") in saved_logins: result = {"cipher": saved_logins[request["item"]], "revision": "r1", "passkeys": [], "history": []}
     elif action == "detail" and request.get("item") == "login-share": result = {"cipher": {"name": "Share Login", "data": {"type": "login", "username": "bob", "password": "pw-share", "uris": []}, "fields": []}, "revision": "r1", "passkeys": [], "history": [], "account": "test", "org_id": None, "collection_ids": [], "collection_options": [{"id": "col-a1", "name": "Alpha One", "org_id": "org-a", "organization": "Org A"}, {"id": "col-a2", "name": "Alpha Two", "org_id": "org-a", "organization": "Org A"}, {"id": "col-b1", "name": "Beta One", "org_id": "org-b", "organization": "Org B"}]}

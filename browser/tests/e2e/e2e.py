@@ -253,6 +253,37 @@ class ChromiumPage:
         finally: popup.close()
         return True
 
+    # Cancelled, or its page gone, while the host writes the passkey: the host is left to finish, then undoes it.
+    def cancel_passkey_save(self):
+        worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
+        for how in ("cancel", "gone", "keep"):
+            outcome = {}
+            def approve(): outcome.update(worker.evaluate("""async how => {
+              const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith("http"));
+              const origin = new URL(tab.url).origin, id = `e2e-${how}`;
+              let answer = null;
+              pending.set(id, { id, method: "create", origin, options: {}, tabId: tab.id, frameId: 0, topUrl: tab.url, url: tab.url, respond: response => { answer = response; }, timer: 0 });
+              const done = handle({ action: "passkey_approve", request: id, account: "test", fingerprint: true }).then(() => null, error => error.message);
+              while (![...nativeRequests.values()].some(entry => entry.saving)) await new Promise(resolve => setTimeout(resolve, 20));
+              const port = nativePort;
+              if (how === "cancel") cancelNative("Fingerprint unlock cancelled.");
+              if (how === "gone") finish(id, { error: "gone" });
+              const error = await done, kept = nativePort === port;
+              pending.delete(id);
+              return { error, answer, kept };
+            }""", how))
+            if how == "keep":
+                approve()
+                assert outcome["error"] is None and outcome["answer"] == {"result": {"id": "new-credential"}}, outcome
+            else:
+                request = self.sent("passkey_discard", approve)
+                assert request["credential"] == "new-credential", request
+                assert outcome["error"] == "The request was cancelled.", outcome
+            assert outcome["kept"], outcome
+        with open(os.environ["RBW_E2E_LOG"] + ".requests") as log:
+            assert sum(json.loads(line)["action"] == "passkey_discard" for line in log) == 2
+        return True
+
     def multi_select(self):
         worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
         extension_id = worker.url.split("/")[2]
@@ -589,6 +620,7 @@ def main():
                 ("a resumed duplicate keeps its collections and item data", page.duplicate_draft),
                 ("followers sync by item and candidates are told apart", page.relations),
                 ("a fingerprint passkey approval can be cancelled", page.cancel_fingerprint),
+                ("a passkey cancelled while it is saved is taken back", page.cancel_passkey_save),
             ]:
                 try: check(name, run())
                 except Exception as error: check(name, False, str(error))

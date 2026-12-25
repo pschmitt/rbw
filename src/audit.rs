@@ -533,6 +533,7 @@ const NOTABLE_OPERATIONS: &[&str] = &[
     "browser.copy",
     "browser.passkey_get",
     "browser.passkey_create",
+    "browser.passkey_discard",
     "browser.attachment_download",
     "browser.unlock",
     "browser.lock",

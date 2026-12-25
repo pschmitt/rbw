@@ -100,15 +100,19 @@ class RbwApiClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nested_field_tokens_use_backend_catch_all_segments(self) -> None:
         session = FakeSession(
-            success("uri/0", "https://example.test"), success("identity/first_name", "Ada")
+            success("uri/0", "https://example.test"),
+            success("identity/first_name", "Ada"),
+            success("bank_account/iban", "DE00"),
         )
         client = api.RbwApiClient(session, "https://vault.example", ssl.create_default_context())
 
         await client.async_get_field("item-id", "uri/0")
         await client.async_get_field("item-id", "identity/first_name")
+        await client.async_get_field("item-id", "bank_account/iban")
 
         self.assertTrue(session.requests[0][0].endswith("/fields/uri/0"))
         self.assertTrue(session.requests[1][0].endswith("/fields/identity/first_name"))
+        self.assertTrue(session.requests[2][0].endswith("/fields/bank_account/iban"))
 
     async def test_totp_response_preserves_value_and_sensitivity_metadata(self) -> None:
         session = FakeSession(success("totp", "9B72M"))

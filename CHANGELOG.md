@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+* Remote API and Home Assistant: the fields of bank accounts, driver's
+  licenses and passports can be granted and read, as `bank_account/iban`,
+  `drivers_license/license_number` or `passport/passport_number`. Agents
+  before 2.62.1 can't read a policy with such grants.
+* `rbw follows set --allow-wider`: let a shared entry follow one that fewer
+  people can see. The leader keeps the permission, so editing the shared entry
+  can't grant it. Without it, such a relation is still refused.
+
+### Fixed
+
+* Browser extension: a new passkey no longer stays in the vault when its
+  request is cancelled, or its page goes away, while it is being saved. A
+  passkey it replaced is put back.
+
 ## [2.62.0] - 2026-12-25
 
 ### Added
