@@ -1479,27 +1479,31 @@ pub fn attachment_destination(
     dest_dir.join(name)
 }
 
-// Writes `bytes` to a file that must not exist yet; never overwrites.
+// Writes `bytes` to a file (only its owner can read) that must not exist
+// yet; never overwrites.
 pub fn write_new_file(
     path: &std::path::Path,
     bytes: &[u8],
 ) -> anyhow::Result<()> {
     use std::io::Write as _;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
-                anyhow::anyhow!(
-                    "refusing to overwrite existing file {}",
-                    path.display()
-                )
-            } else {
-                anyhow::Error::new(e)
-                    .context(format!("failed to write {}", path.display()))
-            }
-        })?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            anyhow::anyhow!(
+                "refusing to overwrite existing file {}",
+                path.display()
+            )
+        } else {
+            anyhow::Error::new(e)
+                .context(format!("failed to write {}", path.display()))
+        }
+    })?;
     file.write_all(bytes)
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(())

@@ -5525,6 +5525,28 @@ fn carry_login_extras_keeps_what_an_edit_cannot_see() {
     assert_eq!(extras.empty_uris[0].checksum, None);
 }
 
+#[cfg(unix)]
+#[test]
+fn test_write_secret_file_is_private_unless_it_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |path: &std::path::Path| {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    };
+    let path = dir.path().join("new");
+    write_secret_file(&path, b"first").unwrap();
+    assert_eq!(mode(&path), 0o600);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640))
+        .unwrap();
+    write_secret_file(&path, b"2").unwrap();
+    assert_eq!(mode(&path), 0o640);
+    assert_eq!(std::fs::read(&path).unwrap(), b"2");
+    write_secret_file(std::path::Path::new("/dev/null"), b"x").unwrap();
+
+    let path = dir.path().join("download");
+    write_new_file(&path, b"x").unwrap();
+    assert_eq!(mode(&path), 0o600);
+}
+
 #[test]
 fn test_write_new_file_refuses_to_overwrite() {
     let dir = tempfile::tempdir().unwrap();

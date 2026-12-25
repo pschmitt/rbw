@@ -265,7 +265,7 @@ pub(super) fn attachment_get_from_file(
             }
         },
     );
-    std::fs::write(&out_path, data)
+    write_secret_file(&out_path, data.as_ref())
         .with_context(|| format!("failed to write {}", out_path.display()))?;
     println!("{}", out_path.display());
 
@@ -381,7 +381,7 @@ pub fn attachment_get(
             }
         },
     );
-    std::fs::write(&path, decrypted)
+    write_secret_file(&path, decrypted.as_ref())
         .with_context(|| format!("failed to write {}", path.display()))?;
     println!("{}", path.display());
 
@@ -752,4 +752,22 @@ pub fn attachment_rm(
     );
 
     Ok(())
+}
+
+// Like `std::fs::write`, but a file it creates can only be read by its
+// owner. One that is there already keeps its mode, and devices and pipes
+// (`/dev/stdout`) work as well.
+pub(super) fn write_secret_file(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)
 }
