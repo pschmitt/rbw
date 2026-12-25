@@ -46,6 +46,7 @@ while True:
         logins = [LOGIN] + [{**LOGIN, "id": f"login-{n}", "name": f"Other Login {n}", "username": f"user{n}"} for n in range(2, 8)] + [{**LOGIN, "id": item, "name": cipher["name"], "username": cipher["data"]["username"]} for item, cipher in saved_logins.items()] + ([{**LOGIN, "id": "login-share", "name": "Share Login", "username": "bob"}] if "share" in (request.get("query") or "").lower() else [])
         items = [CARD] if request.get("kind") == "card" else logins if request.get("kind") in (None, "login") else []
         query = (request.get("query") or "").lower()
+        log.write(f"query:{query.replace(' ', '_')}\n"); log.flush()
         items = [item for item in items if query in f"{item['name']} {item['username']}".lower()]
         result = {"items": items, "limit": 200, "total": len(items), "folders": [], "collections": []}
     elif action == "credential": result = {"name": "Test Login", "custom": [], "username": saved_logins[request["item"]]["data"]["username"] if request.get("item") in saved_logins else "alice", "hasTotp": True, "password": saved_logins[request["item"]]["data"]["password"] if request.get("item") in saved_logins else "generated-pw" if request.get("item") in generated else "pw-from-rbw"}

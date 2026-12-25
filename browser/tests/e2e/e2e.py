@@ -389,6 +389,18 @@ def main():
             time.sleep(0.1)
         return True
 
+    # Type a search (one no other check makes) and wait until its results are shown.
+    def search_for(text):
+        click_in("search"); page.type_text(text)
+        wait_logged(f"query:{text.lower().replace(' ', '_')}"); time.sleep(1.2)
+
+    # The page's fields, once `field` was filled (or as they are when it never is). Let a fill get going
+    # before calling this: running scripts in the page right after the key press made it fail.
+    def wait_filled(field, timeout=10.0):
+        end = time.time() + timeout
+        while not values()[field] and time.time() < end: time.sleep(0.1)
+        return values()
+
     def shoot(name, rect):
         if os.environ.get("RBW_E2E_SCREENSHOTS"): time.sleep(0.6); page.screenshot(os.path.join(os.environ["RBW_E2E_SCREENSHOTS"], f"{args.browser}-{name}.png"), rect)
 
@@ -407,7 +419,7 @@ def main():
         check("login chooser opens in extension frame", opened is not None)
         if opened: shoot("chooser", opened)
         if opened:
-            click_in("login"); v = values()
+            click_in("login"); v = wait_filled("pass")
             check("login fill via frame", v["pass"] == "pw-from-rbw" and v["user"] == "alice", str(v))
 
         for field, offset in [("username", -80), ("password", -48), ("totp", -16)]:
@@ -420,23 +432,23 @@ def main():
 
         fresh(); page.click("#pass"); opened = host()
         if opened:
-            click_in("search"); page.type_text("Test Login"); time.sleep(1.2)
+            search_for("Test Login")
             shoot("login-search", page.evaluate(HOST_JS, False))
-            click_in("result"); v = values()
+            click_in("result"); v = wait_filled("pass")
             check("login search finds and fills a site login", v["pass"] == "pw-from-rbw" and v["user"] == "alice", str(v))
 
         fresh(); page.click("#pass")
         if host():
-            click_in("search"); page.type_text("Other Login 3"); time.sleep(1.2)
+            search_for("Other Login 3")
             page.key("ArrowDown"); page.key("Enter"); time.sleep(1.5)
-            check("arrow keys and Enter fill the highlighted login", values()["pass"] == "pw-from-rbw")
+            check("arrow keys and Enter fill the highlighted login", wait_filled("pass")["pass"] == "pw-from-rbw")
 
         fresh(); page.click("#pass")
         if host():
             click_in("login", settle=0)
             check("click within 500 ms is ignored", values()["pass"] == "")
             click_in("login", settle=0.3)
-            check("second, settled click fills", values()["pass"] == "pw-from-rbw")
+            check("second, settled click fills", wait_filled("pass")["pass"] == "pw-from-rbw")
 
         for name, css in [("html opacity", "html{opacity:.3}"), ("html scale", "html{transform:scale(.6);transform-origin:0 0}"), ("html filter", "html{filter:opacity(.2)}"), ("html opacity .9", "html{opacity:.9}")]:
             fresh(css); page.click("#pass")
@@ -445,7 +457,7 @@ def main():
 
         fresh("html{transform:translate(0,0)}"); page.click("#pass")
         if host():
-            click_in("login"); check("identity transform permits filling", values()["pass"] == "pw-from-rbw")
+            click_in("login"); check("identity transform permits filling", wait_filled("pass")["pass"] == "pw-from-rbw")
         else: check("identity transform permits filling", False, "chooser not shown")
 
         for name, decoy in [("pointer-events:none decoy", "() => { document.documentElement.append(decoy); decoy.style.display = 'block'; }"), ("closed-shadow pointer-events:none decoy", SHADOW_DECOY)]:
@@ -487,14 +499,14 @@ def main():
         fresh(); page.click("#ccnum"); opened = host()
         check("card chooser opens on click", opened is not None)
         if opened:
-            click_in("card"); v = values()
+            click_in("card"); v = wait_filled("ccnum")
             check("card fill via frame", v["ccnum"] == "4111111111111111" and v["ccname"] == "Alice Test", str(v))
 
         fresh(); page.click("#ccnum")
         if host():
-            click_in("search"); page.type_text("Visa"); time.sleep(1.2)
+            search_for("Visa")
             page.key("ArrowDown"); page.key("Enter"); time.sleep(1.5)
-            check("arrow keys and Enter fill the highlighted card", values()["ccnum"] == "4111111111111111")
+            check("arrow keys and Enter fill the highlighted card", wait_filled("ccnum")["ccnum"] == "4111111111111111")
 
         def submit(user, password):
             fresh(); page.fill("#user", user); page.fill("#pass", password); page.key("Escape"); page.key("Enter", "#pass")
