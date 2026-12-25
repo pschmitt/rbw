@@ -113,7 +113,7 @@ pub(super) fn warn_incomplete(
 // doesn't: `decrypt_cipher` turns a field it can't decrypt into an empty
 // one. Password history is left out: one old damaged entry there is common
 // enough and shows up as such in the export.
-fn lost_fields(
+pub(super) fn lost_fields(
     stored: &rbw::db::Entry,
     decrypted: &DecryptedCipher,
 ) -> Vec<String> {
@@ -142,7 +142,10 @@ fn lost_fields(
             Value::Object(fields) => {
                 for (field, value) in fields {
                     // Not part of what rbw decrypts.
-                    if field == "extras" || field == "match_type" {
+                    if matches!(
+                        field.as_str(),
+                        "extras" | "match_type" | "checksum"
+                    ) {
                         continue;
                     }
                     compare(

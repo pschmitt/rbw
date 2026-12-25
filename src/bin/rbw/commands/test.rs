@@ -5323,6 +5323,72 @@ fn test_incomplete_entries_are_told_apart() {
 
 // The check goes by field names: a card, an SSH key or a passkey must have
 // the same ones in the database and decrypted.
+// Everything a stored login can have beside its values, such as the checksum
+// of a uri, isn't something that failed to decrypt.
+#[test]
+fn test_a_complete_login_has_no_lost_fields() {
+    let passkey = serde_json::json!({
+        "credential_id": "x", "key_type": "x", "key_algorithm": "x",
+        "key_curve": "x", "key_value": "x", "rp_id": "x",
+        "user_handle": "x", "user_name": "x", "counter": "x",
+        "rp_name": "x", "user_display_name": "x", "discoverable": "x",
+        "creation_date": "x",
+    });
+    let uri = |match_type| rbw::db::Uri {
+        uri: "enc".to_string(),
+        match_type,
+        checksum: Some("enc".to_string()),
+    };
+    let mut entry = stored_login(None, None);
+    entry.data = rbw::db::EntryData::Login {
+        username: Some("enc".to_string()),
+        password: Some("enc".to_string()),
+        totp: Some("enc".to_string()),
+        uris: vec![uri(None), uri(Some(rbw::api::UriMatchType::Host))],
+        fido2_credentials: vec![serde_json::from_value(passkey).unwrap()],
+        extras: rbw::db::LoginExtras {
+            empty_uris: vec![rbw::db::EmptyUri {
+                match_type: None,
+                checksum: Some("enc".to_string()),
+            }],
+            ..Default::default()
+        },
+    };
+    let plain = |uris: usize| {
+        let some = || Some("x".to_string());
+        plain_cipher(DecryptedData::Login {
+            username: some(),
+            password: some(),
+            totp: some(),
+            uris: Some(
+                (0..uris)
+                    .map(|_| DecryptedUri {
+                        uri: "https://example.com".to_string(),
+                        match_type: None,
+                    })
+                    .collect(),
+            ),
+            fido2_credentials: vec![DecryptedFido2Credential {
+                credential_id: some(),
+                key_type: some(),
+                key_algorithm: some(),
+                key_curve: some(),
+                key_value: some(),
+                rp_id: some(),
+                user_handle: some(),
+                user_name: some(),
+                counter: some(),
+                rp_name: some(),
+                user_display_name: some(),
+                discoverable: some(),
+                creation_date: some(),
+            }],
+        })
+    };
+    assert_eq!(lost_fields(&entry, &plain(2)), Vec::<String>::new());
+    assert_eq!(lost_fields(&entry, &plain(1)), ["uri"]);
+}
+
 #[test]
 fn test_lost_fields_are_found_in_every_item_type() {
     let enc = || Some("enc".to_string());

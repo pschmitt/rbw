@@ -1019,6 +1019,16 @@ pub fn tui_save_edit(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
 
+    // The item is replaced as a whole, and what couldn't be decrypted is
+    // missing from `updated`.
+    let lost = lost_fields(entry, &decrypt_cipher(entry)?);
+    if !lost.is_empty() {
+        anyhow::bail!(
+            "not saved: {} can't be decrypted and would be erased",
+            lost.join(", ")
+        );
+    }
+
     let (mut data, fields, notes) = editable_to_encrypted(
         updated,
         entry.key.as_deref(),

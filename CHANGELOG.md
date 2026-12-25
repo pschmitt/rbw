@@ -33,7 +33,8 @@
   read, and `--purge-dest` refuses to run when the source is empty or has such
   items.
 * `rbw edit --env*` and `--gpg-*` refuse to change data they can't read,
-  instead of replacing it. So does adding a passkey to an item.
+  instead of replacing it. So do adding a passkey to an item and editing one
+  in the TUI or the browser extension.
 * One follower that can't be updated no longer stops the others, and an entry
   that couldn't be updated doesn't pass its old password on.
 * URIs that rbw adds or changes have a checksum. Bitwarden's own clients hide
