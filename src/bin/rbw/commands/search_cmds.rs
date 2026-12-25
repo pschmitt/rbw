@@ -667,9 +667,7 @@ pub fn search_url(
                         .as_ref()
                         .map(|f| requests.push(f, None, None)),
                     uris.iter()
-                        .map(|u| {
-                            (requests.push(&u.uri, key, org), u.match_type)
-                        })
+                        .map(|u| (requests.push(&u.uri, key, org), u))
                         .collect::<Vec<_>>(),
                 ))
             })
@@ -694,18 +692,27 @@ pub fn search_url(
             if folder.is_some_and(|f| entry_folder.as_deref() != Some(f)) {
                 continue;
             }
-            let uris: Vec<(String, Option<rbw::api::UriMatchType>)> = uris
+            let uris: Vec<(String, &rbw::db::Uri)> = uris
                 .into_iter()
-                .filter_map(|(i, match_type)| {
-                    Some((
-                        lenient_result(&results[i], Field::Uris)?,
-                        match_type,
-                    ))
+                .filter_map(|(i, stored)| {
+                    Some((lenient_result(&results[i], Field::Uris)?, stored))
                 })
                 .collect();
-            let site = uris.iter().any(|(value, match_type)| {
+            let site = uris.iter().any(|(value, stored)| {
                 !skip_insecure_uri(&url, value)
-                    && matches_url(value, *match_type, &url, default)
+                    && matches_url(value, stored.match_type, &url, default)
+                    && rbw::uri_match::is_intact(
+                        entry.key.is_some(),
+                        stored,
+                        value,
+                        |sum| {
+                            crate::actions::decrypt(
+                                sum,
+                                entry.key.as_deref(),
+                                entry.org_id.as_deref(),
+                            )
+                        },
+                    )
             });
             let wanted = if words.is_empty() {
                 site

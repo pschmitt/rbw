@@ -119,17 +119,23 @@ pub async fn search(
                         || fields.contains(&FieldRef::Uri(*index))
                 })
                 .filter_map(|(_, uri)| {
-                    Some((text(keys, Some(&uri.uri))?, uri.match_type))
+                    Some((text(keys, Some(&uri.uri))?, uri))
                 })
                 .collect();
             let site = url.is_some_and(|url| {
-                uris.iter().any(|(uri, match_type)| {
+                uris.iter().any(|(uri, stored)| {
                     !rbw::uri_match::skip_insecure_uri(url, uri)
                         && rbw::uri_match::matches_url(
                             uri,
-                            *match_type,
+                            stored.match_type,
                             url,
                             default,
+                        )
+                        && rbw::uri_match::is_intact(
+                            entry.key.is_some(),
+                            stored,
+                            uri,
+                            |value| text(keys, Some(value)).ok_or(()),
                         )
                 })
             });

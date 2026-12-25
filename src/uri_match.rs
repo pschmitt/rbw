@@ -1,5 +1,34 @@
 //! Bitwarden URI matching shared by the CLI and remote API.
 
+/// The checksum clients store (encrypted) next to a URI: a server that can
+/// swap encrypted values can't make one item's text pass for a URI with it.
+pub fn checksum(uri: &str) -> String {
+    use sha2::Digest as _;
+    crate::base64::encode(sha2::Sha256::digest(uri.as_bytes()))
+}
+
+/// Whether the decrypted `uri` may decide which site gets the item's login.
+///
+/// Like in Bitwarden's clients, only checked for items with a key of their
+/// own. Unlike there, a missing checksum is accepted: rbw didn't write any
+/// before 2.60.
+pub fn is_intact<E>(
+    has_own_key: bool,
+    stored: &crate::db::Uri,
+    uri: &str,
+    decrypt: impl FnOnce(&str) -> Result<String, E>,
+) -> bool {
+    let Some(stored) = stored.checksum.as_deref().filter(|_| has_own_key)
+    else {
+        return true;
+    };
+    let intact = decrypt(stored).is_ok_and(|sum| sum == checksum(uri));
+    if !intact {
+        log::warn!("ignoring a uri that doesn't match its checksum");
+    }
+    intact
+}
+
 // A stored URI's scheme (when it has one) and its URL; scheme-less values such
 // as "example.com" or "localhost:3000" are read as hosts.
 fn stored_url(url: &str) -> Option<(Option<String>, url::Url)> {
@@ -163,5 +192,32 @@ mod unknown_match_type_tests {
             &page,
             default
         ));
+    }
+
+    #[test]
+    fn a_uri_must_match_its_checksum() {
+        // From Bitwarden's own tests.
+        let sum = "EAaArVRs5qV39C9S3zO0z9ynVoWeZkuNfeMpsVDQnOk=";
+        assert_eq!(checksum("https://example.com"), sum);
+
+        let intact = |own_key, checksum: Option<&str>, uri| {
+            let stored = crate::db::Uri {
+                uri: String::new(),
+                match_type: None,
+                checksum: checksum.map(str::to_string),
+            };
+            is_intact(own_key, &stored, uri, |value| {
+                if value == "damaged" {
+                    Err(())
+                } else {
+                    Ok(value.to_string())
+                }
+            })
+        };
+        assert!(intact(true, Some(sum), "https://example.com"));
+        assert!(!intact(true, Some(sum), "https://evil.example"));
+        assert!(!intact(true, Some("damaged"), "https://example.com"));
+        assert!(intact(true, None, "https://example.com"));
+        assert!(intact(false, Some(sum), "https://evil.example"));
     }
 }

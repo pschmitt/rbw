@@ -136,9 +136,8 @@ impl Entry {
 pub struct Uri {
     pub uri: String,
     pub match_type: Option<crate::api::UriMatchType>,
-    // The (encrypted) integrity checksum of `uri`, which only official
-    // clients compute: carried through unchanged so a full replace doesn't
-    // drop it, and dropped (not recomputed) when the uri itself changes.
+    // The (encrypted) integrity checksum of `uri`; see `uri_match::checksum`.
+    // Official clients hide a uri without one if the item has its own key.
     #[serde(default)]
     pub checksum: Option<String>,
 }

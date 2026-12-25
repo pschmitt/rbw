@@ -1131,8 +1131,8 @@ pub(super) fn move_entry_to_personal(
 
     let (mut data, fields, notes) =
         editable_to_encrypted(&editable, None, None)?;
-    // The uri checksums are encrypted under the old key, so they're dropped
-    // rather than carried over.
+    // The old uri checksums are encrypted under the old key, so they're not
+    // carried over: the uris have new ones.
     carry_login_extras(
         &mut data,
         &entry.data,

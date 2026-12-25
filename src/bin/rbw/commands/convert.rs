@@ -144,8 +144,8 @@ fn parse_linked(
 // edit changed the password, like the official clients do), the autofill
 // setting and the uris without an address; and, if the new encrypted data
 // uses the same key as the old (`keep_checksums`), the checksum of every uri
-// the edit left as it was. A changed uri gets none, as a stale one is worse
-// than a missing one.
+// the edit left as it was: one that doesn't match (someone swapped the uri)
+// must not be replaced by one that does. Other uris keep their new checksum.
 //
 // `old_password` and `old_uris` are the plaintext of the old item's password
 // and uris (the latter in the order of its `uris`).
@@ -202,10 +202,30 @@ pub(super) fn carry_login_extras(
                 .position(|(i, old_uri)| !used[i] && *old_uri == edited.uri);
             if let Some(i) = found {
                 used[i] = true;
-                new_uri.checksum.clone_from(&old_entry_uris[i].checksum);
+                if old_entry_uris[i].checksum.is_some() {
+                    new_uri.checksum.clone_from(&old_entry_uris[i].checksum);
+                }
             }
         }
     }
+}
+
+// `uri` with its checksum, both encrypted.
+pub(super) fn encrypt_uri(
+    uri: &str,
+    match_type: Option<rbw::api::UriMatchType>,
+    entry_key: Option<&str>,
+    org_id: Option<&str>,
+) -> anyhow::Result<rbw::db::Uri> {
+    Ok(rbw::db::Uri {
+        uri: crate::actions::encrypt(uri, entry_key, org_id)?,
+        match_type,
+        checksum: Some(crate::actions::encrypt(
+            &rbw::uri_match::checksum(uri),
+            entry_key,
+            org_id,
+        )?),
+    })
 }
 
 pub(super) fn now_rfc3339() -> String {
@@ -377,14 +397,7 @@ pub(super) fn editable_to_encrypted(
                         .as_deref()
                         .map(parse_uri_match_type)
                         .transpose()?;
-                    Ok(rbw::db::Uri {
-                        uri: crate::actions::encrypt(
-                            &u.uri, entry_key, org_id,
-                        )?,
-                        match_type,
-                        // see `carry_login_extras`
-                        checksum: None,
-                    })
+                    encrypt_uri(&u.uri, match_type, entry_key, org_id)
                 })
                 .collect::<anyhow::Result<_>>()?;
             let totp = enc(totp)?;

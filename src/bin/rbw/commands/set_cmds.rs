@@ -1302,15 +1302,7 @@ pub(super) fn write_entry_update(
             } else {
                 new_uris
                     .iter()
-                    .map(|u| {
-                        Ok(rbw::db::Uri {
-                            uri: crate::actions::encrypt(
-                                u, entry_key, org_id,
-                            )?,
-                            match_type: None,
-                            checksum: None,
-                        })
-                    })
+                    .map(|u| encrypt_uri(u, None, entry_key, org_id))
                     .collect::<anyhow::Result<_>>()?
             };
             let enc_totp = if new_totp.is_some() {

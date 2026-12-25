@@ -1377,7 +1377,8 @@ fn dispatch(
                                     uri.match_type,
                                     url,
                                     default,
-                                ) {
+                                ) && uri_intact(entry, uri, &value)
+                                {
                                     return Ok(true);
                                 }
                             }
@@ -2824,6 +2825,16 @@ fn decrypt(entry: &rbw::db::Entry, value: &str) -> anyhow::Result<String> {
     actions::decrypt(value, entry.key.as_deref(), entry.org_id.as_deref())
 }
 
+fn uri_intact(
+    entry: &rbw::db::Entry,
+    stored: &rbw::db::Uri,
+    uri: &str,
+) -> bool {
+    rbw::uri_match::is_intact(entry.key.is_some(), stored, uri, |value| {
+        decrypt(entry, value)
+    })
+}
+
 // The site a login's favicon comes from: its first https (or localhost) URI.
 fn login_icon_origin(
     entry: &rbw::db::Entry,
@@ -2869,7 +2880,9 @@ fn matches(
         if commands::skip_insecure_uri(url, &value) {
             continue;
         }
-        if commands::matches_url(&value, uri.match_type, url, default) {
+        if commands::matches_url(&value, uri.match_type, url, default)
+            && uri_intact(entry, uri, &value)
+        {
             return Ok(true);
         }
     }
