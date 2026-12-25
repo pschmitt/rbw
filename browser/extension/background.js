@@ -465,10 +465,25 @@ function cancelNative(reason) {
 // A popup holds an "rbw-fingerprint" port while its scan runs; closing the
 // popup drops the port, which cancels the scan.
 let fingerprintScans = 0;
-async function fingerprintUnlock(account) {
+async function whileScanning(run) {
   fingerprintScans++;
-  try { return await native({ action: "unlock", account, password: null, fingerprint: true }); }
-  finally { fingerprintScans--; }
+  try { return await run(); } finally { fingerprintScans--; }
+}
+function fingerprintUnlock(account) {
+  return whileScanning(() => native({ action: "unlock", account, password: null, fingerprint: true }));
+}
+// What the popup may keep of an unsaved edit. A new item also remembers where it goes and which of its fields
+// carry item data (a duplicate's).
+function cleanEditDraft(value) {
+  if (!value || !value.cipher || typeof value.cipher !== "object" || JSON.stringify(value.cipher).length > 1000000) return null;
+  const item = typeof value.item === "string" ? value.item.slice(0, 128) : null;
+  return { item, revision: typeof value.revision === "string" ? value.revision.slice(0, 128) : null,
+    cipher: value.cipher, removePasskeys: Array.isArray(value.removePasskeys) ? value.removePasskeys.filter(Number.isSafeInteger) : [], noAutofill: value.noAutofill === true,
+    ...(item ? {} : {
+      account: typeof value.account === "string" && value.account ? value.account.slice(0, 256) : null,
+      collections: Array.isArray(value.collections) ? value.collections.filter(id => typeof id === "string" && id && id.length <= 128).slice(0, 100) : [],
+      dataFields: Array.isArray(value.dataFields) ? value.dataFields.filter(index => Number.isSafeInteger(index) && index >= 0) : [],
+    }) };
 }
 
 async function activeTab() {
@@ -1166,10 +1181,8 @@ async function handle(message) {
     }
     case "edit_draft": return editDraft?.account === account ? editDraft.draft : null;
     case "save_edit_draft": {
-      const value = message.draft;
-      if (!value || typeof value.cipher !== "object" || JSON.stringify(value.cipher).length > 1000000) { editDraft = null; return true; }
-      editDraft = { account, draft: { item: typeof value.item === "string" ? value.item.slice(0, 128) : null, revision: typeof value.revision === "string" ? value.revision.slice(0, 128) : null,
-        cipher: value.cipher, removePasskeys: Array.isArray(value.removePasskeys) ? value.removePasskeys.filter(Number.isSafeInteger) : [], noAutofill: value.noAutofill === true } };
+      const draft = cleanEditDraft(message.draft);
+      editDraft = draft && { account, draft };
       return true;
     }
     case "preferences": return settings();
@@ -1257,7 +1270,7 @@ async function handle(message) {
     case "mutate": return native({ action: "mutate", account, item: message.item, mutation: message.mutation });
     // Make a login follow another login's password (`leader: null` stops it), or resync every drifted follower.
     case "follow": return native({ action: "follow", account, item: message.item, leader: message.leader || null });
-    case "sync_follows": return native({ action: "sync_follows", account });
+    case "sync_follows": return native({ action: "sync_follows", account, item: typeof message.item === "string" ? message.item : null });
     case "copy": {
       const { mode, origin } = await remoteAgent.connection();
       if (mode === "remote") return {
@@ -1283,15 +1296,16 @@ async function handle(message) {
     case "passkey_approve": {
       const p = pending.get(message.request); if (!p) throw new Error("This request has expired.");
       await checkDocument(p);
+      const fingerprint = message.fingerprint === true, approve = call => fingerprint ? whileScanning(() => native(call)) : native(call);
       let result;
       if (p.method === "get") {
         if (!pending.has(p.id)) throw new Error("The request was cancelled.");
         await checkDocument(p);
         // The agent side does the rest: it syncs when its copy is stale, and
         // confirms the new counter after answering (see `passkeySyncFailure`).
-        result = await native({ action: "passkey_get", account, item: message.item || null, password: typeof message.password === "string" ? message.password : null, fingerprint: message.fingerprint === true, origin: p.origin, options: p.options });
+        result = await approve({ action: "passkey_get", account, item: message.item || null, password: typeof message.password === "string" ? message.password : null, fingerprint, origin: p.origin, options: p.options });
       } else {
-        result = await native({ action: "passkey_create", account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, fingerprint: message.fingerprint === true, origin: p.origin, options: p.options });
+        result = await approve({ action: "passkey_create", account, item: message.item || null, replace_credential: message.replaceCredential, password: typeof message.password === "string" ? message.password : null, fingerprint, origin: p.origin, options: p.options });
       }
       await checkDocument(p);
       if (!pending.has(p.id)) throw new Error("The request was cancelled.");

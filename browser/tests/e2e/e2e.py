@@ -7,6 +7,7 @@ vault, and exercises fills, saves and clickjacking attempts. Run it through
 run.sh, which isolates HOME and registers the stub native host.
 """
 import argparse
+import json
 import os
 import sys
 import struct
@@ -129,6 +130,129 @@ class ChromiumPage:
             return True
         finally:
             popup.close()
+    def popup(self, query=""):
+        worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
+        popup = self.context.new_page(); popup.set_viewport_size({"width": 460, "height": 680})
+        popup.goto(f"chrome-extension://{worker.url.split('/')[2]}/popup.html?surface=window{query}")
+        return popup
+
+    # The last request of this kind the native host got (after `do`).
+    def sent(self, action, do):
+        path = os.environ["RBW_E2E_LOG"] + ".requests"
+        def requests():
+            if not os.path.exists(path): return []
+            with open(path) as log: return [r for r in map(json.loads, filter(lambda l: l.endswith("\n"), log)) if r["action"] == action]
+        before = len(requests()); do(); end = time.time() + 10
+        while len(requests()) == before:
+            assert time.time() < end, f"no {action} request"
+            time.sleep(0.1)
+        return requests()[-1]
+
+    def edit_item(self):
+        original = {"pem": "a\r\nb\r\n", "hidden lines": "s1\ns2", "dev.pschmitt.rbw.tags": "x\ny"}
+        values = lambda request: {field["name"]: field["value"] for field in request["cipher"]["fields"]}
+        save = lambda popup: lambda: popup.click("#header-save-edit")
+        popup = self.popup("&edit=login-7")
+        try:
+            hidden = popup.locator("#custom-fields textarea.is-masked"); hidden.wait_for(timeout=15000)
+            assert hidden.input_value() == "s1\ns2"
+            assert popup.locator("#custom-fields textarea").count() == 2, "item data is listed as a field"
+            popup.fill("#edit-name", "Renamed")
+            request = self.sent("save", save(popup))
+            assert values(request) == original and request["cipher"]["notes"] == "one\r\ntwo", request
+        finally: popup.close()
+        popup = self.popup("&edit=login-7")
+        try:
+            pem = popup.locator("#custom-fields textarea").first; pem.wait_for(timeout=15000); pem.fill("a\nc\n")
+            assert values(self.sent("save", save(popup)))["pem"] == "a\r\nc\r\n"
+        finally: popup.close()
+        return True
+
+    # A reference stays what it is while the item type that holds its field is not chosen.
+    def change_type(self):
+        popup = self.popup("&edit=login-7")
+        try:
+            popup.locator("#custom-fields textarea").first.wait_for(timeout=15000)
+            names = popup.evaluate("REFERABLE.filter(([, types]) => types && !types.includes('login')).map(([name, types]) => [name, types[0]])")
+            name, other = names[0]
+            popup.evaluate("([name, type]) => { $('edit-type').value = type; $('edit-type').onchange(); addReference(name, '#x'); }", [name, other])
+            popup.evaluate("() => { $('edit-type').value = 'login'; $('edit-type').onchange(); }")
+            fields = popup.evaluate("editorCipher().fields.map(field => field.name)")
+            assert f"dev.pschmitt.rbw.{name}.ref" in fields, fields
+            assert len([field for field in fields if field.endswith(".ref")]) == 1, fields
+            popup.evaluate("type => { $('edit-type').value = type; $('edit-type').onchange(); }", other)
+            assert popup.locator(".reference-name").input_value() == name
+        finally: popup.close()
+        return True
+
+    def duplicate_draft(self):
+        popup = self.popup("&search=logins")
+        try:
+            popup.locator("#items article", has_text="Other Login 7").first.locator(".item-main").click()
+            popup.locator("#detail:not([hidden])").wait_for(timeout=10000)
+            popup.locator("#detail-menu summary").click(); popup.click("#header-duplicate")
+            collection = popup.locator("#edit-collections input[value=col-b1]"); collection.wait_for(state="attached", timeout=10000)
+            assert popup.locator("#custom-fields textarea").count() == 2, "a duplicate lists item data as fields"
+            collection.evaluate("input => input.click()")
+            popup.wait_for_timeout(800)
+        finally: popup.close()
+        popup = self.popup()
+        try:
+            popup.locator("#editor:not([hidden])").wait_for(timeout=15000)
+            popup.locator("#edit-collections input[value=col-b1]:checked").wait_for(state="attached", timeout=10000)
+            assert popup.locator("#custom-fields textarea").count() == 2, "a resumed duplicate lists item data as fields"
+            request = self.sent("save_in_collections", lambda: popup.click("#header-save-edit"))
+            assert request["collections"] == ["col-b1"] and request["item"] is None, request
+            assert {"name": "dev.pschmitt.rbw.tags", "value": "x\ny", "type": "text"} in request["cipher"]["fields"], request
+        finally: popup.close()
+        return True
+
+    def relations(self):
+        popup = self.popup("&search=logins")
+        try:
+            popup.locator("#items article", has_text="Other Login 7").first.locator(".item-main").click()
+            popup.locator(".relations").wait_for(timeout=10000)
+            request = self.sent("sync_follows", lambda: popup.get_by_role("button", name="Sync passwords").click())
+            assert request["item"] == "login-7" and request["account"] == "test", request
+            popup.wait_for_timeout(500)
+            popup.locator(".relation-actions button").last.click()
+            labels = popup.locator(".follow-picker option").evaluate_all("options => options.map(option => option.value)")
+            assert len(set(labels)) == 2, labels
+            popup.locator(".follow-picker input").fill(labels[1])
+            request = self.sent("follow", lambda: popup.locator(".follow-picker button").click())
+            assert request["leader"] == "bbbbbbbb-2", request
+        finally: popup.close()
+        return True
+
+    # The approval page with canned answers: Cancel must stop a running scan and leave the request open.
+    def cancel_fingerprint(self):
+        popup = self.popup("&search=logins")
+        try:
+            popup.locator("#items article").first.wait_for(timeout=15000)
+            popup.evaluate("""async () => {
+              globalThis.calls = []; let stop;
+              globalThis.request = async (action, values) => {
+                calls.push(action);
+                if (action === "pending") return [{ id: "p1", method: "get", origin: "https://example.com", rp: "example.com", verification: "required" }];
+                if (action === "passkey_choices") return { items: [{ id: "i1", name: "Example", username: "me" }] };
+                if (action === "passkey_approve") return new Promise((_, reject) => { stop = reject; });
+                if (action === "cancel_unlock") { stop(new Error("Fingerprint unlock cancelled.")); return true; }
+                return null;
+              };
+              passkeyFingerprint = true;
+              await showApproval("p1");
+            }""")
+            popup.locator(".passkey-choice").click(); popup.click("#approval-fingerprint")
+            popup.locator("#cancel-passkey").wait_for(state="visible", timeout=5000)
+            assert popup.locator("#use-device").is_hidden()
+            popup.click("#cancel-passkey")
+            popup.locator("#use-device").wait_for(state="visible", timeout=5000)
+            calls = popup.evaluate("calls")
+            assert "cancel_unlock" in calls and "passkey_decline" not in calls, calls
+            assert popup.locator("#approval").is_visible() and popup.evaluate("approvalId") == "p1"
+        finally: popup.close()
+        return True
+
     def multi_select(self):
         worker = self.context.service_workers[0] if self.context.service_workers else self.context.wait_for_event("serviceworker")
         extension_id = worker.url.split("/")[2]
@@ -254,6 +378,17 @@ def main():
 
     def values(): return page.evaluate("values()")
 
+    def logged(entry):
+        with open(os.environ["RBW_E2E_LOG"]) as log: return entry in log.read().split()
+
+    # How long the extension takes to reach the native host varies a lot on a busy runner.
+    def wait_logged(entry, timeout=10.0):
+        end = time.time() + timeout
+        while not logged(entry):
+            if time.time() > end: return False
+            time.sleep(0.1)
+        return True
+
     def shoot(name, rect):
         if os.environ.get("RBW_E2E_SCREENSHOTS"): time.sleep(0.6); page.screenshot(os.path.join(os.environ["RBW_E2E_SCREENSHOTS"], f"{args.browser}-{name}.png"), rect)
 
@@ -279,9 +414,8 @@ def main():
             fresh(); page.click("#pass"); opened = host()
             if opened:
                 time.sleep(0.8)
-                page.click_point(opened["x"] + opened["w"] + offset, opened["y"] + 102); time.sleep(1)
-                with open(os.environ["RBW_E2E_LOG"]) as log:
-                    check(f"copy {field} reaches native host", f"copy-field:{field}" in log.read().split())
+                page.click_point(opened["x"] + opened["w"] + offset, opened["y"] + 102)
+                check(f"copy {field} reaches native host", wait_logged(f"copy-field:{field}"))
             else: check(f"copy {field} chooser opens", False)
 
         fresh(); page.click("#pass"); opened = host()
@@ -365,9 +499,6 @@ def main():
         def submit(user, password):
             fresh(); page.fill("#user", user); page.fill("#pass", password); page.key("Escape"); page.key("Enter", "#pass")
 
-        def logged(entry):
-            with open(os.environ["RBW_E2E_LOG"]) as log: return entry in log.read().split()
-
         submit("bob", "hunter2"); opened = host("save")
         if opened:
             page.evaluate(TOP_DECOYS[2][1])
@@ -390,7 +521,7 @@ def main():
             check("save click remains valid after the prompt shrinks", saving is not None and opened["h"] - 20 > saving["h"], str(saving))
             check("saving state replaces the form", saving is not None and saving["h"] < opened["h"] - 10, str(saving))
             time.sleep(2)
-            check("save prompt saves a new login", logged("save:"))
+            check("save prompt saves a new login", wait_logged("save:"))
             saved = page.evaluate(HOST_JS, True)
             check("save confirmation replaces the form", saved is not None and saved["h"] < opened["h"] - 10, str(saved))
             if saved:
@@ -400,7 +531,7 @@ def main():
                 time.sleep(0.8)
                 page.click_point(saved["x"] + saved["w"] - 43, saved["y"] + 68); time.sleep(2)
                 editor_opened = page.editor_opened()
-                check("Edit opens the saved login", editor_opened and logged("detail:login-new"), str(editor_opened))
+                check("Edit opens the saved login", editor_opened and wait_logged("detail:login-new"), str(editor_opened))
             page.evaluate("() => history.back()"); time.sleep(2)
             check("back navigation does not restore a resolved save prompt", page.evaluate(HOST_JS, True) is None)
 
@@ -411,7 +542,7 @@ def main():
         if opened: shoot("save-update", opened)
         check("update prompt for a stored username with a new password", opened is not None)
         if opened:
-            click_in("save"); check("update prompt updates the stored login", logged("save:login-1"))
+            click_in("save"); check("update prompt updates the stored login", wait_logged("save:login-1"))
 
         # The first host was left over from an "upgrade" (older than the
         # extension): the extension started a fresh one and used that.
@@ -435,12 +566,20 @@ def main():
         fresh(); page.click("#newpw")
         if host():
             click_in("setpw-new"); time.sleep(1.0); v = values()
-            check("New generates, saves, then fills both fields", v["newpw"] == v["confirmpw"] == "generated-pw" and logged("generate:") and logged("save:login-1"), str(v))
+            check("New generates, saves, then fills both fields", v["newpw"] == v["confirmpw"] == "generated-pw" and wait_logged("generate:") and wait_logged("save:login-1"), str(v))
         if args.browser == "chromium":
             try: check("select a range and move selected items to trash", page.multi_select() and logged("mutate:login-1") and logged("mutate:login-3"))
             except Exception as error: check("select a range and move selected items to trash", False, str(error))
             try: check("move a personal item into an organization's collections", page.move_to_collection())
             except Exception as error: check("move a personal item into an organization's collections", False, str(error))
+            for name, run in [
+                ("multiline fields survive the editor", page.edit_item), ("a type change keeps references", page.change_type),
+                ("a resumed duplicate keeps its collections and item data", page.duplicate_draft),
+                ("followers sync by item and candidates are told apart", page.relations),
+                ("a fingerprint passkey approval can be cancelled", page.cancel_fingerprint),
+            ]:
+                try: check(name, run())
+                except Exception as error: check(name, False, str(error))
     finally:
         page.close()
     print(f"{sum(results)}/{len(results)} passed")

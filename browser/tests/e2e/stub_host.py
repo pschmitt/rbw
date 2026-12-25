@@ -4,6 +4,14 @@ import json, os, struct, sys, time
 
 LOGIN = {"id": "login-1", "name": "Test Login", "username": "alice", "iconOrigin": None, "matched": True, "type": "login", "passkeys": 0, "favorite": False, "folder": None, "archived": False, "deleted": False, "protected": False}
 CARD = {"id": "card-1", "name": "Test Visa", "username": "Visa, •1111", "iconOrigin": None, "matched": False, "type": "card", "passkeys": 0, "favorite": False, "folder": None, "archived": False, "deleted": False, "protected": False}
+# What the item editor must hand back unchanged, and two follow candidates that look the same.
+EDITED = {"cipher": {"name": "Other Login 7", "notes": "one\r\ntwo", "data": {"type": "login", "username": "user7", "password": "pw", "uris": []}, "fields": [
+        {"name": "pem", "value": "a\r\nb\r\n", "type": "text"}, {"name": "hidden lines", "value": "s1\ns2", "type": "hidden"},
+        {"name": "dev.pschmitt.rbw.tags", "value": "x\ny", "type": "text"}]},
+    "revision": "r1", "passkeys": [], "history": [], "account": "test", "org_id": None, "collection_ids": [], "collection_options": [],
+    "item_data": {"fields": [2]},
+    "relations": {"follows": {"leader": {"id": "lead-1", "name": "Leader"}, "status": "drifted"}},
+    "follow_candidates": [{"id": "aaaaaaaa-1", "name": "Twin", "user": "me"}, {"id": "bbbbbbbb-2", "name": "Twin", "user": "me"}]}
 generated = set()  # Logins saved with a generated password.
 saved_logins = {}
 log_path = os.environ.get("RBW_E2E_LOG", sys.argv[0] + ".log")
@@ -24,6 +32,8 @@ while True:
     if len(header) < 4: break
     request = json.loads(sys.stdin.buffer.read(struct.unpack("@I", header)[0]))
     action = request.get("action"); log.write(f"{action}:{request.get('item') or ''}\n"); log.flush()
+    if action in ("save", "save_in_collections", "sync_follows", "follow"):
+        with open(log_path + ".requests", "a") as requests: requests.write(json.dumps(request) + "\n")
     if action == "set_collections": log.write(f"collections:{','.join(request.get('collections') or [])}\n"); log.flush()
     if action == "copy": log.write(f"copy-field:{request.get('field')}\n"); log.flush()
     if action == "mutate":
@@ -39,6 +49,10 @@ while True:
         items = [item for item in items if query in f"{item['name']} {item['username']}".lower()]
         result = {"items": items, "limit": 200, "total": len(items), "folders": [], "collections": []}
     elif action == "credential": result = {"name": "Test Login", "custom": [], "username": saved_logins[request["item"]]["data"]["username"] if request.get("item") in saved_logins else "alice", "hasTotp": True, "password": saved_logins[request["item"]]["data"]["password"] if request.get("item") in saved_logins else "generated-pw" if request.get("item") in generated else "pw-from-rbw"}
+    elif action == "detail" and request.get("item") == "login-7": result = EDITED
+    elif action == "collections": result = [{"id": "col-a1", "name": "Alpha One", "org_id": "org-a", "organization": "Org A"}, {"id": "col-b1", "name": "Beta One", "org_id": "org-b", "organization": "Org B"}]
+    elif action == "save_in_collections": result = True
+    elif action == "sync_follows": result = {"updated": 1}
     elif action == "detail" and request.get("item") in saved_logins: result = {"cipher": saved_logins[request["item"]], "revision": "r1", "passkeys": [], "history": []}
     elif action == "detail" and request.get("item") == "login-share": result = {"cipher": {"name": "Share Login", "data": {"type": "login", "username": "bob", "password": "pw-share", "uris": []}, "fields": []}, "revision": "r1", "passkeys": [], "history": [], "account": "test", "org_id": None, "collection_ids": [], "collection_options": [{"id": "col-a1", "name": "Alpha One", "org_id": "org-a", "organization": "Org A"}, {"id": "col-a2", "name": "Alpha Two", "org_id": "org-a", "organization": "Org A"}, {"id": "col-b1", "name": "Beta One", "org_id": "org-b", "organization": "Org B"}]}
     elif action == "detail" and str(request.get("item")).startswith("login-"): result = {"cipher": {"name": "Test Login", "data": {"type": "login", "username": "alice", "password": "pw-from-rbw", "uris": []}, "fields": []}, "revision": "r1", "passkeys": [], "history": []}

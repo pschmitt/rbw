@@ -1361,6 +1361,20 @@ function relationRow(label, entry, status) {
   else row.disabled = true;
   return row;
 }
+// What the follow picker offers, by unique text: logins that look the same also show their site (newer
+// hosts send it) and, if that is not enough, the start of their id.
+function candidateLabels(candidates) {
+  const count = texts => { const seen = new Map(); for (const text of texts) seen.set(text, (seen.get(text) || 0) + 1); return seen; };
+  const named = candidates.map(candidate => candidate.user ? `${candidate.name} (${candidate.user})` : candidate.name);
+  const names = count(named), sited = candidates.map((candidate, i) => names.get(named[i]) > 1 && candidate.site ? `${named[i]} · ${candidate.site}` : named[i]);
+  const sites = count(sited), labels = new Map();
+  candidates.forEach((candidate, i) => {
+    let label = sites.get(sited[i]) > 1 ? `${sited[i]} · ${candidate.id.slice(0, 8)}` : sited[i];
+    if (labels.has(label)) label = `${sited[i]} · ${candidate.id}`;
+    labels.set(label, candidate);
+  });
+  return labels;
+}
 // What the item follows, what follows it and what it links to, with the controls to change that.
 function relationsSection(detail, item, readOnly) {
   const relations = detail.relations || {};
@@ -1378,7 +1392,7 @@ function relationsSection(detail, item, readOnly) {
   if (readOnly) return section;
   const actions = element("div", null, "relation-actions");
   if (drifted) actions.append(actionButton(t("syncFollowers"), "refresh", async () => {
-    const result = await request("sync_follows"); noticeOk(tn("followersSynced", result.updated || 0)); await openDetail(item);
+    const result = await request("sync_follows", { item, ...(detail.account ? { account: detail.account } : {}) }); noticeOk(tn("followersSynced", result.updated || 0)); await openDetail(item);
   }, ""));
   if (relations.follows) actions.append(actionButton(t("stopFollowing"), "close", async () => {
     await request("follow", { item, leader: null }); noticeOk(t("noLongerFollowing")); await openDetail(item);
@@ -1387,10 +1401,10 @@ function relationsSection(detail, item, readOnly) {
     const picker = element("div", null, "follow-picker"); picker.hidden = true;
     const input = element("input"); input.type = "search"; input.placeholder = t("followSearch"); input.setAttribute("aria-label", t("followSearch"));
     const list = element("datalist"); list.id = `follow-candidates-${++fieldLabelCount}`; input.setAttribute("list", list.id);
-    const label = candidate => candidate.user ? `${candidate.name} (${candidate.user})` : candidate.name;
-    for (const candidate of candidates) { const option = element("option"); option.value = label(candidate); list.append(option); }
+    const labels = candidateLabels(candidates);
+    for (const label of labels.keys()) { const option = element("option"); option.value = label; list.append(option); }
     const confirm = actionButton(t("follow"), "check", async () => {
-      const leader = candidates.find(candidate => label(candidate) === input.value.trim());
+      const leader = labels.get(input.value) || labels.get(input.value.trim());
       if (!leader) throw new Error(t("followPickLogin"));
       await request("follow", { item, leader: leader.id }); noticeOk(t("nowFollowing", leader.name)); await openDetail(item);
     }, "");
@@ -1486,7 +1500,7 @@ function renderEditFields(data = {}) {
   const type = $("edit-type").value; $("edit-fields").replaceChildren();
   for (const name of schema[type]) {
     const label = element("label", fieldLabel(type, name)); const input = element(name === "private_key" || name === "public_key" ? "textarea" : "input");
-    input.id = `field-${name}`; input.value = data[name] || ""; input.autocomplete = "off"; input.spellcheck = false;
+    input.id = `field-${name}`; putText(input, data[name]); input.autocomplete = "off"; input.spellcheck = false;
     if (input.tagName === "INPUT") input.type = secret(name) ? "password" : "text";
     else if (secret(name)) input.classList.add("is-masked"); // a textarea has no password type: CSS hides the text
     if (input.type === "password" || input.classList.contains("is-masked")) {
@@ -1579,6 +1593,19 @@ $("uri-apply-all").onchange = () => {
   if ($("uri-apply-all").value !== "keep") for (const select of document.querySelectorAll(".uri-match")) select.value = $("uri-apply-all").value;
   $("uri-apply-all").value = "keep";
 };
+// Form controls change line breaks: an <input> drops them, a <textarea> turns CRLF into LF. What was loaded is
+// kept, so a value that nobody touched is saved exactly as it was.
+const loadedTexts = new WeakMap();
+function putText(input, text) {
+  input.value = text || "";
+  loadedTexts.set(input, { text: text || "", shown: input.value });
+}
+function readText(input) {
+  const loaded = loadedTexts.get(input), value = input.value;
+  if (!loaded) return value;
+  if (value === loaded.shown) return loaded.text;
+  return loaded.text.includes("\r\n") && !/(^|[^\r])\n/.test(loaded.text) ? value.replace(/\r?\n/g, "\r\n") : value;
+}
 function addCustom(field = {}) {
   const card = element("div", null, "custom-card");
   const header = element("div", null, "custom-card-header");
@@ -1586,7 +1613,7 @@ function addCustom(field = {}) {
   nameLabel.append(element("span", t("fieldNameKey"), "custom-mini-label"));
   const name = element("input", null, "custom-name-input");
   name.placeholder = t("fieldNamePlaceholder");
-  name.value = field.name || "";
+  putText(name, field.name);
   name.setAttribute("aria-label", t("customFieldName"));
   nameLabel.append(name);
   const removeBtn = actionButton(t("removeField"), "trash", () => card.remove(), "icon danger remove-custom-btn");
@@ -1603,10 +1630,14 @@ function addCustom(field = {}) {
   }
   const valueLabel = element("label", null, "custom-value-label");
   valueLabel.append(element("span", t("value"), "custom-mini-label"));
-  const value = element("input", null, "custom-value-input");
-  value.placeholder = t("value");
-  value.value = field.type === "boolean" ? "" : field.value || "";
-  value.type = field.type === "hidden" ? "password" : "text";
+  const multiline = field.type !== "boolean" && /[\r\n]/.test(field.value || "");
+  const value = element(multiline ? "textarea" : "input", null, "custom-value-input");
+  if (multiline) value.rows = 3;
+  value.placeholder = t("value"); value.spellcheck = false;
+  putText(value, field.type === "boolean" ? "" : field.value);
+  // A textarea has no password type: CSS hides the text.
+  const mask = hidden => { if (multiline) value.classList.toggle("is-masked", hidden); else value.type = hidden ? "password" : "text"; };
+  mask(field.type === "hidden");
   value.setAttribute("aria-label", t("customFieldValue"));
   value.id = `custom-secret-${crypto.randomUUID()}`;
   const valueRow = element("div", null, "editor-secret"); const reveal = revealButton(value); reveal.hidden = field.type !== "hidden";
@@ -1627,7 +1658,7 @@ function addCustom(field = {}) {
   type.setAttribute("aria-label", t("customFieldType"));
   type.onchange = () => {
     if (type.value === "boolean") check.checked = value.value === "true";
-    value.type = type.value === "hidden" ? "password" : "text"; reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = t("show"); reveal.setAttribute("aria-label", t("show")); reveal.setAttribute("aria-pressed", "false");
+    mask(type.value === "hidden"); reveal.hidden = type.value !== "hidden"; reveal.replaceChildren(icon("eye")); reveal.title = t("show"); reveal.setAttribute("aria-label", t("show")); reveal.setAttribute("aria-pressed", "false");
     showValue(type.value);
   };
   typeLabel.append(type);
@@ -1686,12 +1717,19 @@ function renderEditCollections(detail) {
 // none keeps it in the personal vault. The choice is per account, so it is
 // offered again when the account changes.
 let newCollectionsGeneration = 0;
+// The choice while its switches are not there (still loading, or the list failed to load): neither a draft nor
+// a save may take that for "personal vault".
+let unlistedCollections = [];
 async function renderNewCollections(chosen = []) {
   const box = $("edit-collections"), generation = ++newCollectionsGeneration; box.replaceChildren();
+  unlistedCollections = chosen;
   if (currentItem) return;
   let options;
   try { options = await request("collections", $("edit-account-row").hidden ? {} : { account: $("edit-account").value }); } catch (_) { return; }
-  if (generation !== newCollectionsGeneration || currentItem || !Array.isArray(options) || !options.length) { updatePlacementSummary(); return; }
+  if (generation !== newCollectionsGeneration || currentItem || !Array.isArray(options) || !options.length) {
+    if (generation === newCollectionsGeneration && Array.isArray(options)) unlistedCollections = [];
+    updatePlacementSummary(); return;
+  }
   // The list comes sorted by organization: each one gets a heading.
   const card = element("div", null, "settings-card switch-list");
   let org = null;
@@ -1702,6 +1740,7 @@ async function renderNewCollections(chosen = []) {
     input.onchange = () => { if (input.checked) for (const other of card.querySelectorAll("input")) if (other.dataset.org !== collection.org_id) other.checked = false; };
     row.append(element("span", collection.name), input); card.append(row);
   }
+  unlistedCollections = [];
   box.append(element("span", t("collections"), "placement-label"), card, element("p", t("newItemCollectionsHint"), "hint"));
   updatePlacementSummary();
 }
@@ -1757,6 +1796,8 @@ function editedCollections() {
   const inputs = [...$("edit-collections").querySelectorAll("input")];
   return inputs.length ? inputs.filter(input => input.checked).map(input => input.value) : null;
 }
+// A new item's collections.
+function chosenCollections() { return editedCollections() || unlistedCollections; }
 async function currentWebsite() {
   for (const query of [{ active: true, currentWindow: true }, { active: true, lastFocusedWindow: true }]) {
     let tab;
@@ -1775,7 +1816,7 @@ async function newLoginForPage(password = null) {
 function editItem(fresh = false, draft = null, defaults = null) {
   if (fresh) { currentItem = null; currentDetail = null; }
   const cipher = draft?.cipher || currentDetail?.cipher || defaults || { name: "", data: { type: "login" } };
-  $("edit-name").value = cipher.name; setEditFolder(cipher.folder || ""); $("edit-notes").value = cipher.notes || "";
+  putText($("edit-name"), cipher.name); setEditFolder(cipher.folder || ""); putText($("edit-notes"), cipher.notes);
   // New items choose their account; existing ones stay where they are.
   $("edit-account-row").hidden = !!currentItem || accountNames.length < 2;
   if (!$("edit-account-row").hidden) { fillAccountSelect($("edit-account"), null, draft?.account); renderAccountPicker(); }
@@ -1787,8 +1828,9 @@ function editItem(fresh = false, draft = null, defaults = null) {
   // rbw's own settings of the item are fields too (`dev.pschmitt.rbw.…`): known ones get a switch instead.
   // Item data (tags, certificates, GPG keys, environments, PRF secrets; `detail.item_data.fields`) is kept
   // unchanged and not listed, so a save can neither break nor drop it.
-  const dataIndexes = new Set(currentDetail?.item_data?.fields || []);
-  keptFields = (currentDetail?.cipher?.fields || []).filter((_, index) => dataIndexes.has(index));
+  // A new item (a duplicate, or its resumed draft) says itself which of its fields those are.
+  const dataIndexes = new Set((currentItem ? currentDetail?.item_data?.fields : draft?.dataFields) || []);
+  keptFields = ((currentItem ? currentDetail?.cipher : cipher)?.fields || []).filter((_, index) => dataIndexes.has(index));
   const kept = field => keptFields.some(other => other.name === field.name && other.value === field.value && other.type === field.type);
   // References (`<field>.ref`) get rows of their own; saving replaces them.
   const type = cipher.data.type;
@@ -1850,25 +1892,31 @@ function renderEditPasskeys() {
 }
 function editorCipher() {
   const type = $("edit-type").value; const data = { type };
-  for (const name of schema[type]) data[name] = $(`field-${name}`).value || null;
+  for (const name of schema[type]) data[name] = readText($(`field-${name}`)) || null;
   if (type === "login") data.uris = [...$("edit-uris").children].map(row => ({ uri: row.querySelector(".uri-input").value.trim(), match_type: row.querySelector(".uri-match").value || undefined })).filter(uri => uri.uri);
   const fields = [...$("custom-fields").children].map(card => {
-    const name = card.querySelector(".custom-name-input")?.value || "";
+    const nameInput = card.querySelector(".custom-name-input"), valueInput = card.querySelector(".custom-value-input");
+    const name = nameInput ? readText(nameInput) : "";
     if (card.dataset.linked !== undefined) return { name, value: "", type: "linked", linked: card.dataset.linked || undefined };
     const type = card.querySelector(".custom-type-select")?.value || "text";
-    return { name, value: type === "boolean" ? String(card.querySelector(".custom-bool-input")?.checked === true) : card.querySelector(".custom-value-input")?.value || "", type };
+    return { name, value: type === "boolean" ? String(card.querySelector(".custom-bool-input")?.checked === true) : valueInput ? readText(valueInput) : "", type };
   });
   // A reference replaces the field's own value (and its `.v1.part.N` chunks).
-  const references = [...$("edit-references").children].map(row => ({ name: row.querySelector(".reference-name").value, value: row.querySelector(".reference-value").value.trim() }))
-    .filter(reference => reference.name && reference.value && referableFor(type).some(([name]) => name === reference.name));
-  const replaced = references.map(reference => RBW_PREFIX + reference.name);
+  const references = [...$("edit-references").children].map(row => ({ name: row.querySelector(".reference-name").dataset.wanted, value: row.querySelector(".reference-value").value.trim() }))
+    .filter(reference => reference.name && reference.value);
+  // One for a field that this item type lacks (the type was changed) stays as it is and replaces nothing.
+  const replaced = references.filter(reference => referableFor(type).some(([name]) => name === reference.name)).map(reference => RBW_PREFIX + reference.name);
   fields.push(...keptFields.filter(field => !replaced.some(base => field.name === base || (field.name || "").startsWith(`${base}.v1.`))));
   fields.push(...references.map(reference => ({ name: `${RBW_PREFIX}${reference.name}.ref`, value: reference.value, type: "text" })));
   if (rbwFeatures.passkeySkipPasswordField !== false && $("edit-passkey-skip-password").checked) fields.push({ name: ITEM_SKIP_PASSWORD, value: "true", type: "boolean" });
   if (rbwFeatures.sshAgentPresentField !== false && type === "ssh_key" && $("edit-ssh-present").value) fields.push({ name: ITEM_SSH_PRESENT, value: $("edit-ssh-present").value, type: "boolean" });
-  return { name: $("edit-name").value, folder: editFolder(), notes: $("edit-notes").value || null, data, fields, ...($("edit-reprompt").checked ? { reprompt: true } : {}) };
+  return { name: readText($("edit-name")), folder: editFolder(), notes: readText($("edit-notes")) || null, data, fields, ...($("edit-reprompt").checked ? { reprompt: true } : {}) };
 }
-function editorDraft() { return { account: $("edit-account-row").hidden ? null : $("edit-account").value, item: currentItem, revision: editRevision, cipher: editorCipher(), removePasskeys: [...removedPasskeys], noAutofill: $("edit-no-autofill").checked, ...(currentItem ? {} : { collections: editedCollections() || [] }) }; }
+function editorDraft() {
+  const cipher = editorCipher();
+  return { account: $("edit-account-row").hidden ? null : $("edit-account").value, item: currentItem, revision: editRevision, cipher, removePasskeys: [...removedPasskeys], noAutofill: $("edit-no-autofill").checked,
+    ...(currentItem ? {} : { collections: chosenCollections(), dataFields: cipher.fields.flatMap((field, index) => keptFields.includes(field) ? [index] : []) }) };
+}
 function rememberEditDraft() {
   clearTimeout(draftTimer);
   if (currentPage !== "editor" || editSaving || editBase === null) return;
@@ -1924,7 +1972,7 @@ $("edit-form").onsubmit = event => { event.preventDefault(); if (editSaving) ret
     // Saving would drop the link and keep a plain empty field.
     if (cipher.fields.some(field => field.type === "linked" && !field.linked)) throw new Error(t("linkedFieldNotSupported"));
     const collections = currentItem ? editedCollections() : null, before = currentDetail?.collection_ids || [];
-    const newCollections = currentItem ? [] : editedCollections() || [];
+    const newCollections = currentItem ? [] : chosenCollections();
     await request("save", { item: currentItem, revision: editRevision, cipher, remove_passkeys: [...removedPasskeys], ...(!currentItem && !$("edit-account-row").hidden ? { account: $("edit-account").value } : {}), ...(newCollections.length ? { collections: newCollections } : {}) });
     // The item itself is saved by now. If a later step fails, the item's
     // revision has moved on: take the new one, or the next Save would claim
@@ -1971,9 +2019,10 @@ async function suggestions() {
 // One page: the site, the matching accounts (a click signs in with that one,
 // after the master password when the site requires verification), another
 // authenticator, or cancel. The chosen row shows the progress.
-function setApprovalBusy(busy, text = null) {
+// While a finger is awaited (`scanning`), Cancel stays and stops the scan.
+function setApprovalBusy(busy, text = null, scanning = false) {
   $("approval-items").classList.toggle("is-busy", busy);
-  $("approval-alternatives").hidden = busy;
+  $("approval-alternatives").hidden = busy && !scanning; $("use-device").hidden = scanning;
   if (text != null) { $("approval-description").textContent = text; $("approval-description").classList.remove("is-done"); }
 }
 async function showApproval(id) {
@@ -2004,11 +2053,16 @@ async function showApproval(id) {
     setApprovalBusy(false, intro);
   };
   const complete = async (row, item, replacement, password = null, fingerprint = false) => {
+    if (fingerprint && fingerprintPort) return;
     $("approval-verification").hidden = true; $("approval-items").classList.remove("is-verifying");
     row.classList.add("is-selected"); state(row, element("span", null, "spinner"));
-    setApprovalBusy(true, create ? t("savingPasskey") : row.dataset.username ? t("signingInAs", row.dataset.username) : t("signingIn"));
+    // As for an unlock: closing the popup drops the port, which ends the scan.
+    if (fingerprint) { fingerprintPort = api.runtime.connect({ name: "rbw-fingerprint" }); fingerprintCancelled = false; }
+    setApprovalBusy(true, fingerprint ? t("touchSensor") : create ? t("savingPasskey") : row.dataset.username ? t("signingInAs", row.dataset.username) : t("signingIn"), fingerprint);
     try { await request("passkey_approve", { request: id, item, password, fingerprint, replaceCredential: replacement?.credential_id }); }
-    catch (err) { reset(row); throw err; }
+    catch (err) { reset(row); if (fingerprint && fingerprintCancelled) return; throw err; }
+    finally { if (fingerprint) { fingerprintPort.disconnect(); fingerprintPort = null; } }
+    setApprovalBusy(true);
     row.classList.add("is-done"); state(row, icon("check"));
     $("approval-description").textContent = create ? t("passkeySaved") : t("signedIn"); $("approval-description").classList.add("is-done");
     // Let the checkmark show before the popup closes.
@@ -2079,7 +2133,7 @@ async function declineApproval(fallback) {
   } catch (err) { setApprovalBusy(false, ""); throw err; }
 }
 $("use-device").onclick = () => attempt(() => declineApproval(true));
-$("cancel-passkey").onclick = () => attempt(() => declineApproval(false));
+$("cancel-passkey").onclick = () => attempt(() => fingerprintPort ? cancelFingerprint() : declineApproval(false));
 for (const action of ["lock", "sync"]) $(action).onclick = () => attempt(async () => { if (action === "lock" && !await confirmLock()) return; noticeQuiet(t("working")); await request(action); message(""); await refresh(); });
 // The master password is tried on every locked account when "All accounts" is
 // selected (accounts with a different password just stay locked); with one
@@ -2248,7 +2302,7 @@ $("header-edit").onclick = () => editItem();
 async function duplicateItem(item) {
   const detail = await request("detail", { item });
   const cipher = { ...detail.cipher, name: t("copySuffix", detail.cipher.name) };
-  editItem(true, { account: detail.account, revision: null, noAutofill: false, cipher });
+  editItem(true, { account: detail.account, revision: null, noAutofill: false, cipher, dataFields: detail.item_data?.fields });
 }
 $("header-duplicate").onclick = () => attempt(async () => {
   $("detail-menu").removeAttribute("open");
@@ -2340,6 +2394,7 @@ function addReference(name = "", value = "") {
   const select = element("select", null, "reference-name");
   select.setAttribute("aria-label", t("referenceField"));
   select.dataset.wanted = name;
+  select.onchange = () => { select.dataset.wanted = select.value; };
   const input = element("input", null, "reference-value");
   input.placeholder = "#passphrase"; input.value = value; input.autocomplete = "off"; input.spellcheck = false;
   input.setAttribute("aria-label", t("reference"));
@@ -2347,14 +2402,16 @@ function addReference(name = "", value = "") {
   $("edit-references").append(row);
   refreshReferences();
 }
-// The rows offer the fields this item type holds; the block is hidden when there are none.
+// The rows offer the fields this item type holds; the block is hidden when there are none. A row for a field that
+// only another type holds is hidden, never switched to another field.
 function refreshReferences() {
   const available = referableFor($("edit-type").value);
   $("edit-references-block").hidden = !available.length;
   for (const select of $("edit-references").querySelectorAll(".reference-name")) {
-    const wanted = select.value || select.dataset.wanted || "";
+    const wanted = select.dataset.wanted ||= available[0]?.[0] || "", offered = available.some(([name]) => name === wanted);
+    select.closest(".reference-row").hidden = !offered;
     select.replaceChildren(...available.map(([name, , label]) => { const option = element("option", t(label)); option.value = name; return option; }));
-    if (available.some(([name]) => name === wanted)) select.value = wanted;
+    select.value = offered ? wanted : "";
   }
 }
 $("add-custom").onclick = () => addCustom();

@@ -63,3 +63,28 @@ test("filling the top document establishes a token even when only a subframe has
   timers.at(-1)();
   assert.equal(context.__rbwClipboardFillToken, undefined);
 });
+
+const slice = (from, to) => background.slice(background.indexOf(from), background.indexOf(to, background.indexOf(from)));
+test("an unsaved new item keeps its account, collections and item data fields, checked", () => {
+  const context = vm.createContext({});
+  vm.runInContext(slice("function cleanEditDraft", "\n}\n") + "\n}", context);
+  const clean = value => JSON.parse(JSON.stringify(context.cleanEditDraft(value)));
+  const cipher = {name: "n", data: {type: "login"}};
+  const kept = clean({cipher, account: "work", collections: ["c1", 5, "", "x".repeat(200), "c2"], dataFields: [0, -1, "1", 2]});
+  assert.equal(kept.account, "work");
+  assert.deepEqual(kept.collections, ["c1", "c2"]);
+  assert.deepEqual(kept.dataFields, [0, 2]);
+  const wrong = clean({cipher, account: {}, collections: "c1"});
+  assert.equal(wrong.account, null); assert.deepEqual(wrong.collections, []);
+  // An existing item stays where it is.
+  assert.ok(!("account" in clean({cipher, item: "i1", account: "work", collections: ["c1"]})));
+  assert.equal(clean({cipher: null}), null); assert.equal(clean({cipher: {name: "x".repeat(1000001)}}), null);
+});
+test("a fingerprint approval counts as a running scan", async () => {
+  const context = vm.createContext({});
+  vm.runInContext(slice("let fingerprintScans", "function fingerprintUnlock") + "\nglobalThis.scans = () => fingerprintScans;", context);
+  let fail; const run = context.whileScanning(() => new Promise((_, reject) => { fail = reject; }));
+  assert.equal(context.scans(), 1); fail(new Error("cancelled"));
+  await assert.rejects(run); assert.equal(context.scans(), 0);
+  assert.match(slice('case "passkey_approve"', "case \"passkey_decline\""), /fingerprint \? whileScanning/);
+});
