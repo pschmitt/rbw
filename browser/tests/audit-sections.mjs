@@ -118,3 +118,26 @@ test("no section when every follower is in sync", () => {
   context.renderAudit({...audit, drifted_items: []});
   assert.doesNotMatch(titles(results).join("|"), /Out-of-sync/);
 });
+
+test("a shortened list still shows the real numbers", () => {
+  const {results, context} = harness({});
+  context.renderAudit({...audit, counts: {weak: 3000}});
+  const text = textOf(results);
+  assert.match(text, /3000/);
+  assert.match(text, /Showing 1 of 3000 logins/);
+});
+
+test("follow candidates that look the same get distinct labels", () => {
+  const popup = readFileSync(new URL("../extension/popup.js", import.meta.url), "utf8");
+  const start = popup.indexOf("function candidateLabels"), context = vm.createContext({});
+  vm.runInContext(popup.slice(start, popup.indexOf("\n}\n", start) + 3), context);
+  const twins = [
+    {id: "11111111-a", name: "Mail", user: "me", site: "a.example"}, {id: "22222222-b", name: "Mail", user: "me", site: "b.example"},
+    {id: "33333333-c", name: "Shop"}, {id: "33333333-d", name: "Shop"}, {id: "4", name: "Bank", user: "me", site: "bank.example"},
+  ];
+  const labels = [...context.candidateLabels(twins)];
+  assert.equal(labels.length, twins.length);
+  assert.deepEqual(labels.map(([, candidate]) => candidate.id), twins.map(twin => twin.id));
+  assert.equal(labels[0][0], "Mail (me) · a.example");
+  assert.equal(labels[4][0], "Bank (me)");
+});

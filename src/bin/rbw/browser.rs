@@ -212,7 +212,12 @@ enum Operation {
         leader: Option<String>,
     },
     // Copy each drifted follower's leader password into it.
-    SyncFollows,
+    // `item`: the login the popup shows, so that with several accounts its
+    // account is synchronized (older extensions send none).
+    SyncFollows {
+        #[serde(default)]
+        item: Option<String>,
+    },
     Export {
         format: String,
         password: Option<String>,
@@ -327,7 +332,7 @@ impl Operation {
             Self::Save { .. } => "browser.save",
             Self::Mutate { .. } => "browser.mutate",
             Self::Follow { .. } => "browser.follow",
-            Self::SyncFollows => "browser.sync_follows",
+            Self::SyncFollows { .. } => "browser.sync_follows",
             Self::Export { .. } => "browser.export",
             Self::Import { .. } => "browser.import",
             Self::AgentSettings => "browser.agent_settings",
@@ -535,12 +540,81 @@ fn write_response(
     output: &mut impl std::io::Write,
     response: &Value,
 ) -> anyhow::Result<()> {
-    let encoded = serde_json::to_vec(response)?;
-    ensure!(encoded.len() <= MAX_MESSAGE, "native response too large");
+    let mut encoded = serde_json::to_vec(response)?;
+    // One answer that does not fit fails alone: ending the host would also
+    // drop everything else the browser has open (uploads, pending requests).
+    if encoded.len() > MAX_MESSAGE {
+        log::warn!("browser response too large: {} bytes", encoded.len());
+        encoded = serde_json::to_vec(&json!({
+            "id": response["id"],
+            "error": "The answer is too large for the browser."
+        }))?;
+    }
     output.write_all(&u32::try_from(encoded.len())?.to_ne_bytes())?;
     output.write_all(&encoded)?;
     output.flush()?;
     Ok(())
+}
+
+// Shortens the lists of a health check until it fits in one message. `counts`
+// and `reused_sizes` keep the real numbers.
+fn fit_audit(mut report: Value) -> Value {
+    // Room for the envelope around the result.
+    const BUDGET: usize = MAX_MESSAGE - 1024;
+    let fits = |report: &Value| {
+        serde_json::to_vec(report).is_ok_and(|v| v.len() <= BUDGET)
+    };
+    if fits(&report) {
+        return report;
+    }
+    // Only for extensions that don't know the `_items` lists.
+    for names in ["reused", "short"] {
+        if report.get(names).is_some() {
+            report[names] = json!([]);
+        }
+    }
+    let mut limit = 2048;
+    while limit > 0 && !fits(&report) {
+        for (_, list) in report
+            .as_object_mut()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| key.ends_with("_items"))
+        {
+            let Some(list) = list.as_array_mut() else {
+                continue;
+            };
+            // A group of logins sharing a password counts with its members.
+            let mut left = limit;
+            list.retain_mut(|entry| {
+                if left == 0 {
+                    return false;
+                }
+                if let Some(group) = entry.as_array_mut() {
+                    group.truncate(left);
+                    left -= group.len();
+                } else {
+                    left -= 1;
+                }
+                true
+            });
+        }
+        limit /= 2;
+    }
+    report
+}
+
+// How search results are listed: live items before archived and trashed ones
+// (the popup shows those in their own section), so that a limit drops the
+// latter first; then the site's matches, favorites and names.
+fn search_order(item: &Value) -> (bool, bool, bool, String) {
+    let flag = |key: &str| item[key].as_bool().unwrap_or(false);
+    (
+        flag("archived") || flag("deleted"),
+        !flag("matched"),
+        !flag("favorite"),
+        item["name"].as_str().unwrap_or_default().to_lowercase(),
+    )
 }
 
 fn authorize_or_report(
@@ -738,7 +812,8 @@ fn request_item(operation: &Operation) -> Option<&str> {
             Some(item.as_str()).filter(|item| !item.is_empty())
         }
         Operation::Save { item, .. }
-        | Operation::PasskeyCreate { item, .. } => item.as_deref(),
+        | Operation::PasskeyCreate { item, .. }
+        | Operation::SyncFollows { item } => item.as_deref(),
         _ => None,
     }
 }
@@ -924,13 +999,7 @@ fn merged_lookup(
         .flat_map(|(account, value)| tag_account(account, &value["items"]))
         .collect();
     if matches!(operation, Operation::Search { .. }) {
-        items.sort_by_key(|v| {
-            (
-                !v["matched"].as_bool().unwrap_or(false),
-                !v["favorite"].as_bool().unwrap_or(false),
-                v["name"].as_str().unwrap_or_default().to_lowercase(),
-            )
-        });
+        items.sort_by_key(search_order);
         let total: u64 = parts
             .iter()
             .map(|(_, v)| v["total"].as_u64().unwrap_or(0))
@@ -1555,21 +1624,7 @@ fn dispatch(
                             );
                         items.push(json!({"id": entry.id, "name": name, "nameRanges": name_ranges, "userRanges": user_ranges, "hits": hits, "iconOrigin": icon_origin, "username": subtitle, "matched": matched, "type": ty, "passkeys": passkeys, "favorite": entry.favorite, "folder": folder_name, "archived": entry.archived, "deleted": entry.deleted, "protected": entry.master_password_reprompt(), "skipPassword": skip_password}));
                     }
-                    // Archived and trashed hits come last (the popup shows
-                    // them in their own section), so the limit drops them
-                    // before live ones.
-                    items.sort_by_key(|v| {
-                        (
-                            v["archived"].as_bool().unwrap_or(false)
-                                || v["deleted"].as_bool().unwrap_or(false),
-                            !v["matched"].as_bool().unwrap_or(false),
-                            !v["favorite"].as_bool().unwrap_or(false),
-                            v["name"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_lowercase(),
-                        )
-                    });
+                    items.sort_by_key(search_order);
                     let total = items.len();
                     items.truncate(200);
                     let collections = db.collections.iter().map(|c| Ok(json!({"id": c.id, "name": metadata.get(&c.name, None, Some(&c.org_id))?}))).collect::<anyhow::Result<Vec<_>>>()?;
@@ -1816,8 +1871,10 @@ fn dispatch(
                             entry.data,
                             rbw::db::EntryData::Login { .. }
                         ) {
-                            result["follow_candidates"] =
-                                json!(index.leader_candidates(&entry.id));
+                            result["follow_candidates"] = follow_candidates(
+                                &db,
+                                &index.leader_candidates(&entry.id),
+                            );
                         }
                     }
                     result["account"] = json!(actions::current_account()
@@ -2153,7 +2210,7 @@ fn dispatch(
                     )?;
                     Ok(json!(true))
                 }
-                Operation::SyncFollows => {
+                Operation::SyncFollows { .. } => {
                     let mut db = db;
                     let fixed = commands::sync_followers(&mut db)?;
                     Ok(json!({ "updated": fixed.len() }))
@@ -2338,8 +2395,17 @@ fn dispatch(
                             .map(|item| item["name"].clone())
                             .collect::<Vec<_>>()
                     };
-                    Ok(json!({
+                    Ok(fit_audit(json!({
                         "logins": logins,
+                        "counts": {
+                            "reused": reused.len(),
+                            "reused_logins": reused.iter().map(Vec::len).sum::<usize>(),
+                            "short": short.len(),
+                            "weak": weak.len(),
+                            "insecure": insecure.len(),
+                            "drifted": drifted.len(),
+                        },
+                        "reused_sizes": reused.iter().map(Vec::len).collect::<Vec<_>>(),
                         "reused_items": reused,
                         "short_items": short,
                         "without_totp_items": without_totp,
@@ -2349,13 +2415,50 @@ fn dispatch(
                         "reused": reused.iter().map(|g| names(g)).collect::<Vec<_>>(),
                         "short": names(&short),
                         "without_totp": without_totp.len(),
-                    }))
+                    })))
                 }
                 Operation::AuditExposed => audit_exposed(&db),
                 _ => unreachable!(),
             }
         }
     }
+}
+
+// The logins an item could follow. Those that share a name and username also
+// carry their site, so the popup can tell them apart.
+fn follow_candidates(
+    db: &rbw::db::Db,
+    candidates: &[commands::EntryRef],
+) -> Value {
+    let mut seen = std::collections::HashMap::new();
+    for candidate in candidates {
+        *seen
+            .entry((&candidate.name, &candidate.user))
+            .or_insert(0_usize) += 1;
+    }
+    candidates
+        .iter()
+        .map(|candidate| {
+            let mut value = json!(candidate);
+            if seen[&(&candidate.name, &candidate.user)] > 1 {
+                let site = db
+                    .entries
+                    .iter()
+                    .find(|entry| entry.id == candidate.id)
+                    .and_then(|entry| {
+                        login_icon_origin(entry, |uri| {
+                            decrypt(entry, uri).ok()
+                        })
+                    });
+                if let Some(site) = site {
+                    value["site"] = json!(site
+                        .split_once("://")
+                        .map_or(site.as_str(), |(_, host)| host));
+                }
+            }
+            value
+        })
+        .collect()
 }
 
 // The logins a health check covers: live ones that don't ask for the master
@@ -2446,11 +2549,12 @@ fn audit_exposed(db: &rbw::db::Db) -> anyhow::Result<Value> {
                 .cmp(&y["name"].as_str().map(str::to_lowercase))
         })
     });
-    Ok(json!({
+    Ok(fit_audit(json!({
         "checked": logins.len() - unchecked,
         "unchecked": unchecked,
+        "exposed": exposed.len(),
         "exposed_items": exposed.into_iter().map(|(_, item)| item).collect::<Vec<_>>(),
-    }))
+    })))
 }
 
 fn web_url(value: &str) -> anyhow::Result<url::Url> {
@@ -2881,6 +2985,84 @@ mod tests {
             super::commands::EditableData::Identity { company: None, .. }
         ));
         assert_eq!(new.cipher.fields[0].linked, None);
+    }
+
+    #[test]
+    fn sync_follows_takes_the_shown_item_and_tolerates_none() {
+        let parse = |value| {
+            serde_json::from_value::<super::Request>(value)
+                .unwrap()
+                .operation
+        };
+        let new = parse(serde_json::json!({
+            "id": 1, "action": "sync_follows", "account": "work", "item": "i1"
+        }));
+        assert_eq!(super::request_item(&new), Some("i1"));
+        for old in [
+            serde_json::json!({"id": 1, "action": "sync_follows"}),
+            serde_json::json!({"id": 1, "action": "sync_follows", "item": null}),
+        ] {
+            assert_eq!(super::request_item(&parse(old)), None);
+        }
+    }
+
+    #[test]
+    fn an_oversized_response_becomes_an_error_for_its_request() {
+        let mut output = Vec::new();
+        super::write_response(
+            &mut output,
+            &serde_json::json!({"id": 7, "result": "x".repeat(super::MAX_MESSAGE)}),
+        )
+        .unwrap();
+        let (header, body) = output.split_at(4);
+        assert_eq!(
+            usize::try_from(u32::from_ne_bytes(header.try_into().unwrap()))
+                .unwrap(),
+            body.len()
+        );
+        let answer: serde_json::Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(answer["id"], 7);
+        assert!(answer["error"].is_string());
+        assert!(answer.get("result").is_none());
+    }
+
+    #[test]
+    fn a_large_health_check_is_shortened_but_keeps_its_counts() {
+        let item = |n: usize| serde_json::json!({"id": format!("{n:036}"), "name": format!("Login number {n}")});
+        let items = (0..9000).map(item).collect::<Vec<_>>();
+        let report = serde_json::json!({
+            "counts": {"weak": 9000, "reused": 2},
+            "reused_items": [items.clone(), items[..2].to_vec()],
+            "weak_items": items,
+            "short": ["a name"],
+        });
+        let small =
+            serde_json::json!({"weak_items": [item(1)], "short": ["n"]});
+        assert_eq!(super::fit_audit(small.clone()), small);
+        let fitted = super::fit_audit(report);
+        assert!(
+            serde_json::to_vec(&fitted).unwrap().len() < super::MAX_MESSAGE
+        );
+        assert_eq!(fitted["counts"]["weak"], 9000);
+        assert!(fitted["weak_items"].as_array().unwrap().len() >= 100);
+        assert!(fitted["reused_items"][0].as_array().unwrap().len() >= 100);
+    }
+
+    #[test]
+    fn archived_and_trashed_results_come_after_live_ones() {
+        let mut items = [
+            serde_json::json!({"name": "a", "archived": true, "matched": true}),
+            serde_json::json!({"name": "b", "deleted": true, "favorite": true}),
+            serde_json::json!({"name": "D"}),
+            serde_json::json!({"name": "c"}),
+            serde_json::json!({"name": "e", "favorite": true}),
+        ];
+        items.sort_by_key(super::search_order);
+        let names = items
+            .iter()
+            .map(|item| item["name"].as_str().unwrap())
+            .collect::<String>();
+        assert_eq!(names, "ecDab");
     }
 
     #[test]

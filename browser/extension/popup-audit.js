@@ -12,6 +12,10 @@ function auditPaged(container, entries, size, render) {
   };
   more.onclick = step; container.append(more); step();
 }
+// rbw-browser shortens very long lists to fit its answer: say so under what there is.
+function auditShortened(container, shown, total) {
+  if (shown < total) container.append(element("p", t("showingLogins", shown, total), "hint"));
+}
 function auditSection(id, iconName, title, tone, count, note, fill) {
   const section = element(count ? "details" : "div", null, `health-section tone-${count ? tone : "ok"}`); section.id = id;
   const head = element(count ? "summary" : "div", null, count ? "" : "health-head");
@@ -43,42 +47,43 @@ function exposedPrompt(note, again) {
 function exposedSection(card) {
   const result = auditExposed && auditExposed.run === healthRun ? auditExposed.result : null;
   if (!result) return [exposedPrompt(t("exposedNote"), false), null];
-  const items = result.exposed_items || [];
+  const items = result.exposed_items || [], total = result.exposed ?? items.length;
   if (result.unchecked && !items.length) return [exposedPrompt(result.checked ? t("uncheckedOfTotal", result.unchecked, result.checked + result.unchecked) : t("couldNotReachHibp"), true), null];
-  const section = auditSection("health-exposed", "warning", t("exposedPasswords"), "danger", items.length, result.unchecked ? t("foundInBreachesUnchecked", result.unchecked) : t("foundInBreaches"), body => card(body, items));
-  return [section, items.length];
+  const section = auditSection("health-exposed", "warning", t("exposedPasswords"), "danger", total, result.unchecked ? t("foundInBreachesUnchecked", result.unchecked) : t("foundInBreaches"), body => card(body, items, total));
+  return [section, total];
 }
 function renderAudit(result) {
   auditLast = result;
   // Older hosts only list names: show those, without links.
   const named = items => items.map(item => typeof item === "string" ? { name: item } : item);
   const reused = result.reused_items || result.reused.map(named), short = result.short_items || named(result.short);
-  const noTotp = result.without_totp_items || [], noTotpCount = result.without_totp_items ? noTotp.length : result.without_totp;
+  const noTotp = result.without_totp_items || [], noTotpCount = result.without_totp ?? noTotp.length;
   const weak = result.weak_items || [], insecure = result.insecure_items || [], drifted = result.drifted_items || [];
-  const sharing = reused.reduce((total, group) => total + group.length, 0);
-  const card = (body, entries) => { const box = element("div", null, "health-group"); body.append(box); auditPaged(box, entries, AUDIT_PAGE.items, auditItem); };
+  // Newer hosts count; a list can be shorter than its count.
+  const counts = { reused: reused.length, reused_logins: reused.reduce((total, group) => total + group.length, 0), weak: weak.length, short: short.length, insecure: insecure.length, drifted: drifted.length, ...result.counts };
+  const card = (body, entries, total = entries.length) => { const box = element("div", null, "health-group"); body.append(box); auditPaged(box, entries, AUDIT_PAGE.items, auditItem); auditShortened(body, entries.length, total); };
   const [exposed, exposedCount] = exposedSection(card);
   const sections = [
-    auditSection("health-reused", "warning", t("reusedPasswords"), "danger", reused.length, tn("loginsSharePasswords", reused.length, sharing), body => auditPaged(body, reused, AUDIT_PAGE.groups, group => {
-      const box = element("div", null, "health-group"); box.append(element("div", t("sharedByLogins", group.length), "health-group-head"), ...group.map(auditItem)); return box;
+    auditSection("health-reused", "warning", t("reusedPasswords"), "danger", counts.reused, tn("loginsSharePasswords", counts.reused, counts.reused_logins), body => auditPaged(body, reused, AUDIT_PAGE.groups, group => {
+      const box = element("div", null, "health-group"); box.append(element("div", t("sharedByLogins", result.reused_sizes?.[reused.indexOf(group)] ?? group.length), "health-group-head"), ...group.map(auditItem)); return box;
     })),
     exposed,
-    auditSection("health-weak", "lock", t("weakPasswords"), "danger", weak.length, t("weakNote"), body => card(body, weak)),
-    auditSection("health-short", "lock", t("shortPasswords"), "warn", short.length, t("fewerThan12"), body => card(body, short)),
-    auditSection("health-insecure", "warning", t("unsecuredWebsites"), "warn", insecure.length, t("unsecuredNote"), body => card(body, insecure)),
+    auditSection("health-weak", "lock", t("weakPasswords"), "danger", counts.weak, t("weakNote"), body => card(body, weak, counts.weak)),
+    auditSection("health-short", "lock", t("shortPasswords"), "warn", counts.short, t("fewerThan12"), body => card(body, short, counts.short)),
+    auditSection("health-insecure", "warning", t("unsecuredWebsites"), "warn", counts.insecure, t("unsecuredNote"), body => card(body, insecure, counts.insecure)),
     auditSection("health-totp", "shield", t("noAuthenticatorCode"), "warn", noTotpCount, t("noTotpNote"), body => {
-      if (noTotp.length) card(body, noTotp); else body.append(element("p", t("noTotpSaved", noTotpCount), "hint"));
+      if (noTotp.length) card(body, noTotp, noTotpCount); else body.append(element("p", t("noTotpSaved", noTotpCount), "hint"));
     }),
   ];
-  const tileList = [[t("tileReused"), reused.length, "danger", sections[0]], [t("tileExposed"), exposedCount, "danger", sections[1]], [t("tileWeak"), weak.length, "danger", sections[2]], [t("tileShort"), short.length, "warn", sections[3]], [t("tileUnsecured"), insecure.length, "warn", sections[4]], [t("tileNoTotp"), noTotpCount, "warn", sections[5]]];
+  const tileList = [[t("tileReused"), counts.reused, "danger", sections[0]], [t("tileExposed"), exposedCount, "danger", sections[1]], [t("tileWeak"), counts.weak, "danger", sections[2]], [t("tileShort"), counts.short, "warn", sections[3]], [t("tileUnsecured"), counts.insecure, "warn", sections[4]], [t("tileNoTotp"), noTotpCount, "warn", sections[5]]];
   // Logins following another login's password (`dev.pschmitt.rbw.follows`) that no longer have it; only shown when there are some.
   if (drifted.length) {
-    const section = auditSection("health-drifted", "refresh", t("driftedPasswords"), "warn", drifted.length, t("driftedNote"), body => {
+    const section = auditSection("health-drifted", "refresh", t("driftedPasswords"), "warn", counts.drifted, t("driftedNote"), body => {
       const sync = element("button", t("syncFollowers"), "health-check"); sync.type = "button";
       sync.onclick = () => attempt(async () => { await request("sync_follows"); await runAudit(); });
-      body.append(sync); card(body, drifted);
+      body.append(sync); card(body, drifted, counts.drifted);
     });
-    sections.push(section); tileList.push([t("tileDrifted"), drifted.length, "warn", section]);
+    sections.push(section); tileList.push([t("tileDrifted"), counts.drifted, "warn", section]);
   }
   const tiles = element("div", null, "health-tiles");
   for (const [label, count, tone, section] of tileList) {
