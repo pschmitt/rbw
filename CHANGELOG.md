@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.60.0] - 2026-12-25
+
 ### Changed
 
 * Followers in an organization only get the password of an entry in the same
