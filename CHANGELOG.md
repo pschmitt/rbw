@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.61.0] - 2026-12-25
+
 ### Added
 
 * Bank accounts, driver's licenses and passports, the item types Bitwarden
