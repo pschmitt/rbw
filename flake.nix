@@ -438,6 +438,7 @@
               sshAgent.keys = [ "github" ];
               unlockUi = "auto";
               unlockNoEcho = false;
+              tui.keys.copyPassword = [ ];
               primaryAccount = "personal";
               accounts.personal = {
                 email = "me@example.com";
@@ -504,6 +505,7 @@
                 }
               ];
               tui = {
+                keys.copyPassword = [ ];
                 lockTimeout = 0;
               };
               hide = {

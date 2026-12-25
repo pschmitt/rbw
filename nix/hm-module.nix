@@ -1325,7 +1325,7 @@ in
       })
       (
         let
-          rendered = filterNulls (
+          filtered = filterNulls (
             cfg.settings
             // {
               accounts = lib.attrValues cfg.settings.accounts;
@@ -1333,6 +1333,14 @@ in
                 if isDefaultPasswordGen cfg.settings.passwordGen then null else cfg.settings.passwordGen;
             }
           );
+          # An empty list of keys means something here: it unbinds the action.
+          rendered =
+            filtered
+            // lib.optionalAttrs (cfg.settings.tui.keys != { }) {
+              tui = (filtered.tui or { }) // {
+                inherit (cfg.settings.tui) keys;
+              };
+            };
           configFile = "${config.xdg.configHome}/rbw/config.yaml";
           # Plain JSON text -- valid YAML too, and rbw's `parse_config` accepts
           # either based on the file's extension -- so no yq/jq step is needed
