@@ -95,14 +95,18 @@ impl CableFrame {
     }
 
     /// Deserialises a [CableFrame] from bytes.
+    ///
+    /// An empty message, which has no type, gives [CableFrameType::Unknown].
     pub fn from_bytes(protocol_version: u32, i: &[u8]) -> Self {
-        let message_type: CableFrameType = if protocol_version > 0 {
-            i[0].into()
+        let (message_type, data) = if protocol_version == 0 {
+            (CableFrameType::Ctap, i)
         } else {
-            CableFrameType::Ctap
+            match i.split_first() {
+                Some((message_type, data)) => ((*message_type).into(), data),
+                None => (CableFrameType::Unknown, i),
+            }
         };
-
-        let data = if protocol_version == 0 { i } else { &i[1..] }.to_vec();
+        let data = data.to_vec();
 
         Self {
             protocol_version,
@@ -114,17 +118,22 @@ impl CableFrame {
     /// Parses a [CableFrame] (from an initiator) as a CBOR request type.
     ///
     /// Returns [WebauthnCError::NotSupported] on unknown command types, or if
-    /// `message_type` is not [CableFrameType::Ctap].
+    /// `message_type` is not [CableFrameType::Ctap], and
+    /// [WebauthnCError::MessageTooShort] on an empty command.
     pub fn parse_request(&self) -> Result<RequestType, WebauthnCError> {
         if self.message_type != CableFrameType::Ctap {
             return Err(WebauthnCError::NotSupported);
         }
-        match self.data[0] {
+        let (command, parameters) = self
+            .data
+            .split_first()
+            .ok_or(WebauthnCError::MessageTooShort)?;
+        match *command {
             MakeCredentialRequest::CMD => Ok(RequestType::MakeCredential(
-                <MakeCredentialRequest as CBORResponse>::try_from(&self.data[1..])?,
+                <MakeCredentialRequest as CBORResponse>::try_from(parameters)?,
             )),
             GetAssertionRequest::CMD => Ok(RequestType::GetAssertion(
-                <GetAssertionRequest as CBORResponse>::try_from(&self.data[1..])?,
+                <GetAssertionRequest as CBORResponse>::try_from(parameters)?,
             )),
             _ => Err(WebauthnCError::NotSupported),
         }
@@ -401,5 +410,31 @@ mod test {
         assert_eq!(unknown.message_type, CableFrameType::Unknown);
         assert_eq!(&unknown.data, &[0xff; 15]);
         assert_eq!(unknown.to_bytes(), None);
+    }
+
+    #[test]
+    fn empty_and_malformed_frames_are_errors() {
+        let empty = CableFrame::from_bytes(1, &[]);
+        assert_eq!(empty.message_type, CableFrameType::Unknown);
+        assert!(empty.parse_request().is_err());
+
+        for bytes in [
+            // A CTAP frame without a command, in both protocol versions.
+            (1, &[1][..]),
+            (0, &[][..]),
+            // Commands without parameters, or with garbage.
+            (1, &[1, MakeCredentialRequest::CMD][..]),
+            (1, &[1, GetAssertionRequest::CMD][..]),
+            (1, &[1, MakeCredentialRequest::CMD, 0xff, 0xff][..]),
+            (1, &[1, GetAssertionRequest::CMD, 0xa0][..]),
+            (1, &[1, 0xff][..]),
+        ] {
+            assert!(
+                CableFrame::from_bytes(bytes.0, bytes.1)
+                    .parse_request()
+                    .is_err(),
+                "{bytes:?}"
+            );
+        }
     }
 }

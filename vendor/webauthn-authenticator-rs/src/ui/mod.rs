@@ -42,4 +42,8 @@ pub trait UiCallback: Sync + Send + Debug {
     fn dismiss_qr_code(&self);
 
     fn cable_status_update(&self, state: CableState);
+
+    /// The authenticator's response to a caBLE command, successful or not, was
+    /// handed to the tunnel (rbw addition). Not called when sending it failed.
+    fn cable_response_sent(&self) {}
 }

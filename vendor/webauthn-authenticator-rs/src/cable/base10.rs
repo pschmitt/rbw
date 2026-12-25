@@ -183,4 +183,15 @@ mod test {
         assert_eq!(encode(&i), "16736865");
         assert_eq!(decode("16736865").expect("unexpected error"), i);
     }
+
+    #[test]
+    fn any_length_of_digits_is_handled() {
+        for len in 0..64 {
+            for digit in ["0", "9"] {
+                let _ = decode(&digit.repeat(len));
+            }
+        }
+        decoder_err_test("+99", DecodeError::ContainsNonDigitChars);
+        decoder_err_test("\0\0\0", DecodeError::ContainsNonDigitChars);
+    }
 }

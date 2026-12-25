@@ -413,6 +413,9 @@ impl Token for Tunnel {
         self.close().await?;
         ui.cable_status_update(CableState::Processing);
 
+        if data.is_empty() {
+            return Err(WebauthnCError::MessageTooShort);
+        }
         let err = CtapError::from(data.remove(0));
         if !err.is_ok() {
             return Err(err.into());

@@ -104,7 +104,10 @@ impl TryFrom<BTreeMap<u32, Value>> for HandshakeV2 {
             .remove(&3)
             .and_then(|v| value_to_u64(&v, "0x03"))
             .unwrap_or_default();
-        let timestamp = UNIX_EPOCH + Duration::from_secs(timestamp);
+        // The QR code is untrusted: a huge value would overflow the clock.
+        let timestamp = UNIX_EPOCH
+            .checked_add(Duration::from_secs(timestamp))
+            .ok_or(WebauthnCError::Cbor)?;
 
         let supports_linking_info = raw
             .remove(&4)
@@ -265,5 +268,48 @@ mod test {
         // Can we round-trip the handshake?
         let e = h.to_qr_url().unwrap();
         assert_eq!(e.as_str(), u);
+    }
+
+    #[test]
+    fn hostile_qr_codes_are_errors() {
+        let key = crypto_glue::ecdh_p256::new_secret().public_key();
+        let good = HandshakeV2::new(CableRequestType::GetAssertion, key, [7; 16]).unwrap();
+        let fields: BTreeMap<u32, Value> = BTreeMap::from([
+            (
+                0,
+                Value::Bytes(good.peer_identity.to_sec1_point(true).to_bytes().to_vec()),
+            ),
+            (1, Value::Bytes(vec![7; 16])),
+            (3, Value::Integer(1_700_000_000)),
+        ]);
+        let url = |fields: &BTreeMap<u32, Value>| {
+            let payload = serde_cbor_2::ser::to_vec_packed(fields).unwrap();
+            format!("{URL_PREFIX}{}", base10::encode(&payload))
+        };
+        assert!(HandshakeV2::from_qr_url(&url(&fields)).is_ok());
+
+        for (field, value) in [
+            // Overflows SystemTime.
+            (3, Value::Integer(u64::MAX.into())),
+            (0, Value::Bytes(vec![])),
+            (0, Value::Bytes(vec![0xff; 33])),
+            (0, Value::Integer(1)),
+            (1, Value::Bytes(vec![7; 15])),
+            (1, Value::Null),
+        ] {
+            let mut bad = fields.clone();
+            bad.insert(field, value.clone());
+            assert!(
+                HandshakeV2::from_qr_url(&url(&bad)).is_err(),
+                "{field}: {value:?}"
+            );
+        }
+
+        // Cut anywhere, a real code never panics.
+        let whole = url(&fields);
+        for end in 0..whole.len() {
+            let _ = HandshakeV2::from_qr_url(&whole[..end]);
+        }
+        assert!(HandshakeV2::from_qr_url("FIDO:/\u{1f980}").is_err());
     }
 }

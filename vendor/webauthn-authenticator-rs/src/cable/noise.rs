@@ -157,7 +157,11 @@ impl CipherState {
                 }
             });
 
-            let msg_len = buf.len() - 16;
+            // Shorter than the tag: the peer sent garbage.
+            let msg_len = buf
+                .len()
+                .checked_sub(16)
+                .ok_or(WebauthnCError::MessageTooShort)?;
             let (ct, tag) = buf.split_at_mut(msg_len);
             let tag: &mut Array<u8, U16> = tag
                 .try_into()
@@ -935,5 +939,38 @@ mod test {
         assert_eq!(&ct[..len], r);
         let msg = CableFrame::from_bytes(1, &ct);
         assert_eq!(msg.message_type, CableFrameType::Ctap);
+    }
+
+    #[test]
+    fn short_messages_are_errors() {
+        let identity_key = ecdh_p256::new_secret();
+        let identity_pub = identity_key.public_key();
+        let psk = [0; size_of::<Psk>()];
+        let (initiator_noise, initiator_msg) =
+            CableNoise::build_initiator(Some(identity_key), psk.to_owned(), None).unwrap();
+
+        // An initial message cut short anywhere, in the point or the tag.
+        for end in 0..initiator_msg.len() {
+            assert!(
+                CableNoise::build_responder(None, psk, Some(&identity_pub), &initiator_msg[..end])
+                    .is_err(),
+                "{end} bytes"
+            );
+        }
+
+        let (mut responder_crypt, responder_msg) =
+            CableNoise::build_responder(None, psk, Some(&identity_pub), &initiator_msg).unwrap();
+        let mut initiator_crypt = initiator_noise.process_response(&responder_msg).unwrap();
+        for len in 0..16 {
+            assert!(
+                responder_crypt.decrypt(&mut vec![0; len]).is_err(),
+                "{len} bytes"
+            );
+        }
+
+        // They don't disturb the session.
+        let mut ct = initiator_crypt.encrypt(b"still here").unwrap();
+        let len = responder_crypt.decrypt(&mut ct).unwrap();
+        assert_eq!(b"still here", &ct[..len]);
     }
 }

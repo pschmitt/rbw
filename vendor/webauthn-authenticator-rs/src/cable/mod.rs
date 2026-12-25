@@ -685,6 +685,7 @@ where
                 data: resp,
             })
             .await?;
+        ui_callback.cable_response_sent();
 
         if !options.stay_open_after_one_command {
             tunnel.send(SHUTDOWN_COMMAND).await?;
