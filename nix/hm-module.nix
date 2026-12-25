@@ -1379,7 +1379,9 @@ in
             # (never stops, locks or starts one). Best effort: activation
             # carries on whatever happens.
             rbw-agent-upgrade = mkIf cfg.settings.upgrade.autoRestart (
-              lib.hm.dag.entryAfter [ "rbw-config" "linkGeneration" ] ''
+              # The agent only takes an rbw-agent that a profile has: install
+              # it there first.
+              lib.hm.dag.entryAfter [ "rbw-config" "linkGeneration" "installPackages" ] ''
                 XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
                   $DRY_RUN_CMD ${pkgs.coreutils}/bin/timeout 30 \
                   ${cfg.package}/bin/rbw agent restart --if-outdated || true

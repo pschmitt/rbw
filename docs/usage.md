@@ -23,7 +23,9 @@ all its directories are owned by root and can't be written by others, as in the
 Nix store or `/usr/bin`) or one that sits in the same directory as the running
 agent (so a rebuilt `target/debug/rbw-agent` works), and only on the request of
 an `rbw` binary that passes the same test; anything else is refused with a
-reason and the old agent keeps running. A copy somewhere else (for example in
+reason and the old agent keeps running. Any local user can add packages to the
+Nix store, so one from there must also be the rbw of a profile: the system's or
+Home Manager's, or `nix profile`'s where the system has none. A copy somewhere else (for example in
 `~/Downloads`) has to be started by hand after `rbw agent stop`. With
 `upgrade.autoRestart` set, the first `rbw` command after
 an upgrade does this by itself (see [Configuration](configuration.md)).
