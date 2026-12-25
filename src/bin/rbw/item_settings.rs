@@ -241,85 +241,6 @@ pub fn entry_on(entry: &rbw::db::Entry, name: &str) -> bool {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        honoured, on, parse_setting, setting_of, PASSKEY_SKIP_PASSWORD,
-        SETTINGS, SETTING_VALUES,
-    };
-
-    #[test]
-    fn a_setting_is_on_only_when_true() {
-        let name = PASSKEY_SKIP_PASSWORD;
-        assert!(name.starts_with("dev.pschmitt.rbw."));
-        assert!(on([(Some(name), Some("true"))], name));
-        assert!(on([(Some(name), Some(" true "))], name));
-        // Only `true` counts: no other spelling.
-        for loose in ["TRUE", "True", "yes", "1", "on"] {
-            assert!(!on([(Some(name), Some(loose))], name));
-        }
-        assert!(!on([(Some(name), Some("false"))], name));
-        assert!(!on([(Some(name), None)], name));
-        assert!(!on([(Some("other"), Some("true"))], name));
-        assert!(!on(std::iter::empty(), name));
-    }
-
-    #[test]
-    fn every_setting_completes_and_parses() {
-        let mut values = Vec::new();
-        for setting in SETTINGS {
-            assert!(setting.field.ends_with(setting.key));
-            assert!(setting.field.starts_with("dev.pschmitt.rbw."));
-            values.push(format!("{}=on", setting.key));
-            values.push(format!("{}=off", setting.key));
-            if setting.tri_state {
-                values.push(format!("{}=default", setting.key));
-            }
-        }
-        assert_eq!(values, SETTING_VALUES);
-        for value in SETTING_VALUES {
-            parse_setting(value).unwrap();
-        }
-        let (setting, value) =
-            parse_setting(&format!("{PASSKEY_SKIP_PASSWORD}=true")).unwrap();
-        assert_eq!(setting.field, PASSKEY_SKIP_PASSWORD);
-        assert_eq!(value, Some(true));
-        // Off removes a plain setting, but is written for a tri-state one.
-        assert_eq!(
-            parse_setting("passkey.skipPassword=off").unwrap().1,
-            None
-        );
-        assert_eq!(
-            parse_setting("sshAgent.present=off").unwrap().1,
-            Some(false)
-        );
-        assert_eq!(
-            parse_setting("sshAgent.present=default").unwrap().1,
-            None
-        );
-        assert!(parse_setting("passkey.skipPassword").is_err());
-        assert!(parse_setting("nope=on").is_err());
-        assert!(parse_setting("passkey.skipPassword=maybe").is_err());
-    }
-
-    #[test]
-    fn a_switched_off_setting_is_a_plain_field() {
-        let mut features = rbw::config::FeaturesConfig::default();
-        assert!(setting_of(&features, PASSKEY_SKIP_PASSWORD).is_some());
-        features.passkey_skip_password_field = false;
-        assert!(setting_of(&features, PASSKEY_SKIP_PASSWORD).is_none());
-        assert!(setting_of(&features, "other").is_none());
-    }
-
-    #[test]
-    fn a_setting_can_be_switched_off() {
-        let mut features = rbw::config::FeaturesConfig::default();
-        assert!(honoured(&features, PASSKEY_SKIP_PASSWORD));
-        features.passkey_skip_password_field = false;
-        assert!(!honoured(&features, PASSKEY_SKIP_PASSWORD));
-    }
-}
-
 /// `rbw edit`'s flags that write item data (`rbw::item_fields`) without
 /// an editor.
 #[derive(clap::Args, Debug, Default, Clone)]
@@ -848,5 +769,84 @@ impl<'a> DataEdit<'a> {
                 })
             })
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        honoured, on, parse_setting, setting_of, PASSKEY_SKIP_PASSWORD,
+        SETTINGS, SETTING_VALUES,
+    };
+
+    #[test]
+    fn a_setting_is_on_only_when_true() {
+        let name = PASSKEY_SKIP_PASSWORD;
+        assert!(name.starts_with("dev.pschmitt.rbw."));
+        assert!(on([(Some(name), Some("true"))], name));
+        assert!(on([(Some(name), Some(" true "))], name));
+        // Only `true` counts: no other spelling.
+        for loose in ["TRUE", "True", "yes", "1", "on"] {
+            assert!(!on([(Some(name), Some(loose))], name));
+        }
+        assert!(!on([(Some(name), Some("false"))], name));
+        assert!(!on([(Some(name), None)], name));
+        assert!(!on([(Some("other"), Some("true"))], name));
+        assert!(!on(std::iter::empty(), name));
+    }
+
+    #[test]
+    fn every_setting_completes_and_parses() {
+        let mut values = Vec::new();
+        for setting in SETTINGS {
+            assert!(setting.field.ends_with(setting.key));
+            assert!(setting.field.starts_with("dev.pschmitt.rbw."));
+            values.push(format!("{}=on", setting.key));
+            values.push(format!("{}=off", setting.key));
+            if setting.tri_state {
+                values.push(format!("{}=default", setting.key));
+            }
+        }
+        assert_eq!(values, SETTING_VALUES);
+        for value in SETTING_VALUES {
+            parse_setting(value).unwrap();
+        }
+        let (setting, value) =
+            parse_setting(&format!("{PASSKEY_SKIP_PASSWORD}=true")).unwrap();
+        assert_eq!(setting.field, PASSKEY_SKIP_PASSWORD);
+        assert_eq!(value, Some(true));
+        // Off removes a plain setting, but is written for a tri-state one.
+        assert_eq!(
+            parse_setting("passkey.skipPassword=off").unwrap().1,
+            None
+        );
+        assert_eq!(
+            parse_setting("sshAgent.present=off").unwrap().1,
+            Some(false)
+        );
+        assert_eq!(
+            parse_setting("sshAgent.present=default").unwrap().1,
+            None
+        );
+        assert!(parse_setting("passkey.skipPassword").is_err());
+        assert!(parse_setting("nope=on").is_err());
+        assert!(parse_setting("passkey.skipPassword=maybe").is_err());
+    }
+
+    #[test]
+    fn a_switched_off_setting_is_a_plain_field() {
+        let mut features = rbw::config::FeaturesConfig::default();
+        assert!(setting_of(&features, PASSKEY_SKIP_PASSWORD).is_some());
+        features.passkey_skip_password_field = false;
+        assert!(setting_of(&features, PASSKEY_SKIP_PASSWORD).is_none());
+        assert!(setting_of(&features, "other").is_none());
+    }
+
+    #[test]
+    fn a_setting_can_be_switched_off() {
+        let mut features = rbw::config::FeaturesConfig::default();
+        assert!(honoured(&features, PASSKEY_SKIP_PASSWORD));
+        features.passkey_skip_password_field = false;
+        assert!(!honoured(&features, PASSKEY_SKIP_PASSWORD));
     }
 }
