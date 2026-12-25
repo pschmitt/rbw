@@ -95,7 +95,7 @@ class FakeEntry:
     def __init__(self, entry_id: str, runtime: object = None) -> None:
         self.entry_id = entry_id
         self.runtime_data = runtime
-        self.data = {"base_url": "https://fnuc.example:24871"}
+        self.data = {"base_url": "https://rbw.example:24871"}
         self.unload_callbacks: list[object] = []
 
     def async_on_unload(self, callback: object) -> None:
@@ -376,7 +376,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         )
-        runtime = SimpleNamespace(coordinator=coordinator, configuration_url="https://fnuc.example:24871")
+        runtime = SimpleNamespace(coordinator=coordinator, configuration_url="https://rbw.example:24871")
         device_registry = FakeDeviceRegistry()
         hass = SimpleNamespace(
             async_create_task=asyncio.create_task,
@@ -435,7 +435,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(connected.device_info.values["sw_version"], "2.40.0")
         self.assertEqual(
             connected.device_info.values["configuration_url"],
-            "https://fnuc.example:24871",
+            "https://rbw.example:24871",
         )
         self.assertEqual(
             len({entity._attr_unique_id for entity in locked_by_account.values()}),
@@ -443,7 +443,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(connected.device_info.values["model_id"], "API v1")
         self.assertEqual(device_registry.device.sw_version, "2.40.0")
-        self.assertEqual(device_registry.device.configuration_url, "https://fnuc.example:24871")
+        self.assertEqual(device_registry.device.configuration_url, "https://rbw.example:24871")
         self.assertEqual(
             device_registry.updates[0],
             (
@@ -451,7 +451,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "sw_version": "2.40.0",
                     "model_id": "API v1",
-                    "configuration_url": "https://fnuc.example:24871",
+                    "configuration_url": "https://rbw.example:24871",
                 },
             ),
         )
@@ -711,7 +711,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         )
         runtime = SimpleNamespace(
             coordinator=coordinator,
-            configuration_url="https://fnuc.example:24871",
+            configuration_url="https://rbw.example:24871",
         )
         hass = SimpleNamespace()
         entry = FakeEntry("entry", runtime)

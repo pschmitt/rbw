@@ -1108,8 +1108,8 @@ pub fn list_organizations(output: OutputMode) -> anyhow::Result<()> {
 // Moves an org-owned entry back into the personal vault. Bitwarden/
 // Vaultwarden's server rejects clearing `organizationId` via a plain
 // `PUT /ciphers/{id}` edit ("Organization mismatch. Please resync the
-// client before updating the cipher" -- confirmed live against
-// bw.brkn.lol), so unlike `import_create_entry`'s personal-to-org move
+// client before updating the cipher" -- confirmed against a live
+// server), so unlike `import_create_entry`'s personal-to-org move
 // (which the server does accept via a plain edit), this direction has to
 // go through the same create-then-delete dance the official Bitwarden
 // clients use for "clone to individual vault": re-encrypt the entry with

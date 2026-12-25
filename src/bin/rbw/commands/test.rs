@@ -375,8 +375,8 @@ fn test_should_unlock_for_merge_on_demand_follows_the_all_flag() {
 fn test_tui_account_server_strips_scheme_and_trailing_slash() {
     assert_eq!(tui_account_server(None), "bitwarden.com");
     assert_eq!(
-        tui_account_server(Some("https://vault.wiit.one")),
-        "vault.wiit.one"
+        tui_account_server(Some("https://vault.example.org")),
+        "vault.example.org"
     );
     assert_eq!(
         tui_account_server(Some("http://vault.example.com/")),
