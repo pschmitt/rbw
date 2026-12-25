@@ -932,6 +932,12 @@ fn draw_compact(
             Style::default().fg(MUTED).add_modifier(Modifier::DIM),
         ),
     ];
+    // A title that needs the whole line (a passkey approval, whose site must
+    // stay readable to its end) gets it.
+    let used: usize = header.iter().map(Span::width).sum();
+    if width >= 40 && used + view.title.chars().count() > usize::from(width) {
+        header.clear();
+    }
     header.push(Span::styled(view.title, Style::default().fg(MUTED)));
     frame.render_widget(
         Paragraph::new(Line::from(header)),
@@ -1084,13 +1090,21 @@ fn draw_full(
         ])),
         content(1, 1),
     );
+    // No picture beside a title with a word (a passkey's site) that would not
+    // fit next to it on a line.
+    let picture = width >= 58
+        && !crab
+        && view.title.split_whitespace().all(|word| {
+            word.chars().count()
+                <= usize::from(content(3, 2).width.saturating_sub(17))
+        });
     frame.render_widget(
         Paragraph::new(view.title)
             .style(Style::default().fg(MUTED))
             .wrap(Wrap { trim: true }),
         {
             let mut title = content(3, 2);
-            if width >= 58 && !crab {
+            if picture {
                 title.width = title.width.saturating_sub(17);
             }
             title
@@ -1101,7 +1115,7 @@ fn draw_full(
             Paragraph::new(crab_lines(&CRAB, green_rows(view, CRAB_ROWS))),
             Rect::new(card.x + 3, card.y + 3, CRAB_WIDTH, CRAB_ROWS),
         );
-    } else if width >= 58 {
+    } else if picture {
         let art = [
             "⣴⣾⣦⣶⡀⠀⠀⠀⠀⢀⣶⣴⣷⣦",
             "⢻⣿⣿⣿⢃⣀⣀⣀⣀⡘⣿⣿⣿⡟",
@@ -1483,6 +1497,28 @@ mod tests {
 
     // `cargo test print_compact_layouts -- --ignored --nocapture` shows
     // what the compact layout looks like at a few sizes.
+    #[test]
+    fn a_passkey_title_shows_its_site_to_the_end() {
+        // As long as `rbw passkey remote` makes them: 40 characters of site.
+        let site = format!("\u{2026}{}.evil.example", "a".repeat(26));
+        let title = format!(
+            "Approve passkey for {site} \u{b7} {} ({})",
+            "n".repeat(16),
+            "u".repeat(18)
+        );
+        assert_eq!(title.chars().count(), 100);
+        let view = View {
+            title: &title,
+            ..DEMO
+        };
+        for (width, height) in
+            [(120, 40), (90, 28), (80, 24), (70, 20), (66, 10), (64, 6)]
+        {
+            let text = render(width, height, &view, Some(3), None).join("\n");
+            assert!(text.contains(&site), "{width}x{height}\n{text}");
+        }
+    }
+
     #[test]
     #[ignore = "prints layouts for manual review"]
     fn print_compact_layouts() {

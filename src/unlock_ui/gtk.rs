@@ -152,7 +152,9 @@ fn passkey_header(request: &super::PasskeyRequest) -> gtk::Box {
     let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let site = gtk::Label::new(Some(&request.site));
     site.set_xalign(0.0);
-    site.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    // In full: the end of the domain says whose site it is.
+    site.set_wrap(true);
+    site.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     site.add_css_class("heading");
     text.append(&site);
     let about = request.user.as_ref().map_or_else(
