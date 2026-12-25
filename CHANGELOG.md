@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.62.0] - 2026-12-25
+
 ### Added
 
 * Browser extension: bank accounts can be filled into web forms (IBAN, BIC,
