@@ -10,42 +10,10 @@ targets = [
 version = 2
 yanked = "deny"
 ignore = [
-    # secret-service 5.2 still requires zbus 5. These standalone crates
-    # were merged into zbus 6; the notices report maintenance status, not
-    # known vulnerabilities. Remove when secret-service adopts zbus 6.
-    "RUSTSEC-2026-0370",
-    "RUSTSEC-2026-0371",
-    "RUSTSEC-2026-0372",
-    # Existing serde_yaml configuration and editor serialization uses
-    # unsafe-libyaml. This advisory reports that upstream is unmaintained,
-    # not a known vulnerability; no patched release exists. Remove this
-    # exception when the YAML backend is replaced with a maintained parser.
-    "RUSTSEC-2024-0449",
     # Mozilla's authenticator 0.5 (optional `fido2` feature) uses serde_cbor.
     # This advisory reports maintenance status, not a known vulnerability;
     # drop it once authenticator moves off serde_cbor.
     "RUSTSEC-2021-0127",
-    # pgp 0.22 (rbw gpg) still pulls in rsa 0.9, which is affected by
-    # Marvin. rbw performs its RSA signing and vault decryption with rsa
-    # 0.10. Remove this exception when pgp moves to rsa 0.10.
-    "RUSTSEC-2023-0071",
-    # (2026-12-01) curve25519-dalek's AVX-512 backend miscomputes scalar
-    # multiplication. In 4.x that backend exists only in nightly builds
-    # (runtime-selected there); rbw builds with stable Rust, so it is never
-    # compiled in. 4.1.3 comes from pgp 0.22 (directly, and through
-    # ed25519-dalek 2 and x25519-dalek 2), which requires ^4; drop this
-    # once pgp moves to curve25519-dalek >= 5.1.
-    "RUSTSEC-2026-0620",
-    # (2026-07-03) quick-xml DoS via crafted untrusted XML (quadratic
-    # duplicate-attribute check / unbounded namespace allocations), fixed
-    # only in quick-xml >= 0.41.0. Our sole quick-xml consumer is
-    # wayland-scanner (via wl-clipboard-rs -> wayland-protocols*), a
-    # build-time code generator that parses the trusted protocol XML bundled
-    # with the wayland crates -- never attacker-controlled input -- so
-    # neither advisory is reachable. wayland-scanner still requires
-    # quick-xml ^0.39; drop these once it moves to >= 0.41.
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
     # (2026-10-24) crypto-bigint constant-time issues, fixed in 0.7.6 (our
     # crypto-bigint 0.7 is updated). The 0.5.5 copy is only pulled in by the
     # RustCrypto 0.13 generation (p256/ecdsa 0.13 via authenticator's `fido2`
@@ -60,12 +28,6 @@ multiple-versions = "deny"
 wildcards = "deny"
 deny = [
     { name = "openssl-sys" },
-]
-# rpgp (GPG keys as virtual OpenPGP cards) is on the previous RustCrypto
-# generation (aes-gcm 0.10, argon2 0.5, ...): ignore duplicates its tree
-# brings in.
-skip-tree = [
-    { name = "pgp", version = "0.22.1" },
 ]
 skip = [
     # aws-lc-rs is still on 0.7, rustls-webpki on 0.9
@@ -82,8 +44,6 @@ skip = [
     # The hybrid library's CBOR and elliptic curve stacks use different
     # major generations from existing rbw dependencies.
     { name = "half", version = "1.8.3" },
-    { name = "p384", version = "0.13.1" },
-    { name = "p521", version = "0.13.3" },
     # btleplug (macOS target of the hybrid library) uses the older objc2
     # generation than arboard.
     { name = "objc2", version = "0.5.3" },
@@ -92,7 +52,6 @@ skip = [
     { name = "objc2-foundation", version = "0.2.2" },
     # zip 9 uses nix 0.31; rpassword/serialport still require nix 0.29.
     { name = "nix", version = "0.29.0" },
-    { name = "nix", version = "0.31.4" },
     # zip 9.4 uses constant_time_eq 0.6; another dependency still uses 0.4.
     { name = "constant_time_eq", version = "0.4.2" },
     { name = "constant_time_eq", version = "0.6.1" },
@@ -114,11 +73,6 @@ skip = [
     { name = "thiserror", version = "2.0.17" },
     { name = "thiserror-impl", version = "1.0.69" },
     { name = "thiserror-impl", version = "2.0.17" },
-    # secret-service 5.2 is holding back zbus 5
-    { name = "zbus", version = "5.19.0" },
-    { name = "zbus", version = "6.0.0" },
-    { name = "zbus_macros", version = "5.19.0" },
-    { name = "zbus_macros", version = "6.0.0" },
     # p256 0.14 uses the newer elliptic-curve stack; authenticator and
     # ssh-key still depend on p256 0.13 and its older transitive versions.
     { name = "base16ct", version = "0.2.0" },
@@ -137,10 +91,6 @@ skip = [
     { name = "group", version = "0.14.0" },
     { name = "p256", version = "0.13.2" },
     { name = "p256", version = "0.14.0" },
-    { name = "pem-rfc7468", version = "0.7.0" },
-    { name = "pem-rfc7468", version = "1.0.0" },
-    { name = "pkcs8", version = "0.10.2" },
-    { name = "pkcs8", version = "0.11.0" },
     { name = "primeorder", version = "0.13.6" },
     { name = "primeorder", version = "0.14.0" },
     { name = "rfc6979", version = "0.4.0" },
@@ -149,30 +99,20 @@ skip = [
     { name = "sec1", version = "0.8.1" },
     { name = "spki", version = "0.7.3" },
     { name = "spki", version = "0.8.1" },
-    # ssh-agent-lib -> ssh-key 0.6 still pulls rsa 0.9 and pkcs1 0.7;
-    # rbw's RSA operations use rsa 0.10 and pkcs1 0.8.
-    { name = "rsa", version = "0.9.10" },
-    { name = "rsa", version = "0.10.0" },
-    { name = "pkcs1", version = "0.7.5" },
-    { name = "pkcs1", version = "0.8.0" },
     # until the rand 0.8 -> 0.9 -> 0.10 transition finished making its way
     # through the crate ecosystem (some transitive deps still use older
     # versions; rbw's own direct dependency is 0.10)
     { name = "rand", version = "0.8.6" },
-    { name = "rand", version = "0.9.4" },
     { name = "rand", version = "0.10.2" },
     { name = "rand_core", version = "0.6.4" },
-    { name = "rand_core", version = "0.9.3" },
     { name = "rand_core", version = "0.10.1" },
     { name = "rand_chacha", version = "0.3.1" },
-    { name = "rand_chacha", version = "0.9.0" },
     { name = "getrandom", version = "0.2.16" },
     { name = "getrandom", version = "0.3.4" },
     { name = "getrandom", version = "0.4.3" },
     # ratatui's dependency tree pulls in older/extra versions in addition to
     # the one the rest of the vault code already uses
     { name = "hashbrown", version = "0.15.5" },
-    { name = "hashbrown", version = "0.16.1" },
     { name = "hashbrown", version = "0.17.1" },
     { name = "foldhash", version = "0.1.5" },
     { name = "foldhash", version = "0.2.0" },
@@ -203,8 +143,6 @@ skip = [
     { name = "hmac", version = "0.13.0" },
     { name = "inout", version = "0.1.4" },
     { name = "inout", version = "0.2.2" },
-    { name = "sha1", version = "0.10.6" },
-    { name = "sha1", version = "0.11.0" },
     { name = "sha2", version = "0.10.9" },
     { name = "sha2", version = "0.11.0" },
     { name = "signature", version = "2.2.0" },
