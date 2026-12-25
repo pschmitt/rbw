@@ -66,12 +66,21 @@ impl DecryptedCipher {
         }
         // A custom field, matched the way `display_field` does.
         let field = field.to_lowercase();
-        self.fields.iter().any(|f| {
+        let secret = self.secret_fields();
+        self.fields.iter().enumerate().any(|(index, f)| {
             f.name
                 .as_deref()
                 .is_some_and(|name| name.to_lowercase().contains(&field))
-                && !matches!(f.ty, Some(rbw::api::FieldType::Text))
+                && (secret.contains(&index)
+                    || !matches!(f.ty, Some(rbw::api::FieldType::Text)))
         })
+    }
+
+    // The custom fields that hold a secret even as text fields.
+    fn secret_fields(&self) -> std::collections::BTreeSet<usize> {
+        rbw::item_fields::secret_fields(&crate::item_settings::plain_fields(
+            &self.fields,
+        ))
     }
 
     // A copy with every secret replaced by `MASKED_SECRET`: what `show
@@ -80,13 +89,17 @@ impl DecryptedCipher {
     pub fn redacted(&self) -> Self {
         let mut cipher = self.clone();
         mask(&mut cipher.notes);
-        for field in &mut cipher.fields {
-            if !matches!(
-                field.ty,
-                Some(
-                    rbw::api::FieldType::Text | rbw::api::FieldType::Boolean
+        let secret = self.secret_fields();
+        for (index, field) in cipher.fields.iter_mut().enumerate() {
+            if secret.contains(&index)
+                || !matches!(
+                    field.ty,
+                    Some(
+                        rbw::api::FieldType::Text
+                            | rbw::api::FieldType::Boolean
+                    )
                 )
-            ) {
+            {
                 mask(&mut field.value);
             }
         }
@@ -212,6 +225,26 @@ mod tests {
         for kept in ["example", "\"me\"", "\"eu\""] {
             assert!(json.contains(kept), "{kept} missing: {json}");
         }
+    }
+
+    #[test]
+    fn gpg_secrets_in_text_fields_are_masked() {
+        let mut cipher = login();
+        for name in [
+            rbw::item_fields::GPG_PRIVATE_KEY,
+            rbw::item_fields::GPG_PASSPHRASE,
+        ] {
+            cipher.fields.push(DecryptedField {
+                name: Some(name.to_string()),
+                value: Some("gpg-secret".to_string()),
+                ty: Some(rbw::api::FieldType::Text),
+                linked_id: None,
+            });
+            assert!(cipher.field_is_secret(name));
+        }
+        let json = serde_json::to_string(&cipher.redacted()).unwrap();
+        assert!(!json.contains("gpg-secret"), "{json}");
+        assert!(json.contains("\"eu\""), "{json}");
     }
 
     #[test]

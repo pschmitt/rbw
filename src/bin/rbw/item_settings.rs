@@ -466,11 +466,16 @@ impl ItemDataArgs {
             // key (armored or binary, kept armored and as protected as it
             // is) also brings its public key and fingerprint, unless those
             // are given.
-            let current = edit.current().gpg_key.unwrap_or(GpgKey {
+            edit.ensure_decodable(
+                rbw::item_fields::Kind::GpgKey,
+                "GPG key",
+                "--no-gpg-key",
+            )?;
+            let current = edit.current().gpg_key.unwrap_or_else(|| GpgKey {
                 private_key: None,
                 public_key: None,
                 fingerprint: None,
-                passphrase: None,
+                passphrase: rbw::item_fields::gpg_passphrase(&edit.fields),
             });
             let private = match &self.gpg_private_key {
                 Some(path) => {
@@ -572,6 +577,11 @@ impl ItemDataArgs {
         {
             return Ok(());
         }
+        edit.ensure_decodable(
+            rbw::item_fields::Kind::Environment,
+            "environment",
+            "--no-env",
+        )?;
         let current = edit.current().environment;
         anyhow::ensure!(
             !current.as_ref().is_some_and(|env| env
@@ -705,6 +715,27 @@ impl<'a> DataEdit<'a> {
 
     pub fn current(&self) -> rbw::item_fields::ItemData {
         rbw::item_fields::decode(&self.fields, self.item, self.switches)
+    }
+
+    /// Refuses to change a part of data that can't be read: the rest would
+    /// be lost.
+    fn ensure_decodable(
+        &self,
+        kind: rbw::item_fields::Kind,
+        what: &str,
+        remove_flag: &str,
+    ) -> anyhow::Result<()> {
+        if let Some(field) =
+            rbw::item_fields::undecodable(&self.fields, self.switches, kind)
+        {
+            anyhow::bail!(
+                "the item's {what} can't be read (the custom field {field} \
+                 is damaged, or from a newer version), so changing it \
+                 would destroy it; repair the field, or remove the {what} \
+                 with {remove_flag} first"
+            );
+        }
+        Ok(())
     }
 
     pub fn write(
@@ -848,5 +879,61 @@ mod tests {
         assert!(honoured(&features, PASSKEY_SKIP_PASSWORD));
         features.passkey_skip_password_field = false;
         assert!(!honoured(&features, PASSKEY_SKIP_PASSWORD));
+    }
+
+    fn note(
+        fields: Vec<rbw::item_fields::Field>,
+    ) -> crate::commands::EditableCipher {
+        crate::commands::EditableCipher {
+            name: "note".to_string(),
+            folder: None,
+            notes: None,
+            data: crate::commands::EditableData::SecureNote,
+            fields: fields
+                .into_iter()
+                .map(|field| crate::commands::EditableCustomField {
+                    name: Some(field.name),
+                    value: Some(field.value),
+                    ty: Some("hidden".to_string()),
+                    linked: None,
+                })
+                .collect(),
+            reprompt: false,
+        }
+    }
+
+    #[test]
+    fn damaged_item_data_is_not_overwritten() {
+        use rbw::item_fields::{chunked, ENVIRONMENT, GPG_PRIVATE_KEY};
+        let hidden = rbw::api::FieldType::Hidden;
+        let mut environment =
+            chunked(ENVIRONMENT, r#"{"version":1,"variables":[]}"#, hidden);
+        let mut good = note(environment.clone());
+        let args = super::ItemDataArgs {
+            env_set: vec!["A=b".to_string()],
+            ..Default::default()
+        };
+        args.apply(&mut good).unwrap();
+
+        environment.pop();
+        let mut damaged = note(environment);
+        let count = damaged.fields.len();
+        assert!(args.apply(&mut damaged).is_err());
+        assert_eq!(damaged.fields.len(), count);
+        // The explicit way out.
+        let args = super::ItemDataArgs {
+            no_env: true,
+            ..Default::default()
+        };
+        args.apply(&mut damaged).unwrap();
+        assert!(damaged.fields.is_empty());
+
+        let mut key = chunked(GPG_PRIVATE_KEY, "key", hidden);
+        key.pop();
+        let args = super::ItemDataArgs {
+            gpg_fingerprint: Some("00".to_string()),
+            ..Default::default()
+        };
+        assert!(args.apply(&mut note(key)).is_err());
     }
 }

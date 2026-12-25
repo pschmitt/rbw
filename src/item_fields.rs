@@ -1111,6 +1111,117 @@ fn carries(field: &Field, kind: Kind, ours: bool) -> bool {
     }
 }
 
+/// The field of `kind` whose value is there but can't be read (a chunk is
+/// missing, a hash is wrong, not a document this rbw knows).
+///
+/// Changing only a part of such data would replace all of it: [`write`] drops the old
+/// fields. Only for the kinds that are changed in parts, [`Kind::GpgKey`]
+/// and [`Kind::Environment`].
+pub fn undecodable(
+    fields: &[Field],
+    switches: Switches,
+    kind: Kind,
+) -> Option<&'static str> {
+    let (ours, keyguard): (&[_], &[_]) = match kind {
+        Kind::GpgKey => (
+            &[
+                (GPG_PRIVATE_KEY, FieldType::Hidden),
+                (GPG_PUBLIC_KEY, FieldType::Text),
+                (GPG_FINGERPRINT, FieldType::Text),
+                (GPG_PASSPHRASE, FieldType::Hidden),
+            ],
+            &[
+                (KEYGUARD_GPG_PRIVATE_KEY, FieldType::Hidden),
+                (KEYGUARD_GPG_PUBLIC_KEY, FieldType::Text),
+                (KEYGUARD_GPG_FINGERPRINT, FieldType::Text),
+            ],
+        ),
+        Kind::Environment => (
+            &[(ENVIRONMENT, FieldType::Hidden)],
+            &[(KEYGUARD_ENVIRONMENT, FieldType::Hidden)],
+        ),
+        _ => return None,
+    };
+    let keyguard = if switches.keyguard(kind) {
+        keyguard
+    } else {
+        &[]
+    };
+    ours.iter()
+        .chain(keyguard)
+        .find(|(base, ty)| {
+            fields.iter().any(|f| in_group(&f.name, base, false))
+                && if kind == Kind::Environment {
+                    decode_group(fields, base, *ty, None, true)
+                        .and_then(|(doc, _)| Environment::parse(&doc))
+                        .is_none()
+                } else {
+                    decode_group(
+                        fields,
+                        base,
+                        *ty,
+                        Some(FieldType::Text),
+                        false,
+                    )
+                    .is_none()
+                }
+        })
+        .map(|(base, _)| *base)
+}
+
+/// The value of [`GPG_PASSPHRASE`], also when there is no key with it
+/// (which [`decode`] doesn't take for data).
+pub fn gpg_passphrase(fields: &[Field]) -> Option<String> {
+    decode_group(
+        fields,
+        GPG_PASSPHRASE,
+        FieldType::Hidden,
+        Some(FieldType::Text),
+        false,
+    )
+    .map(|(value, _)| value)
+    .filter(|value| !value.is_empty())
+}
+
+/// The indexes of the fields whose value is a secret whatever their type.
+///
+/// These are a GPG key and its passphrase (also read from text fields), PRF secrets
+/// and environments, and the fields that a secret one refers to.
+pub fn secret_fields(fields: &[Field]) -> std::collections::BTreeSet<usize> {
+    let secret_bases = [
+        GPG_PRIVATE_KEY,
+        KEYGUARD_GPG_PRIVATE_KEY,
+        GPG_PASSPHRASE,
+        PASSKEY_PRF,
+        KEYGUARD_PASSKEY_PRF,
+        ENVIRONMENT,
+        KEYGUARD_ENVIRONMENT,
+    ];
+    let referred: Vec<String> = fields
+        .iter()
+        .filter(|f| {
+            f.name
+                .strip_suffix(REF_SUFFIX)
+                .is_some_and(|base| secret_bases.contains(&base))
+        })
+        .filter_map(|f| match Reference::parse(&f.value) {
+            Some(Reference::Here(name)) => Some(name),
+            _ => None,
+        })
+        .collect();
+    fields
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            referred.contains(&f.name)
+                || secret_bases
+                    .iter()
+                    .any(|base| in_group(&f.name, base, false))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The fields of `value` under rbw's names (`ours`) or Keyguard's.
 fn encode(value: Value<'_>, ours: bool) -> Vec<Field> {
     let text = FieldType::Text;
@@ -1860,5 +1971,61 @@ mod tests {
         ];
         let doc = Environment::document_of(&variables).unwrap();
         assert_eq!(Environment::parse(&doc).unwrap().variables, variables);
+    }
+
+    #[test]
+    fn damaged_data_is_told_from_missing_data() {
+        let switches = Switches::default();
+        let hidden = FieldType::Hidden;
+        let mut fields =
+            chunked(ENVIRONMENT, r#"{"version":1,"variables":[]}"#, hidden);
+        let env = Kind::Environment;
+        assert_eq!(undecodable(&[], switches, env), None);
+        assert_eq!(undecodable(&fields, switches, env), None);
+        fields.pop();
+        assert_eq!(undecodable(&fields, switches, env), Some(ENVIRONMENT));
+        let newer = chunked(KEYGUARD_ENVIRONMENT, r#"{"version":2}"#, hidden);
+        assert_eq!(
+            undecodable(&newer, switches, env),
+            Some(KEYGUARD_ENVIRONMENT)
+        );
+        // Keyguard's fields are left alone then.
+        assert_eq!(
+            undecodable(&newer, switches.without(env, true), env),
+            None
+        );
+
+        let gpg = Kind::GpgKey;
+        let passphrase = Field::new(GPG_PASSPHRASE, "x", hidden);
+        let fields = [passphrase];
+        assert_eq!(undecodable(&fields, switches, gpg), None);
+        assert_eq!(gpg_passphrase(&fields).as_deref(), Some("x"));
+        let mut fields = chunked(GPG_PRIVATE_KEY, "key", hidden);
+        fields[0].value = "other".to_string();
+        assert_eq!(
+            undecodable(&fields, switches, gpg),
+            Some(GPG_PRIVATE_KEY)
+        );
+    }
+
+    #[test]
+    fn secrets_are_known_by_name_whatever_their_type() {
+        let text = FieldType::Text;
+        let fields = [
+            Field::new(GPG_PRIVATE_KEY, "k", text),
+            Field::new(
+                "keyguard.gpg.private_key.armored.v1.part.1",
+                "k",
+                text,
+            ),
+            Field::new(GPG_PUBLIC_KEY, "p", text),
+            Field::new("pass", "s", text),
+            Field::new("dev.pschmitt.rbw.gpg.passphrase.ref", "#pass", text),
+            Field::new("site", "eu", text),
+        ];
+        assert_eq!(
+            secret_fields(&fields).into_iter().collect::<Vec<_>>(),
+            [0, 1, 3]
+        );
     }
 }
