@@ -1237,6 +1237,26 @@ wait_for_unlocked() {
     "$RBW" account set follower --unlock on-demand
 }
 
+# The unlock the agent runs in the background for a follower can outlive it.
+# It must not start a new agent then: `rbw stop-agent` has to be final.
+@test "a background unlock must not bring a stopped agent back" {
+    "$RBW" stop-agent --kill
+    run env RBW_NO_AGENT_START=1 "$RBW" --account follower unlock --credentials-only
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"rbw-agent is not running"* ]]
+    run "$RBW" unlocked
+    [[ "$output" == *"agent not running"* ]]
+
+    for _ in $(seq 1 5); do
+        echo "$PASSWORD" | "$RBW" unlock --stdin
+        "$RBW" stop-agent --kill
+        sleep 1
+        run "$RBW" unlocked
+        [[ "$output" == *"agent not running"* ]]
+    done
+    echo "$PASSWORD" | "$RBW" unlock --stdin
+}
+
 @test "agent restart keeps the vault unlocked; --lock locks it" {
     agent_pid() {
         "$RBW" status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["agent"]["pid"])'

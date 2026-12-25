@@ -8,6 +8,12 @@
   account holder, account and routing number, bank name). Click into the form
   first, then choose Fill. The PIN is never filled.
 
+### Fixed
+
+* Stopping the agent right after unlocking an account that others follow no
+  longer brings it back: the background unlock of the followers could start a
+  new agent and ask for the master password.
+
 ## [2.61.0] - 2026-12-25
 
 ### Added

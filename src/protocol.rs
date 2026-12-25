@@ -17,6 +17,11 @@ pub const VERSION: u32 = {
         + unwrap(&u32::from_str_radix(patch, 10))
 };
 
+// Set by the agent for the `rbw` it runs in the background: such a process
+// belongs to that agent and must not start another one when the agent is
+// stopped in the meantime.
+pub const NO_AGENT_START_ENV: &str = "RBW_NO_AGENT_START";
+
 /// Whether an agent reporting `version` can serve this build.
 ///
 /// Within a major version the protocol only grows: a minor release may add

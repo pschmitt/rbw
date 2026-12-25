@@ -924,6 +924,7 @@ fn cascade_unlock(unlocked: &str) {
         log::debug!("unlocking {follower} from {unlocked}'s vault");
         let spawned = tokio::process::Command::new(&rbw)
             .args(["--account", &follower, "unlock", "--credentials-only"])
+            .env(rbw::protocol::NO_AGENT_START_ENV, "1")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

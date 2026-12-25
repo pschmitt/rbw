@@ -211,6 +211,9 @@ pub(super) fn ensure_agent() -> anyhow::Result<()> {
 }
 
 pub(super) fn run_agent() -> anyhow::Result<()> {
+    if std::env::var_os(rbw::protocol::NO_AGENT_START_ENV).is_some() {
+        anyhow::bail!("rbw-agent is not running");
+    }
     let agent_path = std::env::var_os("RBW_AGENT");
     let agent_path = agent_path
         .as_deref()

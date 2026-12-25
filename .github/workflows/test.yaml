@@ -124,9 +124,9 @@ jobs:
         v2: ["", "1"]
     # A stalled test here would otherwise ride GitHub's default 6h job
     # timeout (see the `wait_for_exit` fix in src/bin/rbw/actions.rs for
-    # one real way this suite already managed to hang); every green run
-    # so far has taken well under a minute.
-    timeout-minutes: 60
+    # one real way this suite already managed to hang); a green run takes
+    # about five minutes.
+    timeout-minutes: 20
     services:
       vaultwarden:
         image: vaultwarden/server:latest
