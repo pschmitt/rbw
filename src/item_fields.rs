@@ -1114,7 +1114,7 @@ fn carries(field: &Field, kind: Kind, ours: bool) -> bool {
 /// The field of `kind` whose value is there but can't be read (a chunk is
 /// missing, a hash is wrong, not a document this rbw knows).
 ///
-/// Changing only a part of such data would replace all of it: [`write`] drops the old
+/// Changing only a part of such data would replace all of it: [`write()`] drops the old
 /// fields. Only for the kinds that are changed in parts, [`Kind::GpgKey`]
 /// and [`Kind::Environment`].
 pub fn undecodable(
