@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.62.1] - 2026-12-25
+
 ### Added
 
 * Remote API and Home Assistant: the fields of bank accounts, driver's
