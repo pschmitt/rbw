@@ -24,6 +24,9 @@ pub const DEFAULT_PORT: u16 = 35963;
 
 /// How many wrong PINs block the card.
 pub const PIN_TRIES: u8 = 3;
+/// The most data one command may carry, over all its chained parts. The
+/// longest real one is an RSA cryptogram, 513 bytes for RSA 4096.
+const MAX_COMMAND_DATA: usize = 4096;
 
 const OPENPGP_AID: &[u8] = &[0xD2, 0x76, 0x00, 0x01, 0x24, 0x01];
 
@@ -172,6 +175,8 @@ pub struct Card {
     tries: std::sync::Arc<std::sync::atomic::AtomicU8>,
     signatures: u32,
     chained: zeroize::Zeroizing<Vec<u8>>,
+    /// The current chain was refused; so is the rest of it.
+    chain_too_long: bool,
     pending: zeroize::Zeroizing<Vec<u8>>,
     /// Whether the command in flight takes its response in short chunks.
     short: bool,
@@ -254,6 +259,7 @@ impl Card {
             tries,
             signatures: 0,
             chained: zeroize::Zeroizing::new(Vec::new()),
+            chain_too_long: false,
             pending: zeroize::Zeroizing::new(Vec::new()),
             short: true,
         }
@@ -267,6 +273,7 @@ impl Card {
     pub fn reset(&mut self) {
         self.verified = [false; 2];
         self.chained.clear();
+        self.chain_too_long = false;
         self.pending.clear();
     }
 
@@ -435,7 +442,17 @@ impl Card {
             self.pending.clear();
         }
         // Command chaining: collect the data until the last command.
-        if apdu.cla & 0x10 != 0 {
+        let last = apdu.cla & 0x10 == 0;
+        if self.chain_too_long
+            || self.chained.len() + apdu.data.len() > MAX_COMMAND_DATA
+        {
+            // Refuse the whole chain, not just up to here: its rest must
+            // not run as a command of its own.
+            self.chained.clear();
+            self.chain_too_long = !last;
+            return Step::Reply(status(SW_WRONG_LENGTH));
+        }
+        if !last {
             self.chained.extend_from_slice(apdu.data);
             return Step::Reply(status(SW_OK));
         }
@@ -931,6 +948,26 @@ mod tests {
             reply(&mut card, &[0, 0x20, 0, 0x82, 1, b'x']),
             SW_BLOCKED
         );
+    }
+
+    #[test]
+    fn chains_have_a_maximum_length() {
+        let mut card = card();
+        card.verified = [true; 2];
+        let mut part = vec![0x10, 0x2A, 0x9E, 0x9A, 255];
+        part.extend_from_slice(&[1; 255]);
+        for _ in 0..MAX_COMMAND_DATA / 255 {
+            assert_eq!(reply(&mut card, &part), SW_OK);
+        }
+        for _ in 0..3 {
+            assert_eq!(reply(&mut card, &part), SW_WRONG_LENGTH);
+            assert!(card.chained.is_empty());
+        }
+        // The last part does not run as a command of its own ...
+        let last = [0, 0x2A, 0x9E, 0x9A, 1, 1, 0];
+        assert_eq!(reply(&mut card, &last), SW_WRONG_LENGTH);
+        // ... and the command after the chain works again.
+        assert!(matches!(card.command(&last), Step::Operate { .. }));
     }
 
     #[test]
