@@ -1229,7 +1229,7 @@ fn test_map_cipherstrings_keeps_structure_and_plaintext() {
         rbw::cipherstring::CipherString::Symmetric {
             iv: vec![n; 16],
             ciphertext: vec![n; 16],
-            mac: Some(vec![n; 32]),
+            mac: vec![n; 32],
         }
         .to_string()
     };
