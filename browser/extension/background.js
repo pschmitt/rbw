@@ -476,7 +476,7 @@ function cancelNative(reason) {
 // the host that made it can.
 async function discardPasskey(credential) {
   try { await nativeSend({ action: "passkey_discard", credential }); }
-  catch (_) { throw new Error(t("passkeyNotRemoved")); }
+  catch (cause) { throw new Error(t("passkeyNotRemoved"), { cause }); }
 }
 
 // A popup holds an "rbw-fingerprint" port while its scan runs; closing the
