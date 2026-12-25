@@ -149,7 +149,12 @@ async def async_get_field(
 
     detected_consumer = _detect_caller_consumer()
     _check_access(hass, entry_id, detected_consumer or consumer, item_id)
-    resolved_consumer = consumer if consumer is not None else detected_consumer
+    # A caller may name itself more precisely, but not as another integration:
+    # the name ends up in rbw's audit log.
+    if detected_consumer and consumer_domain(consumer) != consumer_domain(detected_consumer):
+        resolved_consumer = detected_consumer
+    else:
+        resolved_consumer = consumer or detected_consumer
     try:
         try:
             result = await client.async_get_field(

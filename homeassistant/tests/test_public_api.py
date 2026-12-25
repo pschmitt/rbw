@@ -205,6 +205,22 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(session.requests, [])
 
+    async def test_a_caller_cannot_be_logged_as_another_integration(self) -> None:
+        integration = load_integration()
+        for claimed, sent in (
+            ("custom_components.hrworks", "custom_components.msteams"),
+            ("homeassistant.components.msteams", "homeassistant.components.msteams"),
+            (None, "custom_components.msteams"),
+        ):
+            hass, session = self.hass(integration, {"access": {"msteams": ["item-id"]}})
+            with patch.object(
+                integration, "_detect_caller_consumer", return_value="custom_components.msteams"
+            ):
+                await integration.async_get_field(
+                    hass, "entry", "item-id", "password", consumer=claimed
+                )
+            self.assertEqual(session.requests[0][1]["headers"]["X-Rbw-Consumer"], sent)
+
 
 class ListItemsTests(unittest.IsolatedAsyncioTestCase):
     def hass(self, integration, options, items):
