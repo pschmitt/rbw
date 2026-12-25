@@ -2,6 +2,71 @@
 
 ## [Unreleased]
 
+### Changed
+
+* Followers in an organization only get the password of an entry in the same
+  organization that is in all of the follower's collections. Before, anyone
+  who could edit a shared item could have a personal password copied into it.
+  `rbw follows` and `rbw audit` show relations that are refused for this.
+* `rbw backup` fails when items can't be decrypted: it still writes the
+  backup, but leaves `LAST_BACKUP` and `bw-export-latest` alone. A backup that
+  lacks the contents of some items, also those of a type rbw doesn't support,
+  names them and no longer deletes older backups.
+* `rbw move` and `rbw copy` refuse items that can't be decrypted completely.
+* In the Nix store, the agent hands its keys over only to an `rbw-agent` that
+  is installed in a profile (the system's, or your own if the system has
+  none). Restarting into a build from `nix run` is refused.
+* `passkey remote`: only a typed master password or a fingerprint counts as
+  the approval, not an unlock nobody was asked for. Items and configurations
+  that skip the password are still not asked about.
+* `rbw attachment get` and the TUI create files that only you can read.
+* Docker images are published only after the tests have passed.
+
+### Fixed
+
+* The vault locks on time with virtual GPG cards enabled. A sync restarted the
+  lock timer, could ask for the master password and unblocked a card's PIN.
+* SSH and GPG keys in the trash are no longer served.
+* rbw processes running at the same time no longer overwrite each other's
+  changes to the local database.
+* `rbw mirror` neither overwrites nor prunes copies whose source can't be
+  read, and `--purge-dest` refuses to run when the source is empty or has such
+  items.
+* `rbw edit --env*` and `--gpg-*` refuse to change data they can't read,
+  instead of replacing it. So does adding a passkey to an item.
+* One follower that can't be updated no longer stops the others, and an entry
+  that couldn't be updated doesn't pass its old password on.
+* URIs that rbw adds or changes have a checksum. Bitwarden's own clients hide
+  those without one when the item has its own key.
+* A passkey that was stored but never reached the site or the other device is
+  removed again.
+* `passkey remote`: a slow approval no longer lets the request time out after
+  the passkey was saved, and malformed QR codes and messages are errors.
+* Browser extension: editing keeps line breaks in custom fields; a resumed
+  draft of a new item keeps its account, collections and item data; "Sync
+  followers" uses the shown item's account; the follow picker tells logins
+  with the same name apart; a very large answer no longer ends the connection.
+* Browser extension: duplicated items keep their tags, certificates and other
+  item data; changing an item's type no longer moves its references to
+  another field; a fingerprint approval of a passkey can be cancelled; searches
+  across accounts list live items before archived and trashed ones.
+* Home Manager: an empty list in `tui.keys` unbinds an action, and the agent
+  is restarted only once the new rbw is installed.
+
+### Security
+
+* Approvals of a passkey always show the end of the site's domain.
+* Unlocking through the remote API checks the password also when the account
+  is already unlocked.
+* Encrypted values of the old kind without an integrity check are rejected.
+* A login is not offered on a site whose stored URI doesn't match its checksum
+  (items with their own key).
+* `--redact` and the MCP server also mask GPG keys, passphrases, PRF secrets
+  and environments kept in text fields.
+* Chained commands to a virtual GPG card have a maximum length.
+* Home Assistant: an integration can't have its access logged under another
+  integration's name.
+
 ## [2.59.0] - 2026-12-24
 
 ### Added
