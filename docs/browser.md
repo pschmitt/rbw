@@ -158,8 +158,7 @@ using the same credential, as described by `rbw passkey`.
 
 ## Build and load
 
-Compile Rust binaries on a development host according to `AGENTS.md`, never on
-fnuc. Install `rbw`, `rbw-browser` and `rbw-agent` together. Existing configured
+Compile Rust binaries on a development host according to `AGENTS.md`. Install `rbw`, `rbw-browser` and `rbw-agent` together. Existing configured
 accounts are required; start with `rbw login` and `rbw sync`.
 
 Run `python3 browser/build.py` to create browser directories and unsigned ZIPs.

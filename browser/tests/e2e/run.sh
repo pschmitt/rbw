@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the inline-UI end-to-end checks in an isolated HOME with a stub native
-# host. Needs Nix; run it on a scratch host, not fnuc (see AGENTS.md).
+# host. Needs Nix; run it on a scratch host, not a live one (see AGENTS.md).
 
 usage() {
   cat <<EOF

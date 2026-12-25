@@ -9,6 +9,8 @@ services:
     restart: unless-stopped
     volumes:
       - ./config:/root/.config/rbw:ro
+      # Must belong to root and be writable only by it, or cron ignores it:
+      # sudo chown root:root crontab && sudo chmod 644 crontab
       - ./crontab:/etc/cron.d/rbw:ro
       - state:/root/.local/share/rbw
       - ./data:/data

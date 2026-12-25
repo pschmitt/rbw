@@ -23,7 +23,7 @@
       earlier tests created; it round-trips through `rbw export --output
       FILE` -> `rbw purge-vault -y --stdin` -> `rbw import FILE` and
       compares the sorted entry-name set before and after. Verified live
-      against a scratch Vaultwarden container on rofl-13 (all 11 tests
+      against a scratch Vaultwarden container on a build host (all 11 tests
       passing) and then again via real GitHub Actions CI on main.
 - [x] `rbw lock`/`rbw unlock` cycle: the concern was a locked-vault access
       hanging CI on an interactive pinentry prompt with no pinentry backend
@@ -45,7 +45,7 @@
       other test in this suite uses) -- and confirms it succeeds and
       `rbw unlocked` reports true afterward. No tty/DISPLAY/real pinentry
       binary needed anywhere. Verified live against a scratch Vaultwarden on
-      rofl-13, twice (to rule out a fluke) before committing, then again via
+      a build host, twice (to rule out a fluke) before committing, then again via
       real GitHub Actions CI on main.
 
 - [x] `rbw export --attachments`: include decrypted attachment contents in
@@ -121,7 +121,7 @@
       possibly surprising otherwise. Requested from `bw-backup.git` after
       renaming a `rbw org create`-d test/staging org into its intended
       final name. Verified with `cargo build/test/clippy/fmt` on
-      `rofl-13` (210 tests, clippy clean), then live-verified for real:
+      a build host (210 tests, clippy clean), then live-verified for real:
       built the binary, ran it against a throwaway isolated profile
       (separate `HOME`/config, --stdin login+unlock, no pinentry) to
       avoid a protocol-version mismatch with the long-running main
@@ -177,7 +177,7 @@
       exercises a real encrypt-then-decrypt round trip through the actual
       derive/decrypt code (not a mock), and the zip test uses the
       confirmed real path layout. Live-verified end to end against a
-      dedicated test account (`ai@brkn.lol` on bw.brkn.lol, set up
+      dedicated test account (a self-hosted Vaultwarden, set up
       specifically for this): plain JSON, `--collection`, zip-with-
       attachments (attachment bytes hash-verified byte-for-byte against
       the source zip), and encrypted JSON (a hand-crafted envelope using
@@ -199,7 +199,7 @@
       confirmation (`-y`/`--yes` to skip) plus the password re-entry
       itself (`--stdin` to skip that too, for scripted resets --
       `--yes --stdin` together purge fully non-interactively). Live-
-      verified against the `ai@brkn.lol` test account: wiped exactly the
+      verified against the dedicated test account: wiped exactly the
       10 personal-vault entries, left the 5 org-collection entries
       untouched, matching the documented scope (org-owned entries need
       org owner/admin privileges to purge, not implemented here).
@@ -226,7 +226,7 @@
       round trip through the real derive/encrypt/decrypt code, zip
       write/parse round trip, CSV column/skip-count checks, and the
       `exported_vault_to_bw` conversion itself) plus live-verified against
-      the `ai@brkn.lol` account for all four formats: JSON structure,
+      the dedicated account for all four formats: JSON structure,
       zip layout (`unzip -l`), CSV parsed with Python's `csv` module
       (correct record count despite multi-line quoted `fields` values),
       and the encrypted-JSON file independently decrypted outside rbw
@@ -250,7 +250,7 @@
       together for scripting).
 
       Two real bugs found via live testing against a throwaway org on
-      bw.brkn.lol (created with the `bw` account, since `ai` isn't
+      a self-hosted instance (created with the `bw` account, since `ai` isn't
       Vaultwarden-policy-authorized to create orgs -- `ai` was used for
       everything else): (1) newly-joined orgs weren't usable until a
       lock/unlock cycle -- `sync` learns about new org memberships but
@@ -305,14 +305,14 @@
       delete so a failure leaves a harmless duplicate instead of losing
       data. Entries with attachments are refused for both operations
       (attachment keys aren't re-wrapped by any of this yet). Live-verified
-      end-to-end against `ai@brkn.lol`/bw.brkn.lol: a fresh test entry
+      end-to-end against a dedicated test account: a fresh test entry
       imported into `rbw-tests`/`rbw-test-import`, `unassign` (collection
       list cleared, still org-owned), then `assign --personal` (server
       accepted the create+delete path, entry fully personal afterward,
       password/decrypt confirmed correct).
 
 - [ ] Deploy the `v2.6.5` release through `nixos-config`:
-      `nix flake lock --update-input rbw`, `just hm fnuc`, then restart the
+      `nix flake lock --update-input rbw`, deploy it, then restart the
       deployed `rbw-agent` so it picks up the new Nix store path.
 
 - [x] Extend the user-facing docs/help for the shipped UX work:
@@ -326,7 +326,7 @@
       and older merged agent worktrees).
 
 - [x] SSH-key (cipher type 5) support verified against a live Vaultwarden
-      (bw.brkn.lol, 1.36.0): the original wiring sent PascalCase `sshKey`
+      (a self-hosted instance, 1.36.0): the original wiring sent PascalCase `sshKey`
       fields that Vaultwarden silently discarded (HTTP 200, `sshKey: null`) —
       imports created invisible husks and `rbw set` wiped key material. Fixed
       by serializing camelCase `privateKey`/`publicKey`/`keyFingerprint`
@@ -466,7 +466,7 @@
       `--purge-dest` combined with `--collection`/`--org-id` -- plus two
       CLI-parsing tests for the new `rbw mirror` subcommand, one checking
       `--from`/`--to` are required and one exercising every flag) and
-      `cargo clippy --all-targets` (clean) on `rofl-13`, then `cargo fmt
+      `cargo clippy --all-targets` (clean) on a build host, then `cargo fmt
       --all` there before syncing back. Both guard clauses were also
       live-verified with the built binary (`rbw mirror --from ai --to ai`
       and `rbw mirror --from ai --to bw --collection x --purge-dest`,
@@ -475,7 +475,7 @@
       before any config/agent access.
 
       Full end-to-end live verification (actually copying entries between
-      the `ai`/`bw` test accounts on bw.brkn.lol) could *not* be completed
+      the `ai`/`bw` test accounts on a self-hosted instance) could *not* be completed
       in this session: no agent was running for either account, and the
       sandboxed environment this was built in has no controlling TTY and
       no `DISPLAY`/`WAYLAND_DISPLAY`, so pinentry has no way to prompt for
@@ -493,7 +493,7 @@
       and entries afterward either way.
 
       **Update (2026-07-30): live-verified for real**, via `bw-backup.git`'s
-      new `bw-sync.service` on `rofl-10` -- not the `ai`/`bw` test accounts
+      new `bw-sync.service` on a server -- not the `ai`/`bw` test accounts
       above, but an actual production run (`--from personal --to
       vaultwarden --attachments --overwrite --purge-dest -y`, no
       `--dest-collection`, whole-vault purge path): purged the destination
@@ -522,7 +522,7 @@
       is even checked, same as before. Verified: `cargo test` (still 210
       passed -- extended the existing CLI-parsing and guard-clause tests
       rather than adding new ones) and `cargo clippy --all-targets` (clean)
-      on `rofl-13`, `cargo fmt --all` there before syncing back. Not live-
+      on a build host, `cargo fmt --all` there before syncing back. Not live-
       verified against a real account for the same sandbox reasons as
       `mirror` itself above (no pinentry/TTY here).
 
@@ -574,7 +574,7 @@
       asserting the parsed values on `get`/`list`/`search`), `cargo clippy
       --all-targets` (clean after removing two accidentally-duplicated
       `#[allow(clippy::too_many_arguments)]` attributes), `cargo fmt --all`
-      -- all on `rofl-13`. Not live-verified against a real account in this
+      -- all on a build host. Not live-verified against a real account in this
       session (no pinentry/TTY here, same constraint as above); the
       `--dest-org` fix specifically *is* live-verified indirectly, since
       it's what unblocked the real `bw-sync-collections` run that
@@ -601,7 +601,7 @@
         by `--collection`/`--org` when either is already typed, same as it
         already did for `--folder`.
       Verified: `bash -n`/`zsh -n` on both scripts (clean), `fish -n`
-      against a `fish 4.8.1` shell on `rofl-13` (clean) -- no interactive
+      against a `fish 4.8.1` shell on a build host (clean) -- no interactive
       completion trigger tested (would need a live account), but all three
       scripts at least parse and the logic mirrors the already-working
       `--folder` patterns closely enough to trust it.
@@ -669,9 +669,9 @@
         without a live account's real encryption keys.
         Verified: `cargo build --all-targets`/`cargo test` (215 passed,
         up from 213) /`cargo clippy --all-targets` (all clean) on
-        `rofl-13`, `cargo fmt --all` there before syncing back.
+        a build host, `cargo fmt --all` there before syncing back.
 
-        **Live-verified for real** after deploying v2.13.7 to rofl-10:
+        **Live-verified for real** after deploying v2.13.7 to a server:
         the real source vault has 25 entries with actual passkeys
         (confirmed via `rbw export` under the `bw-sync` service
         account's own config/agent -- no ad-hoc isolation this time,

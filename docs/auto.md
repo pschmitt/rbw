@@ -86,6 +86,11 @@ with a user field) at `/etc/cron.d/rbw`:
 10 */6 * * * root rbw mirror --config /root/.config/rbw/mirrors.yaml --yes >/proc/1/fd/1 2>&1
 ```
 
+cron ignores a crontab that isn't owned by root or that others can write to,
+and says so only in its own log, so the jobs would just never run. A bind
+mount keeps the owner of the file on the host: run `sudo chown root:root
+crontab && sudo chmod 644 crontab` there first.
+
 ```shell
 docker run -d --entrypoint cron ... ghcr.io/pschmitt/rbw-auto:latest -f
 ```

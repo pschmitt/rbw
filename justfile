@@ -1,5 +1,6 @@
 # `just` is the entry point for development tasks.  Builds and tests that
-# compile Rust default to rofl-13 because fnuc is a live infrastructure host.
+# compile Rust run on a build host over SSH: name it in RBW_BUILD_HOST or pass it
+# as the recipe's `host` argument.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -8,7 +9,7 @@ export CARGO_TERM_COLOR := "always"
 
 default-target := "x86_64-unknown-linux-musl"
 native-target := "x86_64-unknown-linux-gnu"
-default-host := "rofl-13"
+default-host := env("RBW_BUILD_HOST", "")
 remote-build-base := "~/build/rbw"
 remote-cargo-tools := "nixpkgs#cargo nixpkgs#rustc nixpkgs#clippy nixpkgs#pkg-config nixpkgs#openssl nixpkgs#gcc"
 
@@ -31,6 +32,7 @@ build target=default-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -46,6 +48,7 @@ release target=default-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -68,6 +71,7 @@ test target=native-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -82,6 +86,7 @@ cargo-check target=native-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -96,6 +101,7 @@ clippy target=native-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -110,6 +116,7 @@ doc target=native-target host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     target="{{ target }}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
@@ -141,6 +148,7 @@ nix-check host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
       ssh -- "$host" rm -rf -- "$remote_dir"
@@ -154,6 +162,7 @@ nix-build host=default-host:
     #!/usr/bin/env bash
     set -euo pipefail
     host="{{ host }}"
+    : "${host:?set RBW_BUILD_HOST or pass a build host}"
     remote_dir="$(ssh -- "$host" "mkdir -p {{ remote-build-base }} && mktemp -d {{ remote-build-base }}/rbw.XXXXXX")"
     cleanup() {
       ssh -- "$host" rm -rf -- "$remote_dir"
