@@ -410,7 +410,58 @@ fn tmp_path(file: &std::path::Path) -> std::path::PathBuf {
     file.with_file_name(name)
 }
 
+/// Exclusive access to an account's local database, among all rbw processes.
+///
+/// Held for as long as it lives. Take it around a load, change and save, and not
+/// across the network or a prompt. Where the agent also needs its state's
+/// mutex, this lock comes first.
+#[must_use]
+pub struct Lock(#[allow(dead_code)] std::fs::File);
+
 impl Db {
+    /// Waits for the database's lock: a file next to it, which stays there
+    /// (removing it would let two processes lock two different files).
+    pub fn lock(server: &str, email: &str) -> Result<Lock> {
+        let mut file = crate::dirs::db_file(server, email).into_os_string();
+        file.push(".lock");
+        let file = std::path::PathBuf::from(file);
+        let lock = || -> std::io::Result<std::fs::File> {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let fh = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .mode(0o600)
+                .open(&file)?;
+            loop {
+                match rustix::fs::flock(
+                    &fh,
+                    rustix::fs::FlockOperation::LockExclusive,
+                ) {
+                    Ok(()) => return Ok(fh),
+                    Err(rustix::io::Errno::INTR) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        };
+        lock().map(Lock).map_err(|source| Error::SaveDb {
+            source,
+            file: file.clone(),
+        })
+    }
+
+    /// Writes only this copy's tokens, into the database as it is on disk
+    /// now: whoever refreshed them may have loaded the rest long ago.
+    pub fn save_tokens(&self, server: &str, email: &str) -> Result<()> {
+        let _lock = Self::lock(server, email)?;
+        let mut current = Self::load(server, email)?;
+        current.access_token.clone_from(&self.access_token);
+        current.refresh_token.clone_from(&self.refresh_token);
+        current.save(server, email)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

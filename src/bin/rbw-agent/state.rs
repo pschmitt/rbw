@@ -75,6 +75,72 @@ pub struct State {
     pub clipboard: Option<arboard::Clipboard>,
 }
 
+// The hashes of the encrypted values in `entries` that need a reprompt.
+fn reprompt_hashes(
+    entries: &[rbw::db::Entry],
+) -> std::collections::HashSet<[u8; 32]> {
+    let mut set = std::collections::HashSet::new();
+
+    let mut hasher = sha2::Sha256::new();
+    let mut insert = |s: Option<&str>| {
+        if let Some(s) = s {
+            if !s.is_empty() {
+                hasher.update(s);
+                set.insert(hasher.finalize_reset().into());
+            }
+        }
+    };
+
+    for entry in entries {
+        if !entry.master_password_reprompt() {
+            continue;
+        }
+
+        match &entry.data {
+            rbw::db::EntryData::Login {
+                password,
+                totp,
+                fido2_credentials,
+                ..
+            } => {
+                insert(password.as_deref());
+                insert(totp.as_deref());
+                for credential in fido2_credentials {
+                    insert(credential.key_value.as_deref());
+                }
+            }
+            rbw::db::EntryData::Card { number, code, .. } => {
+                insert(number.as_deref());
+                insert(code.as_deref());
+            }
+            rbw::db::EntryData::Identity {
+                ssn,
+                passport_number,
+                ..
+            } => {
+                insert(ssn.as_deref());
+                insert(passport_number.as_deref());
+            }
+            rbw::db::EntryData::SecureNote
+            | rbw::db::EntryData::Unknown { .. } => {}
+            rbw::db::EntryData::SshKey { private_key, .. } => {
+                insert(private_key.as_deref());
+            }
+        }
+
+        insert(entry.notes.as_deref());
+        for history in &entry.history {
+            insert(history.has_password().then_some(&*history.password));
+        }
+        for field in &entry.fields {
+            if field.ty == Some(rbw::api::FieldType::Hidden) {
+                insert(field.value.as_deref());
+            }
+        }
+    }
+    set
+}
+
 impl State {
     pub fn account(&self, account: &str) -> Option<&AccountKeys> {
         self.accounts.get(account)
@@ -186,74 +252,26 @@ impl State {
         account: &str,
         entries: &[rbw::db::Entry],
     ) {
-        let mut set = std::collections::HashSet::new();
-
-        let mut hasher = sha2::Sha256::new();
-        let mut insert = |s: Option<&str>| {
-            if let Some(s) = s {
-                if !s.is_empty() {
-                    hasher.update(s);
-                    set.insert(hasher.finalize_reset().into());
-                }
-            }
-        };
-
-        for entry in entries {
-            if !entry.master_password_reprompt() {
-                continue;
-            }
-
-            match &entry.data {
-                rbw::db::EntryData::Login {
-                    password,
-                    totp,
-                    fido2_credentials,
-                    ..
-                } => {
-                    insert(password.as_deref());
-                    insert(totp.as_deref());
-                    for credential in fido2_credentials {
-                        insert(credential.key_value.as_deref());
-                    }
-                }
-                rbw::db::EntryData::Card { number, code, .. } => {
-                    insert(number.as_deref());
-                    insert(code.as_deref());
-                }
-                rbw::db::EntryData::Identity {
-                    ssn,
-                    passport_number,
-                    ..
-                } => {
-                    insert(ssn.as_deref());
-                    insert(passport_number.as_deref());
-                }
-                rbw::db::EntryData::SecureNote
-                | rbw::db::EntryData::Unknown { .. } => {}
-                rbw::db::EntryData::SshKey { private_key, .. } => {
-                    insert(private_key.as_deref());
-                }
-            }
-
-            insert(entry.notes.as_deref());
-            for history in &entry.history {
-                insert(history.has_password().then_some(&*history.password));
-            }
-            for field in &entry.fields {
-                if field.ty == Some(rbw::api::FieldType::Hidden) {
-                    insert(field.value.as_deref());
-                }
-            }
-        }
-
         // A locked account has no entry: don't create an empty one (it
         // would count as unlocked for a re-exec handover). The set is
         // rebuilt from the db when the account is next used.
         let Some(acct) = self.accounts.get_mut(account) else {
             return;
         };
-        acct.master_password_reprompt = set;
+        acct.master_password_reprompt = reprompt_hashes(entries);
         acct.master_password_reprompt_initialized = true;
+    }
+
+    // Also ask for these entries' values, besides those already known.
+    pub fn add_master_password_reprompt(
+        &mut self,
+        account: &str,
+        entries: &[rbw::db::Entry],
+    ) {
+        if let Some(acct) = self.accounts.get_mut(account) {
+            acct.master_password_reprompt
+                .extend(reprompt_hashes(entries));
+        }
     }
 
     pub fn master_password_reprompt_initialized(

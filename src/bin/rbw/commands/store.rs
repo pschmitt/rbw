@@ -24,10 +24,28 @@ pub fn load_db() -> anyhow::Result<rbw::db::Db> {
         .map_err(anyhow::Error::new)
 }
 
+// Stores the tokens a request refreshed. Everything else in the database is
+// the agent's to write (it syncs), and `db` may be an old copy of it.
 pub fn save_db(db: &rbw::db::Db) -> anyhow::Result<()> {
     let account = active_account()?;
-    db.save(&account.server_name()?, &account_email(&account)?)
+    db.save_tokens(&account.server_name()?, &account_email(&account)?)
         .map_err(anyhow::Error::new)
+}
+
+// Changes one item of the local database, as it is on disk now.
+pub(super) fn update_db_entry(
+    id: &str,
+    change: impl FnOnce(&mut rbw::db::Entry),
+) -> anyhow::Result<()> {
+    let account = active_account()?;
+    let (server, email) = (account.server_name()?, account_email(&account)?);
+    let _lock = rbw::db::Db::lock(&server, &email)?;
+    let mut db = rbw::db::Db::load(&server, &email)?;
+    if let Some(entry) = db.entries.iter_mut().find(|entry| entry.id == id) {
+        change(entry);
+        db.save(&server, &email)?;
+    }
+    Ok(())
 }
 
 pub(super) fn remove_db() -> anyhow::Result<()> {

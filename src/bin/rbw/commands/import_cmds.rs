@@ -194,7 +194,10 @@ pub(super) fn apply_imported_status(
         entry.archived = archived;
         entry.deleted = deleted;
     }
-    save_db(db)?;
+    update_db_entry(id, |entry| {
+        entry.archived = archived;
+        entry.deleted = deleted;
+    })?;
 
     Ok(())
 }

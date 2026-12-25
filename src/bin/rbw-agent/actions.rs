@@ -145,13 +145,12 @@ pub async fn login(
                 state.clone(),
                 password.clone(),
                 totp,
-                db,
                 email,
                 account,
             )
             .await?;
         } else {
-            login_interactively(sock, state, environment, db, account, false)
+            login_interactively(sock, state, environment, account, false)
                 .await?;
         }
     }
@@ -171,8 +170,7 @@ pub async fn login_with_ui(
         .await
         .unwrap_or_else(|_| rbw::db::Db::new());
     if db.needs_login() || db.protected_private_key.is_none() {
-        login_interactively(sock, state, environment, db, account, true)
-            .await?;
+        login_interactively(sock, state, environment, account, true).await?;
     }
     respond_ack(sock).await
 }
@@ -187,7 +185,6 @@ async fn login_with_resolved_password(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     password: rbw::locked::Password,
     totp: Option<&str>,
-    db: rbw::db::Db,
     email: String,
     account: &rbw::config::Account,
 ) -> anyhow::Result<()> {
@@ -211,7 +208,6 @@ async fn login_with_resolved_password(
                 parallelism,
                 protected_key,
                 password,
-                db,
                 email,
                 account,
             )
@@ -267,7 +263,6 @@ async fn login_with_resolved_password(
                 parallelism,
                 protected_key,
                 password,
-                db,
                 email,
                 account,
             )
@@ -290,7 +285,6 @@ async fn login_interactively(
     sock: &mut crate::sock::Sock,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     environment: &rbw::protocol::Environment,
-    db: rbw::db::Db,
     account: &rbw::config::Account,
     client_ui: bool,
 ) -> anyhow::Result<()> {
@@ -364,7 +358,6 @@ async fn login_interactively(
                     parallelism,
                     protected_key,
                     password,
-                    db,
                     email,
                     account,
                 )
@@ -454,7 +447,6 @@ async fn login_interactively(
                             parallelism,
                             protected_key,
                             password,
-                            db,
                             email,
                             account,
                         )
@@ -646,10 +638,13 @@ async fn login_success(
     parallelism: Option<u32>,
     protected_key: String,
     password: rbw::locked::Password,
-    mut db: rbw::db::Db,
     email: String,
     account: &rbw::config::Account,
 ) -> anyhow::Result<()> {
+    let lock = lock_db(account).await?;
+    let mut db = load_db(account)
+        .await
+        .unwrap_or_else(|_| rbw::db::Db::new());
     db.access_token = Some(access_token.clone());
     db.refresh_token = Some(refresh_token.clone());
     db.kdf = Some(kdf);
@@ -658,6 +653,7 @@ async fn login_success(
     db.parallelism = parallelism;
     db.protected_key = Some(protected_key.clone());
     save_db(account, &db).await?;
+    drop(lock);
 
     sync(None, state.clone(), account).await?;
     let db = load_db(account).await?;
@@ -1029,7 +1025,7 @@ pub async fn purge_vault(
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
-        save_db(account, &db).await?;
+        save_tokens(account, &db).await?;
     }
 
     // Refresh local state to reflect the now-empty vault.
@@ -1081,7 +1077,7 @@ pub async fn change_master_key(
     change: MasterKeyChange<'_>,
     account: &rbw::config::Account,
 ) -> anyhow::Result<()> {
-    let mut db = load_db(account).await?;
+    let db = load_db(account).await?;
 
     let current_kdf = rbw::actions::KdfSettings {
         kdf: db.kdf.context("failed to find kdf type in db")?,
@@ -1293,6 +1289,10 @@ pub async fn change_master_key(
     })?;
     update_tokens(tokens, &mut access_token, &mut refresh_token);
 
+    let lock = lock_db(account).await?;
+    // A sync that is still under way may bring the old keys.
+    is_newest_sync(&account.name, sync_ticket());
+    let mut db = load_db(account).await?;
     db.access_token = Some(access_token);
     db.refresh_token = Some(refresh_token);
     db.protected_key = Some(new_protected_key);
@@ -1304,6 +1304,7 @@ pub async fn change_master_key(
         db.protected_private_key = Some(protected_private_key);
     }
     save_db(account, &db).await?;
+    drop(lock);
 
     if upgrade {
         // Unlike after a rotation, the session goes on.
@@ -1400,7 +1401,7 @@ pub async fn create_org(
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
-        save_db(account, &db).await?;
+        save_tokens(account, &db).await?;
     }
 
     // Refresh local state so the new org's key (and its default
@@ -1471,7 +1472,7 @@ pub async fn confirm_org_user(
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
-        save_db(account, &db).await?;
+        save_tokens(account, &db).await?;
     }
 
     sync(None, state.clone(), account).await?;
@@ -1561,7 +1562,7 @@ pub async fn delete_org(
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
-        save_db(account, &db).await?;
+        save_tokens(account, &db).await?;
     }
 
     sync(None, state.clone(), account).await?;
@@ -1686,12 +1687,11 @@ async fn expand_after_unlock(
     account: &rbw::config::Account,
 ) {
     let res = async {
+        let _lock = lock_db(account).await?;
         let mut db = load_db(account).await?;
-        let mut state = state.lock().await;
-        if expand_items(&state, account, &mut db) {
-            state.set_master_password_reprompt(&account.name, &db.entries);
-            drop(state);
-            save_db(account, &db).await?;
+        let changed = expand_items(&*state.lock().await, account, &mut db);
+        if changed {
+            save_entries(state, account, &db).await?;
         }
         anyhow::Ok(())
     }
@@ -1761,12 +1761,38 @@ pub async fn seal_items(
     Ok(())
 }
 
+static SYNC_TICKETS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+// The newest sync (by when it started) stored for each account.
+static STORED_SYNCS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, u64>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn sync_ticket() -> u64 {
+    SYNC_TICKETS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+// Whether no sync that started after `ticket` was stored yet; notes this one
+// as stored then. Call with the database's lock held.
+fn is_newest_sync(account: &str, ticket: u64) -> bool {
+    let mut stored = STORED_SYNCS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let newest = stored.entry(account.to_string()).or_default();
+    if *newest > ticket {
+        return false;
+    }
+    *newest = ticket;
+    true
+}
+
 pub async fn sync(
     sock: Option<&mut crate::sock::Sock>,
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     account: &rbw::config::Account,
 ) -> anyhow::Result<()> {
-    let mut db = load_db(account).await?;
+    let ticket = sync_ticket();
+    let db = load_db(account).await?;
 
     let access_token = if let Some(access_token) = &db.access_token {
         access_token.clone()
@@ -1786,10 +1812,15 @@ pub async fn sync(
                 // a merely-expired access token -- clear both so needs_login()
                 // is true again and the next Login action actually
                 // re-authenticates instead of silently no-opping (see
-                // `login`, above).
-                db.access_token = None;
-                db.refresh_token = None;
-                save_db(account, &db).await?;
+                // `login`, above). Unless someone logged in again meanwhile:
+                // then these are other tokens.
+                let _lock = lock_db(account).await?;
+                let mut db = load_db(account).await?;
+                if db.refresh_token.as_ref() == Some(&refresh_token) {
+                    db.access_token = None;
+                    db.refresh_token = None;
+                    save_db(account, &db).await?;
+                }
                 return Err(rbw::error::Error::SessionExpired.into());
             }
             Err(e) => {
@@ -1797,11 +1828,24 @@ pub async fn sync(
                     .context("failed to sync database from server"));
             }
         };
+    // The request took a while: apply its result to the database as it is now.
+    let lock = lock_db(account).await?;
+    let mut db = load_db(account).await?;
     if let Some(tokens) = tokens {
         db.access_token = Some(tokens.access_token);
         if let Some(refresh_token) = tokens.refresh_token {
             db.refresh_token = Some(refresh_token);
         }
+    }
+    if !is_newest_sync(&account.name, ticket) {
+        // A sync that started after this one is already stored, and this
+        // answer may be from before what that one saw.
+        save_db(account, &db).await?;
+        drop(lock);
+        if let Some(sock) = sock {
+            respond_ack(sock).await?;
+        }
+        return Ok(());
     }
     db.protected_key = Some(synced.protected_key);
     db.protected_private_key = Some(synced.protected_private_key);
@@ -1840,11 +1884,8 @@ pub async fn sync(
         .await
         .refresh_org_keys(&account.name, &db.protected_org_keys);
     expand_items(&*state.lock().await, account, &mut db);
-    save_db(account, &db).await?;
-    state
-        .lock()
-        .await
-        .set_master_password_reprompt(&account.name, &db.entries);
+    save_entries(&state, account, &db).await?;
+    drop(lock);
 
     if let Err(e) = subscribe_to_notifications(state.clone(), account).await {
         log::warn!("failed to subscribe to notifications: {e:#}");
@@ -1963,7 +2004,40 @@ async fn reprompt_master_password(
     Ok(())
 }
 
+/// What to do about a value whose item asks for the master password.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Reprompt {
+    Ask,
+    /// Decrypt it without asking. Only for a caller that keeps the value
+    /// inside the agent and passes on nothing but public data made from it.
+    Internal,
+}
+
 async fn decrypt_cipher(
+    state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    cipherstring: &str,
+    entry_key: Option<&str>,
+    org_id: Option<&str>,
+    attachment_key: Option<&str>,
+    client: Option<&mut tokio::net::UnixStream>,
+    account: &rbw::config::Account,
+) -> anyhow::Result<String> {
+    decrypt_cipher_with(
+        state,
+        environment,
+        cipherstring,
+        entry_key,
+        org_id,
+        attachment_key,
+        client,
+        account,
+        Reprompt::Ask,
+    )
+    .await
+}
+
+async fn decrypt_cipher_with(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     environment: &rbw::protocol::Environment,
     cipherstring: &str,
@@ -1974,6 +2048,7 @@ async fn decrypt_cipher(
     attachment_key: Option<&str>,
     client: Option<&mut tokio::net::UnixStream>,
     account: &rbw::config::Account,
+    reprompt: Reprompt,
 ) -> anyhow::Result<String> {
     // Gather what is needed under the lock, then release it for the
     // (possibly slow) master password prompts and take it again to decrypt.
@@ -2006,7 +2081,7 @@ async fn decrypt_cipher(
         )
     };
 
-    if needs_reprompt {
+    if needs_reprompt && reprompt == Reprompt::Ask {
         reprompt_master_password(environment, client, account).await?;
     }
 
@@ -2119,14 +2194,8 @@ pub async fn unlock_remote_account(
         .await
         .map_err(|_| ApiError::new(ErrorCode::Unavailable))?;
 
-    if !state.lock().await.needs_unlock(&account.name) {
-        state.lock().await.set_timeout();
-        return Ok(UnlockResponse {
-            account: account.name,
-            state: VaultLockState::Unlocked,
-        });
-    }
-
+    // An unlocked account takes the right password only, too: otherwise
+    // anyone could keep it unlocked, and clear the count of failures.
     let db = load_db(&account)
         .await
         .map_err(|_| ApiError::new(ErrorCode::Unavailable))?;
@@ -2167,9 +2236,17 @@ pub async fn unlock_remote_account(
         .map_err(|_| ApiError::new(ErrorCode::Unavailable))?
         .map_err(|_| ApiError::new(ErrorCode::InvalidPassword))?;
 
-    unlock_success(state.clone(), keys, org_keys, rsa_private_key, &account)
+    if state.lock().await.needs_unlock(&account.name) {
+        unlock_success(
+            state.clone(),
+            keys,
+            org_keys,
+            rsa_private_key,
+            &account,
+        )
         .await
         .map_err(|_| ApiError::new(ErrorCode::Unavailable))?;
+    }
     state.lock().await.set_timeout();
 
     Ok(UnlockResponse {
@@ -3129,6 +3206,51 @@ async fn load_db(
         .map_err(anyhow::Error::new)
 }
 
+// Take this (before the state's mutex, if both are needed) around loading,
+// changing and saving the database; see `rbw::db::Lock`.
+async fn lock_db(
+    account: &rbw::config::Account,
+) -> anyhow::Result<rbw::db::Lock> {
+    let server = account.server_name()?;
+    let email = account_email(account)?;
+    // Another process may hold it for a moment.
+    tokio::task::spawn_blocking(move || rbw::db::Db::lock(&server, &email))
+        .await?
+        .map_err(anyhow::Error::new)
+}
+
+// Stores `db`'s tokens, and nothing else of it.
+async fn save_tokens(
+    account: &rbw::config::Account,
+    db: &rbw::db::Db,
+) -> anyhow::Result<()> {
+    let _lock = lock_db(account).await?;
+    let mut current = load_db(account).await?;
+    current.access_token.clone_from(&db.access_token);
+    current.refresh_token.clone_from(&db.refresh_token);
+    save_db(account, &current).await
+}
+
+// Saves `db` after its items changed. The values that need a reprompt are
+// known by their encrypted form, and a client may read the file just before
+// or just after it is replaced: until it is, the old and the new ones count.
+async fn save_entries(
+    state: &tokio::sync::Mutex<crate::state::State>,
+    account: &rbw::config::Account,
+    db: &rbw::db::Db,
+) -> anyhow::Result<()> {
+    state
+        .lock()
+        .await
+        .add_master_password_reprompt(&account.name, &db.entries);
+    save_db(account, db).await?;
+    state
+        .lock()
+        .await
+        .set_master_password_reprompt(&account.name, &db.entries);
+    Ok(())
+}
+
 async fn save_db(
     account: &rbw::config::Account,
     db: &rbw::db::Db,
@@ -3212,6 +3334,7 @@ async fn entry_item_data(
     account: &rbw::config::Account,
     features: &rbw::config::FeaturesConfig,
     item: rbw::item_fields::ItemType,
+    reprompt: Reprompt,
 ) -> rbw::item_fields::ItemData {
     let mut fields = Vec::with_capacity(entry.fields.len());
     for field in &entry.fields {
@@ -3220,7 +3343,7 @@ async fn entry_item_data(
             plain.iter_mut().zip([&field.name, &field.value])
         {
             if let Some(encrypted) = encrypted {
-                *slot = decrypt_cipher(
+                *slot = decrypt_cipher_with(
                     state.clone(),
                     environment,
                     encrypted,
@@ -3229,6 +3352,7 @@ async fn entry_item_data(
                     None,
                     None,
                     account,
+                    reprompt,
                 )
                 .await
                 .unwrap_or_default();
@@ -3256,6 +3380,7 @@ async fn entry_item_data(
                 db,
                 &reference,
                 account,
+                reprompt,
             )
             .await;
             resolved.insert(reference, value);
@@ -3272,6 +3397,7 @@ async fn foreign_reference_value(
     db: &rbw::db::Db,
     reference: &rbw::item_fields::Reference,
     account: &rbw::config::Account,
+    reprompt: Reprompt,
 ) -> Result<String, String> {
     let rbw::item_fields::Reference::Item { item, field } = reference else {
         return Err("not a reference to another item".to_string());
@@ -3282,10 +3408,17 @@ async fn foreign_reference_value(
         .find(|entry| entry.id == *item && !entry.deleted)
         .ok_or_else(|| format!("no item {item}"))?;
     if let Some(name) = field {
-        return first_field_value(state, environment, entry, name, account)
-            .await
-            .ok_or_else(|| format!("item {item} has no field '{name}'"))?
-            .ok_or_else(|| format!("field '{name}' of {item} is empty"));
+        return first_field_value(
+            state,
+            environment,
+            entry,
+            name,
+            account,
+            reprompt,
+        )
+        .await
+        .ok_or_else(|| format!("item {item} has no field '{name}'"))?
+        .ok_or_else(|| format!("field '{name}' of {item} is empty"));
     }
     let rbw::db::EntryData::Login {
         password: Some(password),
@@ -3294,7 +3427,7 @@ async fn foreign_reference_value(
     else {
         return Err(format!("item {item} has no password"));
     };
-    decrypt_cipher(
+    decrypt_cipher_with(
         state,
         environment,
         password,
@@ -3303,6 +3436,7 @@ async fn foreign_reference_value(
         None,
         None,
         account,
+        reprompt,
     )
     .await
     .map_err(|e| format!("item {item}: {e:#}"))
@@ -3314,12 +3448,13 @@ async fn first_field_value(
     entry: &rbw::db::Entry,
     wanted: &str,
     account: &rbw::config::Account,
+    reprompt: Reprompt,
 ) -> Option<Option<String>> {
     for field in &entry.fields {
         let Some(field_name) = &field.name else {
             continue;
         };
-        let Ok(field_name) = decrypt_cipher(
+        let Ok(field_name) = decrypt_cipher_with(
             state.clone(),
             environment,
             field_name,
@@ -3328,6 +3463,7 @@ async fn first_field_value(
             None,
             None,
             account,
+            reprompt,
         )
         .await
         else {
@@ -3340,7 +3476,7 @@ async fn first_field_value(
             return Some(None);
         };
         return Some(
-            decrypt_cipher(
+            decrypt_cipher_with(
                 state.clone(),
                 environment,
                 value,
@@ -3349,6 +3485,7 @@ async fn first_field_value(
                 None,
                 None,
                 account,
+                reprompt,
             )
             .await
             .ok(),
@@ -3378,7 +3515,9 @@ async fn ssh_key_presence(
         return presence;
     }
     for entry in &db.entries {
-        if !matches!(entry.data, rbw::db::EntryData::SshKey { .. }) {
+        if entry.deleted
+            || !matches!(entry.data, rbw::db::EntryData::SshKey { .. })
+        {
             continue;
         }
         let value = first_field_value(
@@ -3387,6 +3526,7 @@ async fn ssh_key_presence(
             entry,
             rbw::config::SSH_AGENT_PRESENT_FIELD,
             account,
+            Reprompt::Ask,
         )
         .await;
         if let Some(present) = value
@@ -3452,12 +3592,19 @@ async fn ssh_key_selected(
         return false;
     };
     // The first custom field with that name decides.
-    first_field_value(state, environment, entry, wanted, account)
-        .await
-        .flatten()
-        .is_some_and(|value| {
-            rbw::config::SshAgentConfig::field_value_selects(&value)
-        })
+    first_field_value(
+        state,
+        environment,
+        entry,
+        wanted,
+        account,
+        Reprompt::Ask,
+    )
+    .await
+    .flatten()
+    .is_some_and(|value| {
+        rbw::config::SshAgentConfig::field_value_selects(&value)
+    })
 }
 
 // The item name of an SSH key entry, `None` when it fails to decrypt.
@@ -3520,7 +3667,7 @@ pub async fn get_ssh_public_keys(
     .await;
     let mut pubkeys = Vec::new();
 
-    for entry in &db.entries {
+    for entry in db.entries.iter().filter(|entry| !entry.deleted) {
         if let rbw::db::EntryData::SshKey {
             public_key: Some(encrypted),
             ..
@@ -3566,6 +3713,7 @@ pub async fn get_ssh_public_keys(
                 &account,
                 &config.features,
                 rbw::item_fields::ItemType::SshKey,
+                Reprompt::Ask,
             )
             .await
             .ssh_certificate;
@@ -3615,11 +3763,7 @@ pub async fn check_master_password(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
     password: &[u8],
 ) -> anyhow::Result<bool> {
-    let environment = {
-        let state = state.lock().await;
-        state.set_timeout();
-        state.last_environment().clone()
-    };
+    let environment = state.lock().await.last_environment().clone();
     let account = resolve_account(None).await?;
     let mut locked = rbw::locked::Vec::new();
     locked.extend(password.iter().copied());
@@ -3642,7 +3786,10 @@ pub async fn check_master_password(
         )
         .await
         {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                state.lock().await.set_timeout();
+                Ok(true)
+            }
             Err(e) if incorrect(&e) => Ok(false),
             Err(e) => Err(e),
         };
@@ -3665,28 +3812,56 @@ pub async fn check_master_password(
     )
     .map_err(anyhow::Error::from);
     match checked {
-        Ok(_) => Ok(true),
+        Ok(_) => {
+            state.lock().await.set_timeout();
+            Ok(true)
+        }
         Err(e) if incorrect(&e) => Ok(false),
         Err(e) => Err(e),
     }
 }
 
+/// What the GPG keys are read for.
+#[derive(Clone, Copy, Debug)]
+pub enum GpgKeysFor<'a> {
+    /// An operation with this item's key: counts as activity, and may ask
+    /// for the master password.
+    Use(&'a str),
+    /// The cards' public data, in the background: no activity (the vault
+    /// still locks in time), and it never asks anything. An error while the
+    /// vault is locked.
+    PublicData,
+}
+
 pub async fn gpg_keys(
     state: std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    purpose: GpgKeysFor<'_>,
 ) -> anyhow::Result<Vec<GpgKey>> {
-    let environment = {
-        let state = state.lock().await;
-        state.set_timeout();
-        state.last_environment().clone()
-    };
+    let environment = state.lock().await.last_environment().clone();
     let config = rbw::config::Config::load_async().await?;
     let account = resolve_account(None).await?;
-    unlock_state(state.clone(), &environment, None, None, &account).await?;
+    let reprompt = match purpose {
+        GpgKeysFor::Use(_) => {
+            state.lock().await.set_timeout();
+            unlock_state(state.clone(), &environment, None, None, &account)
+                .await?;
+            Reprompt::Ask
+        }
+        GpgKeysFor::PublicData => {
+            anyhow::ensure!(
+                !state.lock().await.needs_unlock(&account.name),
+                "the vault is locked"
+            );
+            Reprompt::Internal
+        }
+    };
     let db = load_db(&account).await?;
     let mut keys = Vec::new();
     for entry in &db.entries {
-        if !matches!(entry.data, rbw::db::EntryData::SecureNote)
+        if entry.deleted
+            || !matches!(entry.data, rbw::db::EntryData::SecureNote)
             || entry.fields.is_empty()
+            || matches!(purpose, GpgKeysFor::Use(id) if id != entry.id)
         {
             continue;
         }
@@ -3698,6 +3873,7 @@ pub async fn gpg_keys(
             &account,
             &config.features,
             rbw::item_fields::ItemType::SecureNote,
+            reprompt,
         )
         .await;
         let Some(gpg) = data.gpg_key else { continue };
@@ -3754,7 +3930,7 @@ pub async fn find_ssh_private_key(
     )
     .await;
 
-    for entry in db.entries {
+    for entry in db.entries.into_iter().filter(|entry| !entry.deleted) {
         if let rbw::db::EntryData::SshKey {
             private_key,
             public_key,
@@ -3997,3 +4173,6 @@ mod clipboard_feature_tests {
         assert_eq!(error.to_string(), "clipboard not supported");
     }
 }
+
+#[cfg(test)]
+pub mod tests;

@@ -43,10 +43,31 @@ impl Cards {
             .cloned()
     }
 
-    /// Reads the cards from the vault (which must be unlocked, or this
-    /// prompts) and keeps their public data.
+    /// Unblocks cards whose PIN was mistyped: after an unlock or with the
+    /// right PIN, and not when only the vault's content changed.
+    fn reset_tries(&self) {
+        for tries in self
+            .tries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+        {
+            tries.store(
+                rbw::openpgp_card::PIN_TRIES,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+    }
+
+    /// Reads the cards from the vault (which must be unlocked) and keeps
+    /// their public data. Asks nothing and is no activity: it runs after
+    /// every sync, which must not keep the vault from locking.
     async fn refresh(&self) -> anyhow::Result<()> {
-        let keys = crate::actions::gpg_keys(self.state.clone()).await?;
+        let keys = crate::actions::gpg_keys(
+            self.state.clone(),
+            crate::actions::GpgKeysFor::PublicData,
+        )
+        .await?;
         let mut list: Vec<CardInfo> = keys
             .iter()
             .filter_map(|key| {
@@ -63,18 +84,6 @@ impl Cards {
             })
             .collect();
         list.sort_by(|a, b| a.item_id.cmp(&b.item_id));
-        // An unlocked vault unblocks cards whose PIN was mistyped.
-        for tries in self
-            .tries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-        {
-            tries.store(
-                rbw::openpgp_card::PIN_TRIES,
-                std::sync::atomic::Ordering::SeqCst,
-            );
-        }
         let changed = {
             let mut current = self
                 .list
@@ -138,6 +147,7 @@ impl SlotOwner {
         audit("verify", matches!(checked, Ok(true)), None).await;
         match checked {
             Ok(true) => {
+                self.cards.reset_tries();
                 if let Err(e) = self.cards.refresh().await {
                     log::warn!("gpg card: could not read the keys: {e:#}");
                 }
@@ -163,15 +173,19 @@ impl SlotOwner {
             Slot::Decrypt => "decrypt",
             Slot::Authenticate => "authenticate",
         };
-        let keys =
-            match crate::actions::gpg_keys(self.cards.state.clone()).await {
-                Ok(keys) => keys,
-                Err(e) => {
-                    log::warn!("gpg card: could not read the keys: {e:#}");
-                    audit(operation, false, None).await;
-                    return None;
-                }
-            };
+        let keys = match crate::actions::gpg_keys(
+            self.cards.state.clone(),
+            crate::actions::GpgKeysFor::Use(&item_id),
+        )
+        .await
+        {
+            Ok(keys) => keys,
+            Err(e) => {
+                log::warn!("gpg card: could not read the keys: {e:#}");
+                audit(operation, false, None).await;
+                return None;
+            }
+        };
         let key = keys.into_iter().find(|key| key.item_id == item_id)?;
         let secret = key.key.clone();
         let passphrase = key.passphrase.clone();
@@ -342,12 +356,20 @@ async fn listen(cards: std::sync::Arc<Cards>, index: usize, port: u16) {
 /// After each unlock and sync, reads the cards from the vault again.
 async fn watch(cards: std::sync::Arc<Cards>) {
     let mut seen = None;
+    let mut locked = true;
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(15)).await;
         let changed =
             crate::actions::primary_vault_changed_at(cards.state.clone())
                 .await;
-        if changed.is_none() || changed == seen {
+        if changed.is_none() {
+            locked = true;
+            continue;
+        }
+        if std::mem::replace(&mut locked, false) {
+            // Unlocked since: whoever did that knows the master password.
+            cards.reset_tries();
+        } else if changed == seen {
             continue;
         }
         seen = changed;
@@ -385,5 +407,32 @@ mod tests {
         let passwd = "root:x:0:0::/root:/bin/sh\npcscd:x:983:983::/var/empty:/bin/false\n";
         assert_eq!(super::system_uid(passwd, "pcscd"), Some(983));
         assert_eq!(super::system_uid(passwd, "nobody"), None);
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use std::sync::atomic::Ordering;
+
+    #[tokio::test]
+    async fn only_an_unlock_or_the_right_pin_unblocks_a_card() {
+        let vault =
+            crate::actions::tests::Vault::new("https://card.example.com")
+                .await;
+        vault.unlock().await;
+        let cards = super::Cards::new(vault.state.clone());
+        let tries = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+        cards
+            .tries
+            .lock()
+            .unwrap()
+            .insert("card".to_string(), tries.clone());
+        cards.refresh().await.unwrap();
+        assert_eq!(tries.load(Ordering::SeqCst), 0);
+        cards.reset_tries();
+        assert_eq!(
+            tries.load(Ordering::SeqCst),
+            rbw::openpgp_card::PIN_TRIES
+        );
     }
 }
