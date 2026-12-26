@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.62.2] - 2026-12-26
+
 ### Added
 
 * Browser extension: an item's page shows its ID, with a copy button.
