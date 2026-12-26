@@ -797,6 +797,10 @@ details.inactive-section > article { opacity:.75; }
 .passkey-card-text small { font-size:11.5px; color:var(--muted); margin-top:2px; }
 .detail-updated { display:flex; align-items:center; justify-content:center; gap:6px; margin:18px 0 4px; font-size:11.5px; color:var(--muted); }
 .detail-updated .svg-icon { width:13px; height:13px; flex:none; }
+.detail-id { display:flex; align-items:center; justify-content:center; gap:6px; margin:4px 0; font-size:11px; color:var(--muted); }
+.detail-id code { min-width:0; overflow-wrap:anywhere; user-select:all; }
+.detail-id button.icon { padding:3px; border-radius:4px; flex:none; }
+.detail-id button.icon .svg-icon { width:13px; height:13px; }
 .attachment-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .attachment-info { display:flex; align-items:center; gap:8px; min-width:0; }
 .attachment-info svg { width:16px; height:16px; flex:none; color:var(--muted); }

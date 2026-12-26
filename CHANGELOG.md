@@ -6,7 +6,8 @@
 
 ### Added
 
-* Browser extension: an item's page shows its ID, with a copy button.
+* Browser extension: the item page shows the item's ID at the bottom, with a copy
+  button.
 
 ## [2.62.1] - 2026-12-25
 
