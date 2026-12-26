@@ -105,6 +105,13 @@ class ChromiumPage:
             popup.fill("#query", "Share")
             popup.locator("#items article", has_text="Share Login").first.click()
             popup.wait_for_selector("#detail:not([hidden])", timeout=10000)
+            item_id = popup.locator("#detail-content .field", has_text="Item ID")
+            assert "login-share" in item_id.inner_text(), item_id.inner_text()
+            self.context.grant_permissions(["clipboard-read", "clipboard-write"])
+            item_id.get_by_role("button", name="Copy item ID").click()
+            popup.wait_for_timeout(200)
+            assert popup.evaluate("navigator.clipboard.readText()") == "login-share", "the item ID was not copied"
+            if os.environ.get("RBW_E2E_SCREENSHOTS"): item_id.scroll_into_view_if_needed(); popup.screenshot(path=os.path.join(os.environ["RBW_E2E_SCREENSHOTS"], "chromium-item-id.png"))
             assert popup.locator("#edit-collections input").count() == 0, "the editor offers collections to a personal item"
             popup.locator("#detail-menu summary").click()
             popup.click("#header-move")

@@ -624,6 +624,9 @@
       }
     }
   },
+  "copyItemId": {
+    "message": "Eintrags-ID kopieren"
+  },
   "copyLink": {
     "message": "Link kopieren"
   },
@@ -1536,6 +1539,9 @@
         "content": "$1"
       }
     }
+  },
+  "itemId": {
+    "message": "Eintrags-ID"
   },
   "itemInTrash": {
     "message": "Dieser Eintrag liegt im Papierkorb."

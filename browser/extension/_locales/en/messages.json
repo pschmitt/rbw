@@ -624,6 +624,9 @@
       }
     }
   },
+  "copyItemId": {
+    "message": "Copy item ID"
+  },
   "copyLink": {
     "message": "Copy link"
   },
@@ -1536,6 +1539,9 @@
         "content": "$1"
       }
     }
+  },
+  "itemId": {
+    "message": "Item ID"
   },
   "itemInTrash": {
     "message": "This item is in the trash."

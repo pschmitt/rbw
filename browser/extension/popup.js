@@ -1304,6 +1304,11 @@ async function openDetail(item, trashed = false, from) {
   if (detail.passkeys.length) content.append(element("h3", detail.passkeys.length === 1 ? t("passkey") : t("passkeysCount", detail.passkeys.length)));
   for (const passkey of detail.passkeys) content.append(passkeyCard(passkey, () => current === epoch && currentItem === item));
   if (detail.history.length) { const history = element("details", null, "history-section"); const historyHeader = element("summary"); historyHeader.append(element("h3", t("passwordHistoryCount", detail.history.length)), icon("chevron-down")); history.append(historyHeader); for (const [index, entry] of detail.history.entries()) history.append(detailField(formatDate(entry.last_used_date), entry.password, item, copyable(`history/${index}`), true)); content.append(history); }
+  // The ID identifies the item to `rbw get` and the API; it is no secret, so it skips the host's clipboard.
+  const idField = detailField(t("itemId"), item, item, null);
+  const copyId = actionButton(t("copyItemId"), "copy", async () => { await navigator.clipboard.writeText(item); flashCopied(copyId, t("copiedValue", t("itemId"))); }, "icon");
+  idField.querySelector(".field-actions").append(copyId);
+  content.append(idField);
   if (detail.revision) {
     const updated = element("p", null, "detail-updated"); updated.title = formatDate(detail.revision);
     updated.append(icon("clock"), element("span", t("lastUpdated", relativeAge(detail.revision))));
