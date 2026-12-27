@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.62.3] - 2026-12-27
+
 ### Changed
 
 * Browser extension: the item ID and "Last updated" at the bottom of the item
