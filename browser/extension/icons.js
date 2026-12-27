@@ -113,6 +113,7 @@ function icon(name) {
     warning: ['M12 3 2.5 20h19Z', 'M12 9v4', 'M12 17h.01'],
     download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
     refresh: ['M20 7v5h-5M4 17v-5h5', 'M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6'],
+    hash: ['M4 9h16', 'M4 15h16', 'M10 3 8 21', 'M16 3l-2 18'],
     clock: ['circle:12,12,9', 'M12 7v5l3 2'],
   };
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

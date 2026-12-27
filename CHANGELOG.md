@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+* Browser extension: the item ID and "Last updated" at the bottom of the item
+  page are left-aligned, with the ID first.
+
 ## [2.62.2] - 2026-12-26
 
 ### Added
