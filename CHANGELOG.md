@@ -13,6 +13,8 @@
 * Remote API: signing with a passkey that has a counter no longer waits for two
   vault syncs. The counter is written to the server, the assertion returned, and
   the vault synced afterwards, as the browser extension's native host does.
+* Updated Rust dependencies, among them tokio 1.55.1, zbus 6.9, flate2 1.2 and
+  thiserror 2.0.27.
 
 ### Fixed
 
