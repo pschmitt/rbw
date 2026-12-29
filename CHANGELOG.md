@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.63.0] - 2026-12-29
+
 ### Added
 
 * `rbw passkey find` and `GET /v1/passkeys` list each item's `credentials`: the
