@@ -173,7 +173,15 @@ const remoteAgent = (() => {
       case "totp": return { code: await read(origin, request.item, "totp") };
       case "passkey_candidates": {
         const rp = request.options?.rpId || new URL(request.origin).hostname;
-        return { rp, ...await send(origin, "passkeys", rp) };
+        const { items } = await send(origin, "passkeys", rp);
+        // Only the passkeys the site accepts, as the native host does. Agents
+        // before 2.63 name no credentials: then all of the site's.
+        const allow = new Set((request.options?.allowCredentials || []).map(credential => credential.id.replace(/=+$/, "")));
+        return { rp, items: !allow.size ? items : items.flatMap(item => {
+          if (!item.credentials) return [item];
+          const match = item.credentials.find(credential => allow.has(credential.id));
+          return match ? [{ ...item, passkey_user: match.user }] : [];
+        }) };
       }
       case "passkey_get": {
         const options = request.options || {};

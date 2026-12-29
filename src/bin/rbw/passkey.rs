@@ -128,10 +128,19 @@ fn candidates(
     Ok(found)
 }
 
+/// A passkey as `rbw passkey find` lists it: its credential ID as sites name it
+/// (base64url) and its user.
+fn credential_json(id: &str, user: Option<&String>) -> Option<Value> {
+    use base64::Engine as _;
+    let id = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(rbw::passkey::credential_id_bytes(id).ok()?);
+    Some(json!({ "id": id, "user": user }))
+}
+
 /// The live logins holding a passkey for `rp_id`, described for a prompt (id,
-/// name, user, the passkey's rp id and user). Decrypts only those, all in one
-/// batch, and never syncs: picking an entry needs no fresh counter, signing
-/// does (and `select` syncs first).
+/// name, user, the passkey's rp id and user, its credential IDs). Decrypts only
+/// those, all in one batch, and never syncs: picking an entry needs no fresh
+/// counter, signing does (and `select` syncs first).
 fn listing(db: &rbw::db::Db, rp_id: &str) -> anyhow::Result<Vec<Value>> {
     let mut requests = Vec::new();
     let mut push = |value: &str, entry: &rbw::db::Entry| {
@@ -166,6 +175,7 @@ fn listing(db: &rbw::db::Db, rp_id: &str) -> anyhow::Result<Vec<Value>> {
                         .as_deref()
                         .or(c.user_display_name.as_deref())
                         .map(|v| push(v, entry)),
+                    c.credential_id.as_deref().map(|v| push(v, entry)),
                 )
             })
             .collect();
@@ -184,16 +194,23 @@ fn listing(db: &rbw::db::Db, rp_id: &str) -> anyhow::Result<Vec<Value>> {
     Ok(plans
         .into_iter()
         .filter_map(|(entry, name, user, credentials)| {
-            let passkey_user =
-                credentials.into_iter().find_map(|(rp, user)| {
-                    (text(rp).as_deref() == Some(rp_id)).then(|| text(user))
-                })?;
+            let held: Vec<_> = credentials
+                .into_iter()
+                .filter(|(rp, ..)| text(*rp).as_deref() == Some(rp_id))
+                .map(|(_, user, id)| (text(user), text(id)))
+                .collect();
+            let passkey_user = held.first()?.0.clone();
+            let credentials: Vec<_> = held
+                .into_iter()
+                .filter_map(|(user, id)| credential_json(&id?, user.as_ref()))
+                .collect();
             Some(json!({
                 "id": entry.id,
                 "name": text(Some(name)).unwrap_or_default(),
                 "user": text(user),
                 "rp_id": rp_id,
                 "passkey_user": passkey_user,
+                "credentials": credentials,
             }))
         })
         .collect())
@@ -430,6 +447,13 @@ pub fn find(args: &FindArgs, rp_id: Option<&str>) -> anyhow::Result<()> {
                 "user": user,
                 "rp_id": c.and_then(|c| c.rp_id.as_ref()),
                 "passkey_user": c.and_then(|c| c.user_name.as_ref().or(c.user_display_name.as_ref())),
+                "credentials": c
+                    .and_then(|c| credential_json(
+                        c.credential_id.as_deref()?,
+                        c.user_name.as_ref().or(c.user_display_name.as_ref()),
+                    ))
+                    .into_iter()
+                    .collect::<Vec<_>>(),
             })
         };
     let list: Vec<Value> = match rp_id {

@@ -52,13 +52,16 @@ machine. Do not expose the listener to an untrusted network.
   items, with site matches first. Username, folder, favicon host and the
   password and TOTP availability flags respect the client's field grants.
   An ordinary `GET /v1/items` keeps its existing response shape.
-* `GET /v1/passkeys?rp_id=RP` lists passkeys for that relying party. To sign,
+* `GET /v1/passkeys?rp_id=RP` lists passkeys for that relying party.
+  Each item's `credentials` holds the credential IDs (base64url) and users of
+  its passkeys there, to match against a site's `allowCredentials`. To sign,
   post `rpId`, `origin`, `challenge`, and optionally `itemId`,
   `allowCredentials` and `userVerified` to `/v1/passkeys/assert`.
   Grant `passkey` on the item to authorize signing. This grants use of the
   passkey for its relying party, and the private key stays in rbw. Set
   `userVerified` only after the client has verified the user. Tracked
-  counters are reserved in the vault before rbw returns a signature.
+  counters are reserved on the server before rbw returns a signature; the
+  vault is synced afterwards, and first only when the local copy is stale.
   Assertions accept up to 64 credential IDs, with up to 16 KiB per
   base64url challenge or credential ID.
 * A `custom_all` field read returns the usual field response, with `value`

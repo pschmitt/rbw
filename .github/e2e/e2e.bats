@@ -1372,3 +1372,66 @@ wait_for_unlocked() {
     [ "$status" -ne 0 ]
     echo "$PASSWORD" | "$RBW" unlock --stdin
 }
+
+@test "the API must sign with a tracked passkey counter without reusing one" {
+    b64() { basenc --base64url -w0 | tr -d =; }
+    ORIGIN="https://signing.e2e.example"
+    PORT=24871  # The default listener.
+    "$RBW" api enable
+    echo "$PASSWORD" | "$RBW" unlock --stdin
+    CHALLENGE="$(printf 'c%.0s' {1..32} | b64)"
+    python3 -c '
+import json, sys
+print(json.dumps({"rp": {"name": "e2e", "id": "signing.e2e.example"},
+    "user": {"id": "dXNlcg", "name": "sign-user", "displayName": "e2e"},
+    "challenge": sys.argv[1], "pubKeyCredParams": [{"type": "public-key", "alg": -7}]}))' "$CHALLENGE" |
+        "$RBW" passkey create --origin "$ORIGIN" --new >/dev/null
+    "$RBW" sync
+    "$RBW" passkey counter --rp-id signing.e2e.example --set 5
+    "$RBW" sync
+
+    CLIENT="$("$RBW" api client create signing | grep -Eo '\([a-f0-9]+\)' | head -1 | tr -d '()')"
+    "$RBW" api grant "$CLIENT" --account e2e --item-id @all --field passkey
+    PKI="$(dirname "$(find "$HOME" -name "client-$CLIENT.pem" | head -1)")"
+    DB="$(find "$HOME/.cache" -name '*e2e%40example.com.json' -o -name '*e2e@example.com.json' | head -1)"
+    [ -f "$DB" ]
+
+    python3 - "$PORT" "$PKI" "$CLIENT" "$ORIGIN" "$CHALLENGE" "$DB" <<'PYEOF'
+import base64, json, shutil, ssl, sys, time, urllib.request
+port, pki, client, origin, challenge, db = sys.argv[1:]
+context = ssl.create_default_context(cafile=f"{pki}/ca.pem")
+context.load_cert_chain(f"{pki}/client-{client}.pem", f"{pki}/client-{client}-key.pem")
+def call(path, body=None):
+    request = urllib.request.Request(f"https://localhost:{port}{path}", headers={"Content-Type": "application/json", "X-Rbw-Account": "e2e"},
+        data=None if body is None else json.dumps(body).encode())
+    with urllib.request.urlopen(request, context=context, timeout=60) as answer:
+        return json.load(answer)
+item, = call("/v1/passkeys?rp_id=signing.e2e.example")["items"]
+credential, = item["credentials"]
+assert credential["user"] == item["passkey_user"] == "sign-user", item
+def sign():
+    start = time.monotonic()
+    signed = call("/v1/passkeys/assert", {"rpId": "signing.e2e.example", "origin": origin, "challenge": challenge,
+        "itemId": item["id"], "allowCredentials": [credential["id"]], "userVerified": True})
+    assert signed["id"] == credential["id"], signed
+    data = signed["response"]["authenticatorData"]
+    count = int.from_bytes(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))[33:37], "big")
+    assert count == signed["counter"], (count, signed["counter"])
+    print(f"counter {count} in {time.monotonic() - start:.2f}s", file=sys.stderr)
+    return count
+# Right after each other: the second waits for the first one's sync.
+assert [sign() for _ in range(4)] == [6, 7, 8, 9]
+time.sleep(3)
+# A local vault the server is ahead of: refused, synced, signed.
+shutil.copy(db, db + ".old")
+assert sign() == 10
+time.sleep(3)
+shutil.move(db + ".old", db)
+assert sign() == 11
+time.sleep(3)
+PYEOF
+    "$RBW" sync
+    "$RBW" passkey counter --rp-id signing.e2e.example | grep -q 11
+    "$RBW" api disable
+    echo "$PASSWORD" | "$RBW" unlock --stdin
+}

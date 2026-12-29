@@ -247,6 +247,19 @@ pub struct PasskeyItem {
     pub user: Option<String>,
     pub rp_id: String,
     pub passkey_user: Option<String>,
+    /// The item's passkeys for the relying party, to match against a site's
+    /// `allowCredentials`. Absent from agents before 2.63.
+    #[serde(default)]
+    pub credentials: Vec<PasskeyCredential>,
+}
+
+/// One passkey of an item: its credential ID (base64url, as sites list it)
+/// and its user. Neither is secret.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PasskeyCredential {
+    pub id: String,
+    pub user: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]

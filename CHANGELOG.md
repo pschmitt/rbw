@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+* `rbw passkey find` and `GET /v1/passkeys` list each item's `credentials`: the
+  credential IDs and users of its passkeys for the site, so a client can offer
+  only those the site accepts.
+
+### Changed
+
+* Remote API: signing with a passkey that has a counter no longer waits for two
+  vault syncs. The counter is written to the server, the assertion returned, and
+  the vault synced afterwards, as the browser extension's native host does.
+
+### Fixed
+
+* Browser extension with a remote agent: the passkey prompt offers only the
+  passkeys the site accepts, not every one stored for it.
+
 ## [2.62.3] - 2026-12-27
 
 ### Changed
