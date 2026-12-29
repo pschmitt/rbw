@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+* Home Assistant integration: the device is described without the dict access
+  that stops working in Home Assistant 2027.12.
+
 ## [2.63.0] - 2026-12-29
 
 ### Added

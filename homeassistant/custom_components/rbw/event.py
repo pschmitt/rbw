@@ -14,8 +14,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import RbwConfigEntry
 from .api import RbwAuditEvent
-from .const import DOMAIN
 from .coordinator import RbwStatusCoordinator
+from .device import rbw_device_info
 
 PARALLEL_UPDATES = 0
 _MAX_SEEN_EVENTS = 256
@@ -52,15 +52,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up the rbw audit event entity for one API server."""
     runtime = entry.runtime_data
-    device = DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name="rbw",
-        manufacturer="rbw",
-        model="Policy API",
+    async_add_entities(
+        [RbwAuditEventEntity(runtime.coordinator, entry.entry_id, runtime.configuration_url)]
     )
-    if runtime.configuration_url is not None:
-        device["configuration_url"] = runtime.configuration_url
-    async_add_entities([RbwAuditEventEntity(runtime.coordinator, entry.entry_id, device)])
 
 
 class RbwAuditEventEntity(CoordinatorEntity[RbwStatusCoordinator], EventEntity):
@@ -76,11 +70,12 @@ class RbwAuditEventEntity(CoordinatorEntity[RbwStatusCoordinator], EventEntity):
         self,
         coordinator: RbwStatusCoordinator,
         entry_id: str,
-        device_info: DeviceInfo,
+        configuration_url: str | None,
     ) -> None:
         """Initialize the audit event entity."""
         super().__init__(coordinator)
-        self._attr_device_info = device_info
+        self._entry_id = entry_id
+        self._configuration_url = configuration_url
         self._attr_unique_id = f"{entry_id}_audit"
         self.entity_id = "event.rbw_audit"
         self._initialized = False
@@ -91,19 +86,7 @@ class RbwAuditEventEntity(CoordinatorEntity[RbwStatusCoordinator], EventEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Expose the running agent version on the shared device."""
-        data = self.coordinator.data
-        values: dict[str, str | set[tuple[str, str]]] = {
-            "identifiers": self._attr_device_info["identifiers"],
-            "name": "rbw",
-            "manufacturer": "rbw",
-            "model": "Policy API",
-        }
-        if configuration_url := self._attr_device_info.get("configuration_url"):
-            values["configuration_url"] = configuration_url
-        if data is not None and data.status is not None:
-            values["sw_version"] = data.status.agent_version
-            values["model_id"] = f"API v{data.status.api_version}"
-        return DeviceInfo(**values)
+        return rbw_device_info(self.coordinator, self._entry_id, self._configuration_url)
 
     @property
     def available(self) -> bool:

@@ -103,17 +103,10 @@ class FakeEntry:
 
 
 class FakeDeviceInfo:
+    """No mapping access: DeviceInfo is a dataclass since Home Assistant 2026.12."""
+
     def __init__(self, **values: object) -> None:
         self.values = values
-
-    def __getitem__(self, key: str) -> object:
-        return self.values[key]
-
-    def get(self, key: str, default: object = None) -> object:
-        return self.values.get(key, default)
-
-    def __setitem__(self, key: str, value: object) -> None:
-        self.values[key] = value
 
 
 class FakeEntityRegistry:
@@ -292,7 +285,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
                 entity = binary_module.RbwVaultLockedSensor(
                     coordinator,
                     "entry",
-                    FakeDeviceInfo(identifiers={("rbw", "entry")}),
+                    None,
                     "ai",
                     "rbw_ai_locked",
                 )
@@ -426,7 +419,7 @@ class RbwDiagnosticEntityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             locked_by_account["ai"]._attr_unique_id,
             binary_module.RbwVaultLockedSensor(
-                coordinator, "entry", locked_by_account["ai"].device_info, "ai", "rbw_ai_locked"
+                coordinator, "entry", None, "ai", "rbw_ai_locked"
             )._attr_unique_id,
         )
         self.assertEqual(locked_by_account["ai"]._object_id, "rbw_ai_locked")

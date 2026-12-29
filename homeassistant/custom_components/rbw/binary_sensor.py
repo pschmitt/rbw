@@ -19,6 +19,7 @@ from homeassistant.util import slugify
 from . import RbwConfigEntry
 from .const import DOMAIN
 from .coordinator import RbwStatusCoordinator
+from .device import rbw_device_info
 
 PARALLEL_UPDATES = 0
 _DEFAULT_LOCK_ENTITY_ID = re.compile(r"^binary_sensor\.rbw_lock(?:_[2-9]|_[1-9][0-9]+)?$")
@@ -31,14 +32,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up diagnostic binary sensors for one rbw API server."""
     runtime = entry.runtime_data
-    device = DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name="rbw",
-        manufacturer="rbw",
-        model="Policy API",
-    )
-    if runtime.configuration_url is not None:
-        device["configuration_url"] = runtime.configuration_url
+
     def async_update_device_info() -> None:
         """Update registered device metadata from permitted status data."""
         data = runtime.coordinator.data
@@ -71,7 +65,7 @@ async def async_setup_entry(
             RbwConnectedSensor(
                 runtime.coordinator,
                 entry.entry_id,
-                device,
+                runtime.configuration_url,
                 async_update_device_info,
             )
         ]
@@ -102,7 +96,7 @@ async def async_setup_entry(
             RbwVaultLockedSensor(
                 runtime.coordinator,
                 entry.entry_id,
-                device,
+                runtime.configuration_url,
                 account,
                 account_object_ids[account],
             )
@@ -149,31 +143,18 @@ class RbwStatusBinarySensor(CoordinatorEntity[RbwStatusCoordinator], BinarySenso
         self,
         coordinator: RbwStatusCoordinator,
         entry_id: str,
-        device_info: DeviceInfo,
+        configuration_url: str | None,
     ) -> None:
         """Initialize the entity with the shared server device."""
         super().__init__(coordinator)
-        self._attr_device_info = device_info
+        self._entry_id = entry_id
+        self._configuration_url = configuration_url
         self._attr_unique_id = f"{entry_id}_{self._attr_translation_key}"
 
     @property
     def device_info(self) -> DeviceInfo:
         """Expose the running agent version on the shared device."""
-        data = self.coordinator.data
-        values: dict[str, str | set[tuple[str, str]]] = {
-            "identifiers": self._attr_device_info["identifiers"],
-            "name": "rbw",
-            "manufacturer": "rbw",
-            "model": "Policy API",
-        }
-        if configuration_url := self._attr_device_info.get("configuration_url"):
-            values["configuration_url"] = configuration_url
-        if data is not None and data.status is not None:
-            values["sw_version"] = data.status.agent_version
-            values["model_id"] = f"API v{data.status.api_version}"
-        return DeviceInfo(
-            **values,
-        )
+        return rbw_device_info(self.coordinator, self._entry_id, self._configuration_url)
 
     @property
     def available(self) -> bool:
@@ -192,11 +173,11 @@ class RbwConnectedSensor(RbwStatusBinarySensor):
         self,
         coordinator: RbwStatusCoordinator,
         entry_id: str,
-        device_info: DeviceInfo,
+        configuration_url: str | None,
         update_device_info: Callable[[], None],
     ) -> None:
         """Initialize the entity and metadata refresh callback."""
-        super().__init__(coordinator, entry_id, device_info)
+        super().__init__(coordinator, entry_id, configuration_url)
         self._update_device_info = update_device_info
 
     async def async_added_to_hass(self) -> None:
@@ -229,12 +210,12 @@ class RbwVaultLockedSensor(RbwStatusBinarySensor):
         self,
         coordinator: RbwStatusCoordinator,
         entry_id: str,
-        device_info: DeviceInfo,
+        configuration_url: str | None,
         account: str,
         object_id: str,
     ) -> None:
         """Initialize an account-specific lock entity."""
-        super().__init__(coordinator, entry_id, device_info)
+        super().__init__(coordinator, entry_id, configuration_url)
         self.account = account
         account_key = hashlib.sha256(account.encode()).hexdigest()
         self._attr_unique_id = f"{entry_id}_account_{account_key}_vault_locked"
